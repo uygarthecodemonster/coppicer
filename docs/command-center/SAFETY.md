@@ -41,9 +41,9 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
 | 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
 
-"Ceiling" is the highest value the operator can set from the interface. The mockups show a team whose caps the operator raised (a $15 mission, 16 live agents), so that the meters are visible near their limits.
+"Ceiling" is the highest value the operator can set from the interface. The mockups show a mission whose spend cap the operator raised to $15, and a global live cap raised to 16, so that the meters are visible near their limits.
 
-**Who can change a limit.** Only the operator, in Conductor's settings, within the ceilings. Every change is traced. An agent, a deep link, a file in a repository or a repo-pulse signal can never change one. Settings files inside a project are not loaded into agent sessions, because a repository-controlled settings file has been used to switch permissions off before the trust prompt (CVE-2026-33068).
+**Who can change a limit.** Only the operator, in Conductor's settings, within the ceilings. Every change is traced. The ceilings themselves, and the daily spend cap, are read from a settings file when Conductor starts and cannot be changed from the interface at all, so that even a forged request could not raise them. An agent, a deep link, a file in a repository or a repo-pulse signal can never change one. Settings files inside a project are not loaded into agent sessions, because a repository-controlled settings file has been used to switch permissions off before the trust prompt (CVE-2026-33068).
 
 ## 1. Depth cap
 
@@ -61,7 +61,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Rule.** A mission has at most 12 agents over its lifetime. At most 6 of a mission's agents and 8 across all missions are live at once; beyond that, agents queue.
 
-**Why.** No runtime caps the total number of agents, only depth and concurrency, and the recursion incident reached hundreds of agents in minutes. The live cap also reflects the operator: reports of supervising parallel agents put the reliable number in single digits, and review is the bottleneck.
+**Why.** Claude Code caps depth and concurrency but not the total number of agents, and the recursion incident reached hundreds of agents in minutes. The live cap also reflects the operator: reports of supervising parallel agents put the reliable number in single digits, and review is the bottleneck.
 
 **How.** The total is checked in the admission transaction. The live cap is applied by the dispatcher. An agent holds a live slot while it is running or waiting for the operator's answer. One that waits for other agents does not ([CONCEPT.md](CONCEPT.md) section 5).
 
@@ -128,7 +128,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Rule.** Actions in the classes below wait for the operator. An unanswered request is denied after 15 minutes and the agent is told.
 
-| Runs without asking | Asks | Never, without asking |
+| Runs without asking | Asks | Never allowed |
 |---|---|---|
 | Reading and editing files in the worktree | Installing or updating dependencies | Anything that contacts a git remote |
 | The project's listed check, test and build commands | Any network access: fetching a URL, calling an API | Reading env files, keys or credential stores |
@@ -138,11 +138,11 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Other MCP servers and inherited settings.** Sessions load the operator's own Claude Code settings so that repo-pulse's hooks fire. Those settings can also carry allow rules, environment variables and MCP servers, for example a hosting server with a token. None of that is passed on. Every MCP tool except Conductor's own is denied, the operator's allow rules are not honoured because Conductor's hook decides every call, and the settings' environment block does not widen the allowlist.
 
-**Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in one study a third of malicious requests were. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
+**Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in a browser game with over 40,000 runs, players approved about one in three malicious requests. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
 
 **What the operator sees** (the approval packet in the mockups): the exact command, the directory it runs in, the rule that caught it, the class of risk, what it reaches and does not reach, whether it can be undone, the agent's stated reason, and how long it has waited. The agent's reason is shown as the agent's claim, below the facts.
 
-**Choices.** Approve once; deny with a note the agent receives; hold the agent. There is no "always allow" in the first version. Approval never widens: approving a command for one agent approves that one call.
+**Choices.** Approve once; deny with a note the agent receives; hold the agent. Where a safer way to do the same thing is known (in the mockups, a scratch database in place of the shared one), it is offered as a fourth choice, and it is a denial with that note already written. There is no "always allow" in the first version. Approval never widens: approving a command for one agent approves that one call.
 
 **How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
 
@@ -168,7 +168,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 ## 8. Everything is traced
 
-**Rule.** Every tool call, every decision about it, every spawn, every budget event and every operator action is recorded where the operator can read it and no agent can alter it.
+**Rule.** Every tool call, every decision about it, every spawn, every budget event and every operator action is recorded where the operator can read it and no agent has a tool to alter it.
 
 | Recorded | With |
 |---|---|
@@ -178,7 +178,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | Budget and state changes | Before and after, and the cause |
 | Limit changes, holds, the kill switch | When and what |
 
-**How.** Rows in the existing `Step`, `ApprovalRequest` and `UsageCharge` tables, in a database outside every worktree. Agents have no tool that writes them. Full transcripts stay in Claude Code's own session files and are linked from the trace.
+**How.** Rows in the existing `Step`, `ApprovalRequest` and `UsageCharge` tables, in a database outside every worktree. Agents have no tool that writes them, and the database file is denied to their file tools. A shell command is not contained, which is the weakness named under limit 10. Full transcripts stay in Claude Code's own session files and are linked from the trace.
 
 **Retention.** Kept until the operator deletes it. The trace is local and is not sent anywhere.
 

@@ -115,7 +115,7 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 **Preparing a worktree** (the known pain, solved up front)
 
 1. `git worktree add -b <branch> <path> <parent commit>`.
-2. Copy only the ignored files named in the project's include list. `.env` files are never on it by default.
+2. Copy only the ignored files named in the project's include list. Env files, key files and credential stores are refused on that list ([SAFETY.md](SAFETY.md) limit 9).
 3. Run the project's setup command (for example an offline dependency install). It is the command the operator registered on the project, never one read from the worktree.
 4. Assign a port from the project's range and pass it as `CONDUCTOR_AGENT_PORT`.
 
@@ -286,7 +286,7 @@ The current app is a mission runner with traces, approvals, artifacts and cost a
 | `Artifact` | Evidence: the report, check output, diff summary | No change |
 | `UsageCharge` | Actual usage per model call | No change |
 | `Agent` registry | Holds the one new agent | **One new file**, `coding-agent.agent.ts`, as the repository rule requires |
-| `RuntimeSetting` | Global caps, kill-switch state | New keys only |
+| `RuntimeSetting` | The limits the operator can change within their ceilings; kill-switch state | New keys only. The ceilings and the daily spend cap come from a settings file read at start ([SAFETY.md](SAFETY.md)) |
 | Worker lease, durable polling queue, SSE stream | Unchanged | The stream gains tree events |
 | `requestApproval` and the approval checkpoint | The same pause-and-resume idea | Reused for tool approvals, with one change. Today a rejection cancels the whole mission. For a coding agent a denial returns to that agent with the operator's note, and the mission carries on |
 | Planner, DAG | Not used for coding missions: the lead agent plans | Untouched |
