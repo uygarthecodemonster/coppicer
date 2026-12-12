@@ -59,16 +59,23 @@
 
   // ---- the attention queue ----
   var ACTS = {
-    approval: [["A", "Approve"], ["D", "Deny"], ["Enter", "Open"]],
+    approval: [["A", "Approve"], ["Shift A", "For team"], ["D", "Deny"]],
     stuck: [["Enter", "Open"], ["E", "Reply"], ["R", "Recall"]],
     failed: [["Enter", "Open"], ["W", "Respawn"], ["R", "Recall"]],
     review: [["Enter", "Review diff"], ["M", "Merge"]],
     capped: [["+", "Raise cap"], ["R", "Recall team"]]
   };
+  // Only a lead asks the operator: an agent's request is shown under the lead that brought it.
   function where(a) {
-    var parts = [a.project, D.team(a.team).name];
-    if (a.agent) parts.push(agentName(a.agent));
-    return parts.map(esc).join(" › ");
+    var place = [a.project, D.team(a.team).name].map(esc).join(" › ");
+    if (!a.agent) return place;
+    return (a.via ? "<b>" + esc(a.via) + " asks</b>, for " : "") + esc(agentName(a.agent)) + " · " + place;
+  }
+  // The agents a request passed through on its way up, nearest first.
+  function passedUpBy(a) {
+    var names = [], p = a.parent;
+    while (p) { names.push(agentName(p)); p = D.agent(p).parent; }
+    return names;
   }
   function bayHead(right) {
     return '<div class="hd"><h2>Needs you</h2><span class="n">' + D.attention.length + '</span><span class="r">' + right + "</span></div>";
@@ -89,7 +96,7 @@
       return "<" + tag + ' class="cstrip h-' + HUE[a.kind] + (i === 0 ? " cur" : "") + (here ? " here" : "") + '"' + (i === 0 ? ' href="' + href("agent") + '"' : "") + ">" +
         '<div class="l1">' + st(a.kind) + "<b>" + esc(a.age) + "</b></div>" +
         '<div class="t">' + esc(a.title) + "</div>" +
-        (bare ? "" : '<div class="m"><span class="el">' + (here ? "<b>this team</b>" : esc(a.project)) + "</span><span>" + key(ACTS[a.kind][0][0]) + " " + esc(ACTS[a.kind][0][1]) + "</span></div>") +
+        (bare ? "" : '<div class="m"><span class="el">' + (here ? "<b>this team</b>" : esc(a.project)) + (a.via ? " · via " + esc(a.via) : "") + "</span><span>" + key(ACTS[a.kind][0][0]) + " " + esc(ACTS[a.kind][0][1]) + "</span></div>") +
         "</" + tag + ">";
     }).join("");
   }
@@ -210,9 +217,11 @@
     var flag = S[a.state].needsYou, sel = SELECTED[a.id], tag = a.id === "adapter-refunds" ? "a" : "div";
     return "<" + tag + ' class="orow ogrid' + (flag ? " flag h-" + HUE[a.state] : "") + (sel ? " sel" : "") + '"' + (tag === "a" ? ' href="' + href("agent") + '"' : "") + ">" +
       '<div><i class="mark" style="display:block"></i></div>' +
-      "<div>" + st(a.state) + (a.waiting ? '<div class="wt ' + HUE[a.state] + '" title="Waiting on you for ' + esc(a.waiting) + '">' + esc(a.waiting) + "</div>" : "") + "</div>" +
+      "<div>" + st(a.state) + (a.waiting ? '<div class="wt ' + HUE[a.state] + '" title="With you for ' + esc(a.waiting) + ", passed up by " + esc(passedUpBy(a).join(", then ")) + '">' + esc(a.waiting) + "</div>" : "") + "</div>" +
       '<div class="who">' + guides(a.depth) + '<div class="nm"><b class="el">' + esc(a.name) + "</b><span>" + esc(a.role) + " · " + esc(shortModel(a.model)) + "</span></div></div>" +
-      '<div class="now">' + esc(a.now) + "</div>" +
+      (flag && a.parent
+        ? '<div class="now up" title="' + esc(a.now) + '"><span class="el">' + esc(a.now) + '</span><span class="by el">with you · passed up by ' + esc(passedUpBy(a).join(", then ")) + "</span></div>"
+        : '<div class="now">' + esc(a.now) + "</div>") +
       checklist(a.progress) +
       '<div class="two c-diff">' + (a.files ? '<div class="a">' + a.files + ' files</div><div class="b">+' + a.add + " −" + a.del + "</div>" : '<span class="q">—</span>') + "</div>" +
       result(a) +
@@ -241,7 +250,7 @@
       '<div class="crumb">' + ic("folder-git-2", 13) + esc(p.owner + "/" + p.name) + " · " + esc(p.lang) + " · " + esc(p.branch) + ' · <span class="red" style="display:inline-flex;gap:4px;align-items:center">' + ic("circle-x", 12) + "CI failing</span> (repo-pulse)</div>" +
       "<h1>" + esc(t.name) + '<span class="id">' + t.id + "</span></h1>" +
       '<p class="goal">' + esc(t.goal) + "</p>" +
-      '<div class="meta"><span>Formation <b>' + esc(t.formation) + "</b></span><span>Started <b>" + t.started + "</b></span><span>From <b>" + esc(t.source) + '</b></span><span>Team branch <b class="mono">' + esc(t.teamBranch) + "</b></span></div>" +
+      '<div class="meta"><span>Formation <b>' + esc(t.formation) + "</b></span><span>Started <b>" + t.started + "</b></span><span>From <b>" + esc(t.source) + '</b></span><span>Team branch <b class="mono">' + esc(t.teamBranch) + '</b></span><span title="Permitted by you at ' + t.permissions[0].given + ": " + esc(t.permissions[0].pattern) + '. Ends with the mission.">Team permissions <b>' + t.permissions.length + " command, no class</b></span></div>" +
       '</div><div class="budgets" aria-label="Team budgets">' +
       budget("Spend", b.spend, usd(b.spend.cap - b.spend.used) + " left", true) +
       budget("Tokens, M", b.tokens, (b.tokens.cap - b.tokens.used).toFixed(1) + " M left") +
@@ -264,12 +273,13 @@
   }
 
   // ---- agent: the approval packet ----
-  // Consequence of each option, stated before the choice, so the decision does not need the transcript.
-  var THEN = [
-    ["A", "Approve once", "The command runs once in the worktree. refunds goes on to “Run the refund tests”. The rule still asks next time."],
-    ["D", "Deny with a note", "refunds receives your note as the refusal and must find another way or report back to adapter."],
-    ["T", "Scratch database", "Conductor creates ledger_dev_refunds for this agent only and points it there. ledger_dev is untouched."],
-    ["P", "Pause agent", "refunds stops at this call and keeps its worktree. The request stays open; the 14:44 deadline is suspended."]
+  // Each answer sits beside its consequence, so the decision does not need the transcript.
+  var ANSWERS = [
+    ["A", "Approve once", "The command runs once in refunds' worktree, and refunds goes on to “Run the refund tests”. The rule still asks next time."],
+    ["Shift A", "Approve for the team", "This command is permitted to lead's whole team until the mission ends. Conductor matches it, and nobody is asked again."],
+    ["D", "Deny with a note", "Your note goes back down through lead and adapter. refunds must find another way or report back."],
+    ["T", "Scratch database", "A denial with the note already written. Conductor creates ledger_dev_refunds for this agent only; ledger_dev is untouched."],
+    ["P", "Pause agent", "refunds stops at this call and keeps its worktree. The request stays open, and the 14:44 deadline is suspended."]
   ];
   var TRACE_ICON = { ask: "hand", edit: "file-diff", run: "terminal", read: "eye", note: "file-text", spawn: "split" };
   function agent() {
@@ -287,25 +297,26 @@
       }).join("") + "</div>" + standing(false) + "</aside>" +
 
       '<section class="packet" aria-label="Approval request">' +
-      '<div class="pk-head">' + ic("hand", 16) + "NEEDS APPROVAL<span class=\"mono\">" + ap.id + " · asked " + ap.asked + '</span><span class="w">' + ic("clock", 13) + "waiting " + esc(ap.waiting) + "</span></div>" +
-      "<h1>refunds wants to run a database migration</h1>" +
+      '<div class="pk-head">' + ic("hand", 16) + "NEEDS APPROVAL<span class=\"mono\">" + ap.id + " · asked " + ap.asked + " · brought by " + esc(ap.askedBy) + '</span><span class="w">' + ic("clock", 13) + "waiting " + esc(ap.waiting) + "</span></div>" +
+      "<h1>" + esc(ap.askedBy) + " asks, for refunds: run a database migration</h1>" +
       '<div class="path">' + d.path.map(function (s, i) { return i === d.path.length - 1 ? "<b>" + esc(s) + "</b>" : esc(s); }).join(" › ") + "</div>" +
       '<div class="form">' +
-      '<div class="r"><span class="lb">Action</span><div>' + esc(ap.action) + "</div></div>" +
       '<div class="r"><span class="lb">Command</span><div class="cmdline"><i>$</i>' + esc(ap.command) + "</div></div>" +
       '<div class="r"><span class="lb">Runs in</span><div class="mono">' + esc(ap.cwd) + "</div></div>" +
       '<div class="r"><span class="lb">Rule that asked</span><div class="mono">' + esc(ap.rule) + "</div></div>" +
       '<div class="r"><span class="lb">Risk class</span><div><span class="risk amber">' + ic("triangle-exclamation-point", 14) + esc(ap.riskClass) + "</span></div></div>" +
       '<div class="r"><span class="lb">Reaches</span><ul class="reach">' + ap.reaches.map(function (r) { return "<li>" + ic("arrow-up-right", 13) + "<span>" + esc(r) + "</span></li>"; }).join("") + "</ul></div>" +
-      '<div class="r"><span class="lb">Does not</span><ul>' + ap.doesNot.map(function (r) { return "<li>" + ic("ban", 13) + "<span>" + esc(r) + "</span></li>"; }).join("") + "</ul></div>" +
+      '<div class="r"><span class="lb">Does not</span><ul class="inline">' + ap.doesNot.map(function (r) { return "<li>" + ic("ban", 13) + "<span>" + esc(r) + "</span></li>"; }).join("") + "</ul></div>" +
       '<div class="r"><span class="lb">Undo</span><div>' + esc(ap.undo) + "</div></div>" +
       '<div class="r"><span class="lb">Why, in the agent\'s words</span><div class="said">' + esc(ap.why) + "</div></div>" +
+      '<div class="r"><span class="lb">Agents above it</span><ul class="chain">' + ap.chain.map(function (c) {
+        return '<li><span class="by"><b>' + esc(c.agent) + '</b><i class="mono">' + c.at + '</i></span><span class="said"><b>' + esc(c.verdict) + ".</b> " + esc(c.text) + "</span></li>";
+      }).join("") + "</ul></div>" +
       "</div>" +
-      '<div class="decide">' + ap.options.map(function (o) {
-        return '<button type="button" class="btn' + (o.tone === "primary" ? " pri" : "") + '">' + esc(o.label) + key(o.key) + "</button>";
-      }).join("") + "</div>" +
-      '<div class="deadline">' + ic("timer", 14) + "<span>No answer by <b>14:44</b> means <b>deny</b>. The agent stays paused at this call; nothing else in the team waits on it. Your decision is written to the trace.</span></div>" +
-      '<div class="then"><div class="hd"><h2>What each answer does</h2></div><ul>' + THEN.map(function (r) { return "<li>" + key(r[0]) + "<b>" + r[1] + "</b><span>" + r[2] + "</span></li>"; }).join("") + "</ul></div>" +
+      '<div class="answers"><div class="hd"><h2>Your answer</h2><span class="r">goes back down through lead and adapter</span></div><ul>' + ANSWERS.map(function (r, i) {
+        return '<li><button type="button" class="btn' + (i === 0 ? " pri" : "") + '">' + r[1] + key(r[0]) + "</button><span>" + r[2] + "</span></li>";
+      }).join("") + "</ul></div>" +
+      '<div class="deadline">' + ic("timer", 14) + "<span>No answer by <b>14:44</b> means <b>deny</b>. Nothing else in the team waits on it. Every step is written to the trace.</span></div>" +
       "</section>" +
 
       '<aside class="side">' +
@@ -328,7 +339,7 @@
       '<section><div class="hd"><h2>Trace</h2><span class="r"><span class="mono">' + esc(d.session) + '</span> · ' + key("L") + ' full log</span></div><ul class="tr">' +
       d.trace.map(function (e) { return '<li class="' + e.kind + '"><span class="t">' + e.t + "</span>" + ic(TRACE_ICON[e.kind], 13) + '<span>' + esc(e.text) + "</span></li>"; }).join("") + "</ul></section>" +
       "</aside></main>" +
-      keysbar([["A", "approve once"], ["D", "deny with a note"], ["T", "scratch database"], ["P", "pause agent"], ["V", "view diff"], ["[ ]", "previous, next agent"], ["Space", "next alert"], ["H", "hold all"], ["Esc", "back to team"]]);
+      keysbar([["A", "approve once"], ["Shift A", "approve for team"], ["D", "deny with a note"], ["T", "scratch database"], ["P", "pause agent"], ["V", "view diff"], ["[ ]", "previous, next agent"], ["Space", "next alert"], ["H", "hold all"], ["Esc", "back to team"]]);
   }
 
   document.body.innerHTML = (view === "project" ? project : view === "agent" ? agent : overview)();
