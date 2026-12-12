@@ -120,6 +120,62 @@ Nine tools that run several coding agents at once. Several were renamed or wound
 - Merging sibling work is unsolved elsewhere, so it needs a deliberate design, not an afterthought (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 - The existing SQLite record is an advantage: nothing is lost when a session or a vendor disappears.
 
+## 2. Multi-agent orchestration frameworks
+
+How each framework expresses delegation, what budgets it has, how it stops, and what a parent gets back.
+
+### 2.1 Claude Agent SDK
+
+Both SDKs bundle a native Claude Code binary and run it as a subprocess; the SDK version tracks the CLI version ([overview](https://code.claude.com/docs/en/agent-sdk/overview)).
+
+- **Delegation.** Subagents are defined with `agents` (fields include `description`, `prompt`, `tools`, `disallowedTools`, `model`, `mcpServers`, `maxTurns`, `permissionMode`) and invoked through the `Agent` tool. Nesting is supported and capped: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` defaults to `3`; at the limit the `Agent` tool is withheld ([SDK subagents](https://code.claude.com/docs/en/agent-sdk/subagents), [subagents](https://code.claude.com/docs/en/sub-agents)).
+- **Budgets.** Per `query()`: `maxTurns` and `maxBudgetUsd`. The spend cap includes subagent requests, is a client-side estimate checked after each response, and can overshoot. Per subagent there is only `maxTurns`; there is no per-subagent money cap. No wall-clock option was found ([agent loop](https://code.claude.com/docs/en/agent-sdk/agent-loop), [cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)).
+- **Reporting.** Every result carries `total_cost_usd`, `usage`, `num_turns`, `session_id`. `usage` excludes subagents; `total_cost_usd` and `modelUsage` include them ([cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)).
+- **Stopping.** Result subtypes `success`, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`. Controls: `abortController`, `Query.interrupt()`, `stopTask(taskId)`, `close()` ([agent loop](https://code.claude.com/docs/en/agent-sdk/agent-loop)).
+- **Approvals.** `canUseTool` can stay pending indefinitely and returns allow (optionally with `updatedInput`) or deny with a message. Calls approved earlier (bare-name `allowedTools` entries, `acceptEdits`, `bypassPermissions`) never reach it; a `PreToolUse` hook sees those too. A hook can return `permissionDecision` of `allow`, `deny`, `ask` or `defer`; `defer` ends the turn so the process can exit and resume later. SDK hook callbacks time out after 600 seconds, and a timed-out `PreToolUse` blocks the call ([SDK permissions](https://code.claude.com/docs/en/agent-sdk/permissions), [user input](https://code.claude.com/docs/en/agent-sdk/user-input), [SDK hooks](https://code.claude.com/docs/en/agent-sdk/hooks)).
+- **What the parent gets.** Only the child's final message. The host application sees more: subagent messages stream with `parent_tool_use_id` ([SDK subagents](https://code.claude.com/docs/en/agent-sdk/subagents)).
+- **Sessions.** `resume`, `continue`, `forkSession`, `sessionId`; stored under `~/.claude/projects/<encoded-cwd>/` ([sessions](https://code.claude.com/docs/en/agent-sdk/sessions)).
+- **Environment.** `cwd` per query. In TypeScript, `env` replaces the subprocess environment. `settingSources` defaults to all sources; `[]` disables user, project and local settings ([TypeScript reference](https://code.claude.com/docs/en/agent-sdk/typescript)).
+- **Custom tools.** `tool(...)` and `createSdkMcpServer(...)` run in-process; names are `mcp__{server}__{tool}` ([custom tools](https://code.claude.com/docs/en/agent-sdk/custom-tools)). Whether a long-blocking handler hits a timeout is **unverified**.
+- **Authentication.** `ANTHROPIC_API_KEY` or a cloud provider. The SDK overview says third-party developers may not offer claude.ai login for their products unless approved ([overview](https://code.claude.com/docs/en/agent-sdk/overview)). A support article says SDK and `claude -p` usage draw on plan limits when signed in with a plan ([support](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)). How this applies to a personal, self-hosted tool is the operator's call to read and decide.
+
+### 2.2 Claude Code headless (`claude -p`)
+
+The docs describe `claude -p` as the Agent SDK used through the CLI; it is the same engine ([headless](https://code.claude.com/docs/en/headless)).
+
+- **Flags confirmed on the CLI reference:** `--output-format` (`text`, `json`, `stream-json`), `--resume`, `--continue`, `--session-id`, `--fork-session`, `--allowedTools`, `--disallowedTools`, `--permission-mode`, `--permission-prompt-tool`, `--mcp-config`, `--strict-mcp-config`, `--max-turns`, `--max-budget-usd`, `--append-system-prompt`, `--add-dir`, `--agents`, `--setting-sources`, `--settings`, `--bare`, `--forward-subagent-text`, `--worktree` ([CLI reference](https://code.claude.com/docs/en/cli-reference)).
+- **Stopping.** SIGTERM leaves the turn unfinished; the docs say to send SIGINT or use the SDK's `interrupt()` to end a turn cleanly. Without an approval route, calls needing approval are denied ([headless](https://code.claude.com/docs/en/headless)).
+- **`--worktree`.** Creates `<repo>/.claude/worktrees/<name>` on branch `worktree-<name>`, from the remote default branch or current `HEAD`; it cannot take a branch name. With `-p` there is no cleanup ([worktrees](https://code.claude.com/docs/en/worktrees)).
+- **Agent teams.** Experimental. Documented limits include no nested teams and one team per session, and Claude does not spawn teammates in non-interactive mode, including SDK sessions ([agent teams](https://code.claude.com/docs/en/agent-teams)). That rules them out for an orchestrator.
+- **Hooks, which matter for repo-pulse.** Common input fields are `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`, plus `agent_id` and `agent_type` inside a subagent. `SessionStart` carries `source` and `model`; `SessionEnd` carries `reason`. **No parent-session or parent-agent field is documented.** `--bare` skips hooks ([hooks](https://code.claude.com/docs/en/hooks)).
+
+### 2.3 Other frameworks
+
+| Framework | Recursion | Budgets | Stop conditions | Parent gets back | Sources |
+|---|---|---|---|---|---|
+| OpenAI Agents SDK | Handoffs or agents-as-tools; composable, no documented depth cap | `max_turns` (default 10) per run; no token or money budget | `MaxTurnsExceeded`, guardrail tripwires, `needs_approval` with serialisable run state | Final output (tool) or nothing (handoff) | [handoffs](https://openai.github.io/openai-agents-python/handoffs/), [running agents](https://openai.github.io/openai-agents-python/running_agents/), [human in the loop](https://openai.github.io/openai-agents-python/human_in_the_loop/) |
+| LangGraph | Nested subgraphs; no depth cap | `recursion_limit` counts super-steps per run; no money budget | `GraphRecursionError`, `interrupt()` with a checkpointer | Mapped state keys, or the last message | [graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs), [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) |
+| CrewAI | `Process.hierarchical` with one manager level documented | `max_iter` (20), `max_rpm`, `max_execution_time` per agent; no money cap | Best answer at `max_iter`; task `human_input`; guardrails | `TaskOutput` | [hierarchical process](https://docs.crewai.com/en/learn/hierarchical-process), [agents](https://docs.crewai.com/en/concepts/agents) |
+| AutoGen / Microsoft Agent Framework | Nested teams or `WorkflowExecutor`; no cap | Message, token and time terminations; Magentic `max_round_count`, `max_stall_count` | Composable termination conditions; `CancellationToken`; plan review | Transcript or a synthesised answer | [termination](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html), [Magentic](https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/magentic) |
+| n8n | Static multi-layer agent tools on the canvas, not runtime recursion | Max Iterations (10) per agent; execution timeout | Timeout; human review of tool calls | Tool output data | [AI Agent Tool](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.toolaiagent/), [human-in-the-loop tools](https://docs.n8n.io/advanced-ai/human-in-the-loop-tools/) |
+
+Notes:
+
+- The AutoGen repository is archived and points new users to Microsoft Agent Framework ([repo](https://github.com/microsoft/autogen)). The `langgraph-supervisor` library was archived in September 2026 and its README recommends building the supervisor pattern with tools ([README](https://github.com/langchain-ai/langgraph-supervisor-py)).
+- CrewAI lists agents delegating back and forth indefinitely as a known failure, fixed by turning delegation off for specialists ([collaboration](https://docs.crewai.com/en/concepts/collaboration)).
+- LangGraph Studio shows the graph, thread history with per-node state, and pause, continue, edit-state and fork controls ([Studio](https://docs.langchain.com/langsmith/use-studio)).
+- AutoGen's stall counter (`max_stall_count`) is the nearest prior art for a no-progress detector.
+
+**Only Claude Code has a money cap and an explicit depth cap.** Every other framework bounds work by turns, steps, messages, tokens or time.
+
+### What this means for Conductor
+
+- Same engine either way, so SDK versus `claude -p` is a choice of control surface. The SDK gives an in-process spawn tool, a pending approval callback and a clean interrupt; see [ARCHITECTURE.md](ARCHITECTURE.md).
+- Build the tree ourselves. Built-in nested subagents cannot take a branch per child, have no per-child money cap and no total count cap, and agent teams do not run headless. Turn the built-in `Agent` tool off so there is one tree, not two.
+- Budgets are ours to enforce: `maxBudgetUsd` is per query, estimated and can overshoot.
+- Hooks carry no parent id, so swarm grouping in repo-pulse needs Conductor to supply the tree itself (see [INTEGRATION.md](INTEGRATION.md)).
+- A parent sees only a child's final message. The report a child writes is therefore the interface; it needs a fixed shape.
+
 ## 5. Human-in-the-loop safety
 
 Three findings shape everything in [SAFETY.md](SAFETY.md):
