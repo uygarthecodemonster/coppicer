@@ -136,6 +136,8 @@ The consequence for the design: every limit below is built in layers, the shell 
 | Conductor's own tools | Rewriting history or discarding work: hard reset, clean, rebase | Changing git config, hooks or Conductor's own files |
 | | Any shell command not on the allowlist | Starting another agent outside `spawn_worker`; raising privileges |
 
+**Other MCP servers and inherited settings.** Sessions load the operator's own Claude Code settings so that repo-pulse's hooks fire. Those settings can also carry allow rules, environment variables and MCP servers, for example a hosting server with a token. None of that is passed on. Every MCP tool except Conductor's own is denied, the operator's allow rules are not honoured because Conductor's hook decides every call, and the settings' environment block does not widen the allowlist.
+
 **Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in one study a third of malicious requests were. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
 
 **What the operator sees** (the approval packet in the mockups): the exact command, the directory it runs in, the rule that caught it, the class of risk, what it reaches and does not reach, whether it can be undone, the agent's stated reason, and how long it has waited. The agent's reason is shown as the agent's claim, below the facts.

@@ -309,7 +309,7 @@ Short experiments, each small enough for one sitting. None needs a full agent ru
 2. That a `PreToolUse` hook returning `defer` ends the session cleanly, that the resume after the operator's decision runs exactly the call that was approved and no other, and that a denial reaches the agent with the operator's note.
 3. That the hook fails closed. Hooks are documented to fail open on a crash or a timeout unless told otherwise, so the hook body returns a denial on any error and its timeout is set to block. Test it by making the hook throw, and by making it hang.
 4. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
-5. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read.
+5. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read. Also that the operator's allow rules, environment block and MCP servers do not reach the session along with the hooks.
 6. Whether environment variables set through `env` reach hook commands.
 7. How far the SDK's cost estimate drifts from the Console's figures over a short session.
 8. Path lengths for a real project's dependencies under the worktree layout on Windows.

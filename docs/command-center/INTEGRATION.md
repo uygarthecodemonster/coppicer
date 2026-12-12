@@ -185,6 +185,7 @@ For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<p
 ### 4.6 What Conductor does and does not do about hooks
 
 - Conductor starts sessions so that the operator's own Claude Code hooks fire, which is how repo-pulse sees them.
+- Loading the operator's settings so that hooks fire must not bring in the operator's allow rules, environment variables or MCP servers. Conductor denies every MCP tool but its own and decides every tool call in its own hook ([SAFETY.md](SAFETY.md) limit 6).
 - Conductor does not install, edit or remove hooks. repo-pulse owns its hooks.
 - Conductor disables Claude Code's built-in subagents in its sessions. Every node of a Conductor tree is its own session, so repo-pulse will not see nested `agent_id` values inside them.
 
