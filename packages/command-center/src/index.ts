@@ -1,1 +1,3 @@
 export { LEAD_SLUG, MAX_SLUG_LENGTH, TEAM_BRANCH_LEAF, branchFor, checkShortName, childSlug, conductorHome, isAgentSlug, isMissionRef, isProjectSlug, projectSlugFor, slugOfBranch, worktreePathFor, type NameCheck, type SlugResult } from "./names.js";
+export { GitError, git, gitOk, type GitOptions } from "./git.js";
+export { WorktreeError, archiveAgentWorktree, createChildWorktree, createLeadWorktree, listMissionWorktrees, type AgentWorktree, type ArchivedWorktree, type MissionPlace, type MissionWorktree, type WorktreeErrorCode } from "./worktrees.js";
