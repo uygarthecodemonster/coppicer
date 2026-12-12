@@ -113,7 +113,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Rule.** No agent runs any git operation that contacts a remote: no push, fetch, pull, clone or remote edit. No agent uses a hosting CLI or API. Getting work onto a remote is the operator's action, by hand.
 
-**Why.** Every published way an agent damaged something beyond its machine went through a remote or a credential. Keeping the result local makes the worst case a bad branch on the operator's disk. It is also where Conductor differs from every tool compared in [COMPETITORS.md](COMPETITORS.md), all of which end in a pull request.
+**Why.** Every published way an agent damaged something beyond its machine went through a remote or a credential. Keeping the result local makes the worst case a bad branch on the operator's disk. It is also where Conductor differs from the tools compared in [COMPETITORS.md](COMPETITORS.md), nearly all of which end in a push or a pull request.
 
 **How, in layers.** Each layer alone is known to be bypassable; that is documented in [RESEARCH.md](RESEARCH.md) 5.5.
 

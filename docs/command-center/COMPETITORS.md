@@ -10,18 +10,18 @@ Sources for every row are in [RESEARCH.md](RESEARCH.md) section 1. Facts are as 
 | Claude Squad | Local, terminal | tmux session and worktree per agent | Session list with preview or diff pane | Commit and push, or pause and check out; no merge | Flat | AGPL-3.0 | No setup step for new worktrees; port clashes; Windows build fails |
 | Crystal / Nimbalyst | Local, desktop | Worktree per session | Session list; kanban in Nimbalyst | Squash-rebase; merge button; per-file keep or revert | Flat; experimental teams in Nimbalyst | MIT | Crystal deprecated; weak commit messages; context bleeding |
 | Vibe Kanban | Local | Worktree and branch per workspace | Kanban board; four-panel workspace | Inline comments; pull request | Flat | Apache-2.0 | Company shut down; many pull requests at once; file clashes; a wiped repository reported |
-| Sculptor | Local, Mac and Linux | Worktree by default; containers experimental | Agent tabs; top bar | Changes tab; pull request with status inline | Flat | MIT | Resource use; research preview |
-| Cursor cloud agents | Cloud | VM and branch per agent | Sidebar, web, phone, chat | Pull request with artifacts | Tree, capped at one nested level | Proprietary | Status that shows lifecycle, not progress; a recursive run draining a quota |
+| Sculptor | Local, desktop | Worktree by default; containers experimental | Not described in the pages read | Changes tab; pull request with status inline | Flat | MIT | Resource use; research preview |
+| Cursor cloud agents (source pages unverified, see [RESEARCH.md](RESEARCH.md) 5.2) | Cloud | VM and branch per agent | Sidebar, web, phone, chat | Pull request with artifacts | Tree, capped at one nested level | Proprietary | Status that shows lifecycle, not progress; a recursive run draining a quota |
 | Copilot cloud agent | Cloud | Sandbox or Actions runner | Agents tab; live log; steering | Pull request; manual CI approval | Unverified | Proprietary | Stuck and lost sessions; opaque limits |
-| Devin | Cloud | MicroVM per session | A link per session, children included | Pull requests; split work so it does not conflict | Coordinator and children; deeper nesting not stated | Proprietary | Unpredictable outcomes (2025 test) |
-| OpenAI Codex | Cloud and local | Managed worktree or cloud workspace | Active and Done subagent lists | Diff; branch; pull request; handoff to local | Subagents; depth not stated | Proprietary | Lost cloud sessions |
+| Devin | Cloud | MicroVM per session | A link per session, children included | Pull requests; split work so it does not conflict | Coordinator and children; deeper nesting not stated | Proprietary | None recorded in this pass |
+| OpenAI Codex | Cloud and local | Managed worktree or cloud workspace | Active and Done subagent lists | Handoff between a worktree and the local checkout | Subagents; depth not stated | Proprietary | Lost cloud sessions |
 
 ## What the table says
 
-1. **Local tools are flat.** Every local tool runs agents side by side. Trees exist only in cloud products, one level deep or undocumented.
+1. **No local tool has recursive agent trees.** Local tools run agents side by side; Nimbalyst has experimental teams. Trees exist only inside cloud products or a single session, capped or undocumented.
 2. **Nobody shows a tree.** Where children exist they are links or lists. There is no view of a whole swarm's state and spend.
 3. **Nobody merges sibling work.** The published advice is to split tasks so they cannot conflict.
-4. **Every tool ends in a pull request.** That assumes the agent, or the tool on its behalf, can push.
+4. **Almost every tool ends in a push or a pull request.** Only Crystal and Nimbalyst offer a direct local merge. That assumes the agent, or the tool on its behalf, can push.
 5. **The same worktree problems recur**: missing env files and dependencies, port clashes.
 6. **The loudest complaints are about attention, not capability**: too much to review, status that does not say what is happening, cost that surprises.
 
@@ -29,7 +29,7 @@ Sources for every row are in [RESEARCH.md](RESEARCH.md) section 1. Facts are as 
 
 1. **Make the tree the product.** Recursive teams on the operator's own machine, with state, spend and merging handled per subtree. This is the gap nobody fills.
 2. **Design for the operator's attention before the agents' output.** One queue of what needs a decision, ranked by the action required. Everything else stays quiet. The research on supervising many agents says the operator, not the agents, is the bottleneck, so the interface should cap work in progress rather than celebrate fan-out.
-3. **Treat budgets as hard resources.** Money, tokens, time, depth and agent count are caps enforced where agents are created, inherited down the tree, and always on screen. Other tools report cost afterwards.
+3. **Treat budgets as hard resources.** Money, tokens, time, depth and agent count are caps enforced where agents are created, inherited down the tree, and always on screen. Among the tools compared, only Devin documents a compute cap for each child; the pages read describe no budget that is inherited down a tree.
 4. **Never touch a remote.** Conductor's output is a local branch with an evidence packet. The operator pushes. This is stricter than every tool above and is the main safety claim.
 5. **Work across all projects from one screen**, and start from what repo-pulse already knows: a failing check or a stale pull request becomes a prefilled goal.
 6. **Keep a durable local record.** Missions, traces, approvals and results stay in SQLite on the operator's machine. Sessions lost to an update or a vendor shutdown are a recurring complaint elsewhere.
@@ -40,7 +40,7 @@ What Conductor should not try to match: cloud VMs, phone apps, team collaboratio
 
 ## Positioning
 
-> Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can approve, merge or push.
+> Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can approve a risky action, merge the result or push.
 
 Shorter, for a README line: **Command teams of coding agents across your projects. They split the work; you keep the keys.**
 
