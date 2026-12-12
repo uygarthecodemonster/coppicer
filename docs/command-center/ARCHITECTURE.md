@@ -70,7 +70,7 @@ Both are the same engine: the SDK bundles the Claude Code binary and runs it as 
 Reasons:
 
 1. **Admission stays in one process.** `spawn_worker` and the approval gate are ordinary functions that share the worker's database handle. With the CLI, both need a second server process and a protocol between it and the worker, which is more surface for the part that must not fail.
-2. **Approvals map onto what exists.** A pending `canUseTool` is the same idea as the current `requestApproval`: write an `ApprovalRequest`, wait for the decision.
+2. **Approvals map onto what exists.** The decision point is an in-process `PreToolUse` hook that fails closed (see [SAFETY.md](SAFETY.md) limit 6). While the operator decides, the session is parked with `defer` and resumed on the decision, or held on a pending `canUseTool` if the experiment in section 9 shows that is enough. Either way it is the current `requestApproval` idea: write an `ApprovalRequest`, wait for the decision.
 3. **A clean stop.** Hold and recall need the turn to end properly so the session can resume.
 4. **The environment is ours to define.** An explicit allowlist is the base of the secrets rule.
 
