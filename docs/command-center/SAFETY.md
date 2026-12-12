@@ -1,0 +1,199 @@
+# Safety: the limits that are not negotiable
+
+These limits hold for every agent Conductor starts. They are enforced by Conductor's own code at the points where agents are created and where their tool calls pass, never by asking the model to behave. Evidence and incident references are in [RESEARCH.md](RESEARCH.md) section 5; mechanisms are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## What this protects against
+
+1. **A well-meaning agent making a mistake**: deleting the wrong thing, running a command with a wider reach than it understood. This is the common case in every published incident.
+2. **Runaway growth and cost**: agents spawning agents, or one agent looping.
+3. **Instructions hidden in content**: text in a repository file, an issue or a web page that tries to steer an agent.
+
+It does not try to defend against a hostile person at the operator's keyboard.
+
+## What cannot be promised
+
+Stated first, because a safety document that hides its gaps is worse than none.
+
+- **A git worktree is not a sandbox.** It separates files in a folder. It does not separate processes, the network, credentials, the local database or the shared `.git` folder.
+- **On native Windows, Claude Code has no built-in command sandbox.** It exists on macOS, Linux and WSL2. On the operator's laptop, a shell command that is allowed to run does so with the operator's full account rights.
+- **Text rules on shell commands are not a boundary.** The Claude Code documentation says so, and lists ways around a `git push` rule.
+- **Cost figures are estimates**, checked after each response. A cap can be overshot by one response.
+
+The consequence for the design: every limit below is built in layers, the shell is treated as the dangerous tool it is (few commands run without asking), and a stronger isolation mode (WSL2 with the sandbox on, or a container that mounts only the worktree, with no network and no credentials) is planned for unattended use. Until that exists, Conductor should not be left running large teams unwatched.
+
+## Summary
+
+| # | Limit | Default | Ceiling | Enforced at |
+|---|---|---|---|---|
+| 1 | Tree depth | 3 levels | 4 | Admission |
+| 2 | Agents per mission | 12 | 24 | Admission |
+| 2 | Live agents | 6 per mission, 8 in total | 16 in total | Dispatcher |
+| 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, SDK cap, Conductor's meter |
+| 3 | Spend per day | $25 | Set in the settings file only | Conductor's meter |
+| 3 | Time | 2 h per mission, 30 min per agent | 8 h per mission | Timers in the worker |
+| 3 | Turns per agent | 80 | 200 | SDK cap |
+| 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
+| 5 | Remotes | Never | Not configurable | No credentials, transport disabled, command denial, tripwire |
+| 6 | Approval | Five classes ask; unanswered for 15 min means deny | Classes can be added, not removed | Fail-closed hook |
+| 7 | Kill switch | Always available | Not configurable | Operating-system job |
+| 8 | Trace | Every tool call and decision | Not configurable | Hook and worker |
+| 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
+
+"Ceiling" is the highest value the operator can set from the interface. The mockups show a team whose caps the operator raised (a $15 mission, 16 live agents), so that the meters are visible near their limits.
+
+**Who can change a limit.** Only the operator, in Conductor's settings, within the ceilings. Every change is traced. An agent, a deep link, a file in a repository or a repo-pulse signal can never change one. Settings files inside a project are not loaded into agent sessions, because a repository-controlled settings file has been used to switch permissions off before the trust prompt (CVE-2026-33068).
+
+## 1. Depth cap
+
+**Rule.** A tree has at most three levels: lead, specialists, workers. An agent at the last level cannot spawn; the spawn tool is not offered to it.
+
+**Default 3, ceiling 4.**
+
+**Why.** Each level multiplies the number of agents and adds a layer of summarising between the work and the operator. Claude Code's own default nesting is three. The published recursion incident (issue #68110) happened inside a depth limit, which is why depth alone is not relied on.
+
+**How.** Admission computes a child's level from its parent and refuses beyond the cap. The built-in `Agent` tool is denied in every session, so no second, uncounted tree can form.
+
+**Weakness.** An agent could try to start `claude` itself from the shell. That command is not on the allowlist and is in the never-allowed set.
+
+## 2. Agent-count caps
+
+**Rule.** A mission has at most 12 agents over its lifetime. At most 6 of a mission's agents and 8 across all missions are live at once; beyond that, agents queue.
+
+**Why.** No runtime caps the total number of agents, only depth and concurrency, and the recursion incident reached hundreds of agents in minutes. The live cap also reflects the operator: reports of supervising parallel agents put the reliable number in single digits, and review is the bottleneck.
+
+**How.** The total is checked in the admission transaction. The live cap is applied by the dispatcher. Parked agents (waiting for children) do not hold a live slot.
+
+**Related.** When three results are waiting for review, creating another team asks for confirmation.
+
+## 3. Spend, time and turn caps
+
+**Rule.** A mission cannot spend more than its cap, a day cannot exceed the daily cap, and no agent or mission runs past its deadline.
+
+| Cap | Default | Reason for the value |
+|---|---|---|
+| Mission spend | $10 | Enough for a lead and specialists on a contained task; small enough that a mistake is cheap |
+| Daily spend | $25 | Two or three missions |
+| Mission time | 2 h | No built-in session deadline exists, so one is imposed |
+| Agent time | 30 min | A worker that needs longer was given too large a task |
+| Agent turns | 80 | A second brake on loops, independent of cost |
+
+**How.**
+
+- A child's budget is reserved from its parent's remainder at spawn, so the tree cannot exceed the mission cap by construction.
+- Each session also carries the SDK's own money and turn caps as a second line.
+- Conductor meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
+- Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
+- A held mission never resumes by itself. Only the operator raises a cap.
+
+**A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes with no file change and no checklist progress, holds the agent as Stuck. A loop is stopped before it reaches the money cap.
+
+**Weakness.** Spend is an estimate and can overshoot by one response. The interface labels it as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Conductor.
+
+## 4. Agents work only in their own worktree
+
+**Rule.** An agent reads and writes inside its own worktree and nowhere else. The operator's checkout is never an agent's working directory.
+
+**How, in layers.**
+
+1. The session's working directory is the worktree; no additional directories are granted.
+2. Claude Code's settings that block reads and writes outside the working directory are switched on.
+3. A hook checks the path of every file tool call after resolving links (a symlink bypass of deny rules was a real vulnerability, CVE-2026-25724) and refuses anything outside. The hook fails closed: if it crashes or times out, the call is denied.
+4. Shell commands cannot be path-checked reliably. So only an allowlist of commands runs without asking: the project's own check, test and build commands, and local git commands. Anything else goes to approval (limit 6).
+5. Paths that would change how the repository behaves are protected even inside the worktree: `.git` internals, git hooks, CI workflow files, agent settings.
+6. Before and after each mission, Conductor compares the repository's git config and hooks folder. A change is reported to the operator.
+
+**Weakness.** Layer 4 is a judgment about commands, not a wall. An allowlisted test command runs the project's own code, which can do anything. This is the gap the stronger isolation mode closes.
+
+## 5. Agents never push or touch remotes
+
+**Rule.** No agent runs any git operation that contacts a remote: no push, fetch, pull, clone or remote edit. No agent uses a hosting CLI or API. Getting work onto a remote is the operator's action, by hand.
+
+**Why.** Every published way an agent damaged something beyond its machine went through a remote or a credential. Keeping the result local makes the worst case a bad branch on the operator's disk. It is also where Conductor differs from every tool compared in [COMPETITORS.md](COMPETITORS.md), all of which end in a pull request.
+
+**How, in layers.** Each layer alone is known to be bypassable; that is documented in [RESEARCH.md](RESEARCH.md) 5.5.
+
+1. **No credentials in reach.** The session environment is an allowlist: no hosting tokens, no SSH agent socket, no askpass program. Git is pointed at a Conductor-owned config with no credential helper, and terminal prompts are off.
+2. **Transport disabled.** The session's git configuration, injected through the environment, forbids every transport protocol. The operator's repository config is not modified.
+3. **Commands denied.** The hook refuses any git invocation whose subcommand contacts a remote, and any use of git's per-command config override, which is how layer 2 would be undone. Hosting CLIs are refused.
+4. **A tripwire.** Conductor records the remote-tracking refs when a mission starts and checks them when it ends. Any change means something contacted a remote, and is reported.
+
+**Weakness.** On native Windows, credentials stored by the operating system and SSH keys on disk remain readable by any process of the operator's account. Layers 1 to 3 hide and refuse; they do not remove. Only the stronger isolation mode, where the credentials are not present at all, is robust. Branch protection on the remote is the operator's own last line.
+
+## 6. Risky actions need the operator's approval
+
+**Rule.** Actions in the classes below wait for the operator. An unanswered request is denied after 15 minutes and the agent is told.
+
+| Runs without asking | Asks | Never, without asking |
+|---|---|---|
+| Reading and editing files in the worktree | Installing or updating dependencies | Anything that contacts a git remote |
+| The project's listed check, test and build commands | Any network access: fetching a URL, calling an API | Reading env files, keys or credential stores |
+| Local git: status, diff, add, commit, log, merging a child | Anything that reaches outside the worktree: a database, containers, other folders | Writing outside the worktree |
+| Conductor's own tools | Rewriting history or discarding work: hard reset, clean, rebase | Changing git config, hooks or Conductor's own files |
+| | Any shell command not on the allowlist | Starting another agent outside `spawn_worker`; raising privileges |
+
+**Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in one study a third of malicious requests were. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
+
+**What the operator sees** (the approval packet in the mockups): the exact command, the directory it runs in, the rule that caught it, the class of risk, what it reaches and does not reach, whether it can be undone, the agent's stated reason, and how long it has waited. The agent's reason is shown as the agent's claim, below the facts.
+
+**Choices.** Approve once; deny with a note the agent receives; hold the agent. There is no "always allow" in the first version. Approval never widens: approving a command for one agent approves that one call.
+
+**How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
+
+**While waiting,** the agent holds no live slot and spends nothing.
+
+## 7. A global kill switch
+
+**Rule.** One control stops every agent at once. It is on every screen, in the same place, and it does not depend on any agent cooperating.
+
+**Default.** Always present. It needs a deliberate gesture (press and hold), not a confirmation dialog.
+
+**How.**
+
+- The worker and every agent process belong to one operating-system job. The switch terminates the job. On Windows this is a Job Object set to kill its processes when closed, so the agents also die if the worker crashes.
+- Everything that was running is marked killed. **Nothing resumes by itself**, including after a restart.
+- Worktrees and branches are kept for inspection.
+- The switch also works without the web app: a stop file that the worker watches, and a script on disk.
+
+**Softer controls**, for when the operator is unsure rather than alarmed: hold one agent, a subtree, a mission, or everything. A hold stops each session at its next tool call and can be released.
+
+**Weakness.** A process that deliberately detaches from the job would survive. A normal agent session has no reason to, and starting detached processes is not on the allowlist.
+
+## 8. Everything is traced
+
+**Rule.** Every tool call, every decision about it, every spawn, every budget event and every operator action is recorded where the operator can read it and no agent can alter it.
+
+| Recorded | With |
+|---|---|
+| Each tool call | Agent, parent, time, tool, input, decision (allowed, denied, asked) and the rule, duration, result summary |
+| Each spawn request | The request, each admission check, the outcome |
+| Each approval | Exactly what was shown, the decision, when, any note |
+| Budget and state changes | Before and after, and the cause |
+| Limit changes, holds, the kill switch | When and what |
+
+**How.** Rows in the existing `Step`, `ApprovalRequest` and `UsageCharge` tables, in a database outside every worktree. Agents have no tool that writes them. Full transcripts stay in Claude Code's own session files and are linked from the trace.
+
+**Retention.** Kept until the operator deletes it. The trace is local and is not sent anywhere.
+
+**Privacy of the trace itself.** Command output can contain secrets. Payloads pass a secret scanner and are redacted before they are stored or shown.
+
+## 9. Secrets never enter agent prompts
+
+**Rule.** No credential, key or token is ever placed in a prompt, and none is available in an agent's environment or readable through its tools.
+
+**How.**
+
+1. **Prompts are built from named, non-secret parts only**: the operator's goal, project and path names, the formation's text, a parent's context note. Settings marked secret in the existing settings table are never read by the prompt builder.
+2. **The environment is an allowlist.** Sessions start with only what the tools need to run. The model credential the runtime itself needs is scrubbed from the commands the agent runs, using Claude Code's subprocess environment scrub.
+3. **Secret files are out of reach.** Env files, key files, package-registry credentials and credential stores are denied to file tools, and are never copied into a worktree. A project that needs configuration to run its tests gets an operator-provided file with test-only values.
+4. **Untrusted text is treated as data.** A task that arrives by deep link, and anything read from repo-pulse, is shown to the operator and confirmed before it becomes part of a prompt.
+5. **No way out.** Network access asks (limit 6) and remotes are closed (limit 5). An agent that reads something it should not have still has no unapproved way to send it. This removes one leg of the "lethal trifecta" of private data, untrusted content and outside communication.
+
+**Weakness.** A script the agent runs can open files directly, past file-tool rules. Commands that can reach the network include ordinary-looking ones (a DNS lookup was used to exfiltrate an env file in CVE-2025-55284), which is why the allowlist is short and specific instead of a list of things to block.
+
+## Nothing starts by itself
+
+A coding mission starts only when the operator confirms it in Conductor. A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions in the first version.
+
+## Checking that the limits hold
+
+Each limit gets recorded tests before any live run, as `AGENTS.md` requires for new work: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.
