@@ -57,11 +57,12 @@ Children draw from their parent's remainder. Defaults and enforcement are in [SA
 
 ## 2. The core verbs
 
-Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md](RESEARCH.md) 3.1).
+Ten verbs. Each has a key and a visible button with the key on it ([RESEARCH.md](RESEARCH.md) 3.1).
 
 | Verb | Key | What really happens | Who can do it |
 |---|---|---|---|
 | **Create team** | `N` | Pick a project and a formation; nothing runs yet | Operator |
+| **Queue** | `Q` | Put a goal on the project's queue instead of starting it now, with its formation and budget. Nothing runs | Operator only. No agent can add, change or reorder a goal |
 | **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts. On a running unit the same key redirects it: the operator's message becomes the unit's next instruction | Operator |
 | **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
 | **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
@@ -97,12 +98,23 @@ This is what the operator does most. It must work with one hand on the keyboard.
 ### The mission loop
 
 1. **Scout.** The map shows what repo-pulse reports: a failing check, stale pull requests, an idle project.
-2. **Deploy.** Create a team, pick a formation, assign the goal, confirm the budget.
+2. **Deploy.** Create a team, pick a formation, assign the goal, confirm the budget. Or queue the goal for later.
 3. **Watch it grow.** The lead plans and splits. The tree appears as it is spawned. Nothing here needs the operator.
 4. **Decide by exception.** The thirty-second loop, whenever the counter is not zero.
 5. **Integrate.** Children report up; parents merge them and run their checks. The operator can hold, redirect or recall any subtree.
 6. **Land.** The team result arrives as a branch and an evidence packet. The operator reviews, merges it locally, and pushes by hand if they want it on a remote.
 7. **Keep the shape.** If the team worked, save it as a formation.
+
+### The project's queue and history
+
+Each project keeps one list of goals in two parts.
+
+- **The queue** is what waits. A goal is in the operator's own words, with a formation and a budget, and the operator sets the order. A goal can be marked "continues the one before", which makes it start from that goal's result and not from the project's base branch.
+- **The history** is everything that ran: the goal, the team, how it ended, what was left undone, the branch it produced and whether that was merged, the usage, the time, and a link to the evidence. Nothing is removed from it.
+- **Only the operator writes to the queue.** A link from repo-pulse can prefill a goal, and the operator chooses "Add to queue" or "Send now". An agent cannot add a goal, change one or reorder them.
+- **Agents may suggest, and nothing more.** A team that notices work outside its goal lists it in its report as a suggested follow-up. It appears with the result, and one key puts it on the queue. If the operator does nothing, it stays a line in the history.
+
+The reason for the last two rules: a system that writes its own goals can take a project somewhere the operator never chose, one reasonable step at a time. Here every goal that runs is one the operator wrote or accepted.
 
 ### What "winning" is
 
@@ -115,7 +127,7 @@ Four levels and no more ([RESEARCH.md](RESEARCH.md) 6.2). Each answers one quest
 | Level | Question | Shown | Left out |
 |---|---|---|---|
 | **1. All projects** | Where am I needed, and what is it costing? | Each project: worst state of its agents, counts by state, spend against cap, the repo-pulse signal. Global spend, live slots and the attention queue | Individual agents' activity; any log |
-| **2. One project** | What is happening in this repository? | The project's teams, running and recent, each with its state, spend and result. What repo-pulse reports for the project. Its branches and worktrees | Individual agents' activity |
+| **2. One project** | What is happening in this repository? | The project's queue of goals, its running teams, and its history, each team with its state, spend and result. What repo-pulse reports for the project. Its branches and worktrees | Individual agents' activity |
 | **3. One team** | What is this team doing, and which part is slow, blocked or expensive? | The team's tree: every agent's state, one line of what it is doing now, checklist progress, spend. The team's budgets. Lenses over the same tree: state, spend, age, files touched. A time lane showing when each agent started and stopped | Transcripts; diffs; other teams |
 | **4. One agent** | What exactly is it asking, or what went wrong? | The approval packet or failure first. Then lineage, checklist, budget, files changed, a one-line-per-step trace. The full transcript on request | Everything else, dimmed but present |
 

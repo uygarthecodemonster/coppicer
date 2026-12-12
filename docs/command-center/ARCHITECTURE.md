@@ -306,13 +306,14 @@ What is new:
 
 - A **`Project`** model: owner and name, path, default branch, setup command, check command, include list, port range, enabled.
 - A **`Formation`** model: the saved team shapes.
+- A **`QueueItem`** model: a goal waiting in a project's queue, with its formation, caps, position, where it came from, and whether it continues the item before it. When it starts it points at its mission. The history needs no model of its own: it is the project's missions, which are already kept, plus the gaps and suggested follow-ups from each lead's report.
 - A **`Permission`** model: what the operator has permitted a team (a command pattern or a class of action), when, and for which mission. It ends with the mission.
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
 - **Admission** and the budget meter.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
 - **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
 - **A read-only status API and its MCP tools**, for repo-pulse to poll ([INTEGRATION.md](INTEGRATION.md) section 5): missions, trees, budgets and what is waiting, with no content and no request that changes anything.
-- **Web routes**: the all-projects view, a project view, a team view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
+- **Web routes**: the all-projects view, a project view with its queue and history, a team view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
 
 ## 9. To verify before building
 
