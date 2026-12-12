@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command center mockups</title>
+<link rel="stylesheet" href="shared/fonts.css">
+<style>
+  :root { --bg: #f4f2ee; --ink: #1c1b19; --muted: #5d5a54; --rule: #c9c5bc; --link: #1c1b19; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #151614; --ink: #ecebe6; --muted: #a9a69f; --rule: #3a3b37; --link: #ecebe6; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 48px 56px; background: var(--bg); color: var(--ink); font: 400 15px/1.5 "IBM Plex Sans", sans-serif; }
+  h1 { font-size: 28px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0 0 28px; color: var(--muted); max-width: 70ch; }
+  table { border-collapse: collapse; width: 100%; max-width: 1100px; }
+  th, td { text-align: left; padding: 14px 16px 14px 0; border-top: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; }
+  thead th { border-top: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  td.what { color: var(--muted); max-width: 44ch; }
+  a { color: var(--link); text-underline-offset: 3px; }
+  .pair { white-space: nowrap; font-family: "IBM Plex Mono", monospace; font-size: 13px; }
+  .pair a + a { margin-left: 10px; }
+</style>
+</head>
+<body>
+<h1>Command center mockups</h1>
+<p>Three visual directions for the same three views, all rendered from one file of synthetic data. Every project, agent and number is invented. See REVIEW.md for the critique and the recommendation.</p>
+<table>
+  <thead><tr><th>Direction</th><th>Idea</th><th>All projects</th><th>One project</th><th>One agent</th></tr></thead>
+  <tbody>
+    <tr>
+      <th>A. Tactical map</th>
+      <td class="what">Projects as territories on a chart, agents as units on plots, a fixed command bar.</td>
+      <td class="pair"><a href="a-tactical-map/overview.html?theme=light">light</a><a href="a-tactical-map/overview.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="a-tactical-map/project.html?theme=light">light</a><a href="a-tactical-map/project.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="a-tactical-map/agent.html?theme=light">light</a><a href="a-tactical-map/agent.html?theme=dark">dark</a></td>
+    </tr>
+    <tr>
+      <th>B. Flight strips</th>
+      <td class="what">Dense rows on a quiet grey field. Colour only for what needs the operator. An outline with a time lane.</td>
+      <td class="pair"><a href="b-flight-strips/overview.html?theme=light">light</a><a href="b-flight-strips/overview.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="b-flight-strips/project.html?theme=light">light</a><a href="b-flight-strips/project.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="b-flight-strips/agent.html?theme=light">light</a><a href="b-flight-strips/agent.html?theme=dark">dark</a></td>
+    </tr>
+    <tr>
+      <th>C. Living tree</th>
+      <td class="what">The tree itself as a drawing that grows left to right, at three levels of detail.</td>
+      <td class="pair"><a href="c-living-tree/overview.html?theme=light">light</a><a href="c-living-tree/overview.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="c-living-tree/project.html?theme=light">light</a><a href="c-living-tree/project.html?theme=dark">dark</a></td>
+      <td class="pair"><a href="c-living-tree/agent.html?theme=light">light</a><a href="c-living-tree/agent.html?theme=dark">dark</a></td>
+    </tr>
+  </tbody>
+</table>
+</body>
+</html>
