@@ -204,7 +204,7 @@ repo-pulse is the one place the operator monitors everything. So Conductor serve
 
 ### 5.1 The reads
 
-Base path `/api/status/v1`. Five reads, all `GET`. Every response is JSON and carries `contract` and `generatedAt`.
+Base path `/api/status/v1`. Six reads, all `GET`. Every response is JSON and carries `contract` and `generatedAt`.
 
 | Read | Returns |
 |---|---|
@@ -213,6 +213,7 @@ Base path `/api/status/v1`. Five reads, all `GET`. Every response is JSON and ca
 | `GET /missions/<mission-id>` | One mission, with the same fields |
 | `GET /missions/<mission-id>/tree` | The team's tree: every agent, with its parent |
 | `GET /attention` | Everything waiting for the operator: approvals, questions, failures, results to review, budget holds |
+| `GET /queues` | For each project: how many goals are queued, whether a queue run is on, how far it is, when it ends, and a fixed code for why the last run stopped |
 
 What the operator asked to see, and where it is:
 
@@ -297,6 +298,7 @@ Conductor also serves an MCP server named `conductor-status`, at `/mcp/status` o
 | `get_mission` | `GET /missions/<mission-id>` |
 | `get_tree` | `GET /missions/<mission-id>/tree` |
 | `list_attention` | `GET /attention` |
+| `list_queues` | `GET /queues` |
 
 - One tool for each read, with the same parameters and the same JSON.
 - It has no tool that changes anything.

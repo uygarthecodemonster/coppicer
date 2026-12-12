@@ -308,6 +308,7 @@ What is new:
 - A **`Formation`** model: the saved team shapes.
 - A **`QueueItem`** model: a goal waiting in a project's queue, with its formation, caps, position, where it came from, and whether it continues the item before it. When it starts it points at its mission. The history needs no model of its own: it is the project's missions, which are already kept, plus the gaps and suggested follow-ups from each lead's report.
 - A **`Permission`** model: what the operator has permitted a team (a command pattern or a class of action), when, and for which mission. It ends with the mission.
+- **A queue runner** in the worker, with a **`QueueRun`** model: the project, the bounds the operator set, when it started, and why it stopped. It starts the next `QueueItem` as an ordinary mission through the same admission as any other, with `Mission.source` set to `QUEUE` ([SAFETY.md](SAFETY.md) limit 11).
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
 - **Admission** and the budget meter.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
@@ -337,8 +338,8 @@ flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
   P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree,<br/>merge_worker, outline view"]
-  P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
-  P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
+  P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
+  P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 
   P0 -->|operator settles the decisions<br/>listed in README.md| P1
   P1 -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2

@@ -114,7 +114,9 @@ Each project keeps one list of goals in two parts.
 - **Only the operator writes to the queue.** A link from repo-pulse can prefill a goal, and the operator chooses "Add to queue" or "Send now". An agent cannot add a goal, change one or reorder them.
 - **Agents may suggest, and nothing more.** A team that notices work outside its goal lists it in its report as a suggested follow-up. It appears with the result, and one key puts it on the queue. If the operator does nothing, it stays a line in the history.
 
-The reason for the last two rules: a system that writes its own goals can take a project somewhere the operator never chose, one reasonable step at a time. Here every goal that runs is one the operator wrote or accepted.
+**Running the queue.** The operator can turn on a run for a project and walk away. Conductor then starts the queued goals one after another, inside bounds set for that run: how many missions, until when, and the usual caps. It never adds a goal. While it runs, the project shows "Queue running", how far it is, and when it ends. When the operator returns, one list says how each goal ended and what was left undone. The rules are in [SAFETY.md](SAFETY.md) limit 11.
+
+The reason for the rules on who writes goals: a system that writes its own goals can take a project somewhere the operator never chose, one reasonable step at a time. Here every goal that runs is one the operator wrote or accepted.
 
 ### What "winning" is
 

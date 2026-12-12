@@ -40,6 +40,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 8 | Trace | Every tool call and decision | Not configurable | Hook and worker |
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
 | 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
+| 11 | Queue runs | Off. When on: the operator's queued goals only, 3 missions, 8 h | The operator sets the bounds for each run | The queue runner in the worker |
 
 "Ceiling" is the highest value the operator can set from the interface. The mockups show a mission whose spend cap the operator raised to $15, and a global live cap raised to 16, so that the meters are visible near their limits.
 
@@ -234,9 +235,39 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Weakness.** This closes the cheap paths, not every path. On native Windows a shell command runs with the operator's account rights, so code an agent runs could in principle read the browser's cookie store or write to Conductor's database file directly. Both are denied to file tools and are in the never-allowed set for shell commands, but that is a rule about commands, not a wall. The stronger isolation mode, where the agent's processes cannot reach the database, the browser profile or the loopback port, is what makes this limit robust.
 
+## 11. Queue runs: working while the operator is away
+
+**Rule.** A queue run starts the goals the operator queued, in the operator's order, inside bounds the operator set when turning it on. It adds no goal, reorders nothing, raises no cap and lands nothing.
+
+**Default.** Off. The operator turns a run on for one project, and sets:
+
+| Bound | Default | Reason for the value |
+|---|---|---|
+| Missions in this run | 3 | The limit on work awaiting review. More than three unread results is work nobody is checking |
+| End time | 8 hours from the start | A night, or a working day away |
+| Usage | The daily cap, unchanged | A run gets no allowance of its own |
+
+**Reason.** The operator wants work to continue while they are away, and fears a system that steers the project by itself. So the run does only what was written down beforehand ([CONCEPT.md](CONCEPT.md) section 3). Every mission in it is one the operator worded, sized and ordered.
+
+**How.**
+
+- One goal at a time in a project. The next starts when the mission before it has ended: ready to review, not completed, or stopped.
+- A goal starts from the project's base branch. A goal marked "continues the one before" starts from that result, and only if that mission ended complete with its checks passing. Otherwise it is skipped, stays on the queue, and says why.
+- Every other limit in this document applies unchanged, to every mission in the run.
+- **Approvals when nobody is there.** Turning a run on can mark the operator as away. A request that reaches the operator is then denied at once with a fixed note ("the operator is away: find a way that does not need this, or leave it and say so") and does not wait 15 minutes. Permissions the operator gave beforehand still apply. Without the mark, the usual 15 minutes apply.
+- Results collect as branches with their evidence. Nothing is merged into the operator's branches and nothing is pushed.
+- **A run stops** when the queue is empty, when a bound is reached, when a cap holds a mission, or on Hold or the kill switch. It does not start again by itself after any of these.
+- **On return** the operator gets one list for the run: each goal as complete, complete with gaps, or not completed, with what was left undone, which requests were denied, what was skipped, and the usage. It is the project's history, filtered to the run.
+
+**Weakness.**
+
+- Nobody is watching. On native Windows an allowed command runs with the operator's account rights ("What cannot be promised"). The stronger isolation mode is what makes an unwatched run sound. Until it exists, turning a run on shows this and asks for confirmation each time, and small formations are the sensible choice.
+- "Continues the one before" builds on work nobody has reviewed, so a mistake in the first goal is carried into the second. It is off unless the operator marks it.
+- Denying at once means more pieces are left undone than if the operator had been there to answer. The report lists each one.
+
 ## Nothing starts by itself
 
-A coding mission starts only when the operator confirms it in Conductor. A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions in the first version.
+A coding mission starts only when the operator confirms it in Conductor, or when the operator has turned on a queue run and it is that goal's turn (limit 11). A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions, and nobody but the operator writes a goal.
 
 ## Checking that the limits hold
 

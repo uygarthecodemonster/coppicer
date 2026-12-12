@@ -10,7 +10,7 @@ Research and design for turning Conductor into a command center for real coding 
 | [COMPETITORS.md](COMPETITORS.md) | How nine tools compare, what to do differently, the positioning, the name clash |
 | [CONCEPT.md](CONCEPT.md) | The game: metaphor, verbs and keys, the loop, four zoom levels, the state table |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; what is reused; the migration path |
-| [SAFETY.md](SAFETY.md) | Ten limits, each with its default, its reason, its mechanism and its weakness |
+| [SAFETY.md](SAFETY.md) | Eleven limits, each with its default, its reason, its mechanism and its weakness |
 | [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: what each reads from the other, one link, three markers |
 | [mockups/](mockups/README.md) | Three visual directions as static pages, with [screenshots](mockups/screenshots/) |
 | [mockups/REVIEW.md](mockups/REVIEW.md) | The directions scored against the research, and the recommendation |
