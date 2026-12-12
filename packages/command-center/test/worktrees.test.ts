@@ -270,6 +270,20 @@ describe("what is refused, and why", () => {
     expect(outside.message).toBe(`"../x" is not an agent of mission m-7f3a.`);
   });
 
+  it("says that git is missing when it cannot be run, instead of blaming the repository or the base", async () => {
+    const key = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+    const before = process.env[key];
+    process.env[key] = path.join(scratch, "no-programs-here");
+    try {
+      const missing = await refusal(createLeadWorktree(place, "main"));
+      expect(missing.code).toBe("git_unavailable");
+      expect(missing.message).toContain("Install git and make sure it is on the PATH");
+    } finally {
+      process.env[key] = before;
+    }
+    expect((await createLeadWorktree(place, "main")).slug).toBe("lead");
+  });
+
   it("leaves nothing behind when git cannot fill the worktree, so the same name works on the next try", async () => {
     // A checkout that fails after git has created the branch: a required content filter that always fails.
     write(place.repoPath, ".gitattributes", "*.bin filter=broken\n");
