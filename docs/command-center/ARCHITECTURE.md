@@ -139,7 +139,7 @@ spawn_worker({
   goal: string,        // what done means, checkable
   context?: string,    // what the child needs to know: it does not see the parent's conversation
   files?: string[],    // paths the child is expected to change, for overlap warnings
-  budget: { usd: number, minutes: number, turns?: number },
+  budget: { usd: number, minutes: number, tokens?: number, turns?: number },
   may_spawn?: boolean, // default false; forced false at the depth cap
   model?: string       // one of the allowed pinned models
 })
@@ -191,7 +191,7 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 | Budget | Unit | Enforced where |
 |---|---|---|
 | Spend | US dollars (estimated) | Admission reserves it; Conductor's own meter on every usage update; the SDK's `maxBudgetUsd` as a second line |
-| Tokens | Tokens | Conductor's meter |
+| Tokens | Input and output tokens, cache reads included | Admission reserves them; Conductor's meter |
 | Time | Minutes | Timers in the worker: one deadline for the mission, a running-time cap for each agent |
 | Depth | Levels | Admission |
 | Total agents | Count | Admission |
@@ -202,7 +202,7 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 
 **Inheritance.** A budget flows down and never grows:
 
-- A child's money comes out of its parent's remainder at spawn. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
+- A child's money comes out of its parent's remainder at spawn, and its tokens the same way. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
 - What a child does not spend returns to its parent when it reports.
 - **Time is not divided**, because children run in parallel: four thirty-minute children do not cost their parent two hours. The mission has one deadline in wall-clock time, which stops only while the mission is held. Each agent also has a cap on its own running time, which counts only while its session is working, not while it waits for the operator, for other agents or for a slot. A spawned agent gets 30 minutes unless its parent asks for more, and never more than the mission has left. The lead has the mission's time.
 - A child's level is its parent's plus one. At the depth cap, `may_spawn` is false and the spawn tool is not offered.

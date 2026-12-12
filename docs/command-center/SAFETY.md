@@ -30,6 +30,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 2 | Live agents | 6 per mission, 8 in total | 16 in total | Dispatcher |
 | 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, Conductor's meter, SDK cap |
 | 3 | Spend per day | $25 | Set in the settings file only | Conductor's meter |
+| 3 | Tokens per mission | 10 million | 50 million | Admission, Conductor's meter |
 | 3 | Time | 2 h per mission; 30 min of running time per spawned agent | 8 h per mission | Timers in the worker |
 | 3 | Turns per agent | 80 | 200 | Conductor's count, SDK cap |
 | 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
@@ -74,6 +75,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 |---|---|---|
 | Mission spend | $10 | Enough for a lead and specialists on a contained task; small enough that a mistake is cheap |
 | Daily spend | $25 | Two or three missions |
+| Mission tokens | 10 million | A second meter for the same thing: input and output tokens as the session reports them, cache reads included. It is the cap that binds when sessions run on a plan and the money figure is notional |
 | Mission time | 2 h | No built-in session deadline exists, so one is imposed |
 | Agent time | 30 min of running time for a spawned agent | A worker that needs longer was given too large a task. A parent can ask for more, up to what the mission has left. The lead has the mission's time |
 | Agent turns | 80 | A second brake on loops, independent of cost |
