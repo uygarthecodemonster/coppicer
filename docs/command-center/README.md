@@ -11,7 +11,7 @@ Research and design for turning Conductor into a command center for real coding 
 | [CONCEPT.md](CONCEPT.md) | The game: metaphor, verbs and keys, the loop, four zoom levels, the state table |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; what is reused; the migration path |
 | [SAFETY.md](SAFETY.md) | Ten limits, each with its default, its reason, its mechanism and its weakness |
-| [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: three reads, one link, three markers |
+| [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: what each reads from the other, one link, three markers |
 | [mockups/](mockups/README.md) | Three visual directions as static pages, with [screenshots](mockups/screenshots/) |
 | [mockups/REVIEW.md](mockups/REVIEW.md) | The directions scored against the research, and the recommendation |
 
@@ -31,7 +31,7 @@ The five that change the most:
 4. **How work lands, and the default caps.** As designed, the result is a local branch with an evidence packet, and the operator merges and pushes by hand. The defaults are $10 a mission, $25 a day, 12 agents, depth 3. Both are choices about how much the operator wants to do personally.
 5. **The interface.** Whether to accept the recommended direction, which lens the team view opens on (outline or tree), and whether to try a clickable version with demo data before any agent is wired up.
 
-Smaller points to settle are listed where they arise: eight experiments in [ARCHITECTURE.md](ARCHITECTURE.md) section 9, and six contract questions in [INTEGRATION.md](INTEGRATION.md) section 8.
+Smaller points to settle are listed where they arise: eight experiments in [ARCHITECTURE.md](ARCHITECTURE.md) section 9, and seven contract questions in [INTEGRATION.md](INTEGRATION.md) section 9.
 
 ## What was and was not checked
 

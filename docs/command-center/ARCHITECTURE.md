@@ -311,6 +311,7 @@ What is new:
 - **Admission** and the budget meter.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
 - **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
+- **A read-only status API and its MCP tools**, for repo-pulse to poll ([INTEGRATION.md](INTEGRATION.md) section 5): missions, trees, budgets and what is waiting, with no content and no request that changes anything.
 - **Web routes**: the all-projects view, a project view, a team view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
 
 ## 9. To verify before building
@@ -335,7 +336,7 @@ flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
   P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree,<br/>merge_worker, outline view"]
-  P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks"]
+  P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
   P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 
   P0 -->|operator settles the decisions<br/>listed in README.md| P1

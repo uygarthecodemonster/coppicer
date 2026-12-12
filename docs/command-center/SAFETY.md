@@ -228,7 +228,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 1. **Loopback only.** The web app listens on `127.0.0.1`, not on every interface.
 2. **Host and origin are checked** on every request. A request whose `Host` is not Conductor's own address, or whose `Origin` is another site, is refused. This stops other pages and DNS rebinding.
-3. **An operator session.** On first start Conductor prints a one-time pairing code in the terminal it was started from. Entering it in the browser sets a session cookie (HTTP-only, same-site strict). Conductor stores only a hash. Every changing request needs the session; reads of content need it too.
+3. **An operator session.** On first start Conductor prints a one-time pairing code in the terminal it was started from. Entering it in the browser sets a session cookie (HTTP-only, same-site strict). Conductor stores only a hash. Every changing request needs the session; reads of content need it too. The one exception is the status API that repo-pulse polls ([INTEGRATION.md](INTEGRATION.md) section 5): it is read-only, carries no content, and has its own token, which can do nothing else.
 4. **Nothing of the session is in an agent's reach by design.** It is not in the environment, not in a file Conductor writes, and not in any prompt.
 5. **Decisions are traced with their origin.** An approval or a cap change records the session that made it, so a decision that did not come from the interface stands out.
 

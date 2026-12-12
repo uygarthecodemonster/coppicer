@@ -4,19 +4,21 @@
 
 repo-pulse watches; Conductor acts. This document is the whole agreement between them. It is deliberately small.
 
-What was checked: on 2026-12-12 the repo-pulse repository (`../repo-pulse`, read only) was at commit `bd1784c`, with uncommitted changes to its mockup data, so its own design phase is still moving. It contains design research, a design direction and static mockups with synthetic data, and no server, API or hooks yet. So nothing here describes existing behaviour. Field names on the repo-pulse side follow its mockup data where that exists (`needs`, `repos`, `agents`) and are otherwise proposals for repo-pulse to accept or rename. Section 8 lists what must be settled when repo-pulse defines its API.
+What was checked: on 2026-12-12 the repo-pulse repository (`../repo-pulse`, read only) was at commit `bd1784c`, with uncommitted changes to its mockup data, so its own design phase is still moving. It contains design research, a design direction and static mockups with synthetic data, and no server, API or hooks yet. So nothing here describes existing behaviour. Field names on the repo-pulse side follow its mockup data where that exists (`needs`, `repos`, `agents`) and are otherwise proposals for repo-pulse to accept or rename. Section 9 lists what must be settled when repo-pulse defines its API.
 
 ## 1. Principles
 
-1. **Three flows, each one-way.**
+1. **Four flows, each one-way.**
    - Conductor **reads** the state of repositories from repo-pulse.
    - repo-pulse **opens** Conductor with a prefilled form, through a link.
    - repo-pulse **observes** Conductor's agent sessions, through Claude Code hooks and the markers Conductor leaves.
+   - repo-pulse **reads** Conductor's status, through a read-only API, so that it can be the one place the operator monitors.
 2. **Neither writes to the other.** No shared database, no calls that change state. Conductor never modifies the repo-pulse repository or its data.
 3. **Neither needs the other.** Each works alone; the integration degrades to "not connected" and says so.
 4. **Local only.** Both listen on `127.0.0.1`. Nothing in this contract crosses the machine boundary.
 5. **Text from the other side is data.** Titles and reasons that repo-pulse relays often come from other people (pull request titles, issue text). Conductor shows them to the operator and never turns them into a prompt without confirmation.
-6. **No content crosses to repo-pulse.** repo-pulse shows session metadata, never content. Conductor's markers carry ids, names, states and times, and no prompts, goals or output.
+6. **No content crosses to repo-pulse.** repo-pulse shows session metadata, never content. Conductor's markers and its status API carry ids, names, states, numbers, times and links, and no prompts, goals, commands or output.
+7. **All actions stay in Conductor.** repo-pulse reads and links. It never approves, answers, starts, stops or changes anything, and Conductor offers it no request that could.
 
 ```mermaid
 flowchart LR
@@ -31,11 +33,13 @@ flowchart LR
     CMap[All-projects view]
     CRun[Agent sessions]
     CMan[Swarm manifest]
+    CStatus[Status API<br/>and MCP tools]
   end
   RPAPI -- "(1) read: repos, needs" --> CMap
   RPUI -- "(2) Send a team (link)" --> CForm
   CRun -- "(3) hook events + env markers" --> RPHooks --> RPAgents
   CMan -- "(3) tree structure (file, read-only)" --> RPAgents
+  CStatus -- "(4) status, polled by repo-pulse" --> RPUI
 ```
 
 ## 2. Reading: what Conductor reads from repo-pulse
@@ -153,21 +157,22 @@ For each mission Conductor keeps one small file current:
 }
 ```
 
-- It is the authority for **tree structure**: `sessionId` joins a hook event to an agent, and `parent` gives the edge.
+- It carries **tree structure**: `sessionId` joins a hook event to an agent, and `parent` gives the edge. It is the tree response of the status API (section 5) written to disk, so repo-pulse still has the last known tree when Conductor is not running.
 - It lives outside every worktree, so it never shows up in a repository's status, and agents' file tools are denied it. An agent's shell is not contained ([SAFETY.md](SAFETY.md)), so repo-pulse should treat the manifest as something to display and never as a reason to act.
 - It is written atomically (write a temporary file, then rename), so a reader never sees half a file.
 - It carries no goal text, no prompts and no output. `mission.name` is the short name the operator gave the team.
 - repo-pulse reads it and never writes it.
 - It also carries each agent's `state`, so repo-pulse can show a correct tree even where hooks are unavailable.
 
-### 4.4 How the three fit together
+### 4.4 How the markers and the status API fit together
 
 | Question repo-pulse has | Answered by |
 |---|---|
 | Is this session Conductor's? | Any of the three |
 | Which mission and agent is it? | Environment variables, or the path |
-| Who is its parent; what does the tree look like? | The manifest |
-| What is it doing right now? | repo-pulse's own hooks; the manifest's `state` as a fallback |
+| Who is its parent; what does the tree look like? | The status API; the manifest when Conductor is not running |
+| What is it doing right now? | repo-pulse's own hooks for activity; the status API for its state |
+| Does anything need the operator? | The status API's `attention` list, and nothing else |
 
 ### 4.5 States
 
@@ -184,7 +189,7 @@ Conductor's state keys are defined in [CONCEPT.md](CONCEPT.md) section 5. repo-p
 | `stopped` | Finished (stopped) |
 | No manifest entry, or the manifest is older than its mission's last hook event | Uncertain |
 
-For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<port>/missions/<mission-id>/agents/<agent-id>`. It does not act on the agent itself.
+An agent below the lead takes its approvals and questions to its parent first ([SAFETY.md](SAFETY.md) limit 6). So an agent's `approval`, `stuck` or `failed` state does not by itself mean "Your turn": the `attention` list of the status API says what is waiting for the operator. For anything in it, repo-pulse shows the item's `link` into Conductor. It does not act on the agent itself.
 
 ### 4.6 What Conductor does and does not do about hooks
 
@@ -193,14 +198,128 @@ For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<p
 - Conductor does not install, edit or remove hooks. repo-pulse owns its hooks.
 - Conductor disables Claude Code's built-in subagents in its sessions. Every node of a Conductor tree is its own session, so repo-pulse will not see nested `agent_id` values inside them.
 
-## 5. Versioning
+## 5. Status: what repo-pulse reads from Conductor
 
-- The contract version is one integer. It appears in `meta.contract`, in `CONDUCTOR_CONTRACT`, in the manifest's `contract`, and optionally as `v` in the link.
+repo-pulse is the one place the operator monitors everything. So Conductor serves its own state through a small, read-only status API for repo-pulse to poll, and through MCP tools that return the same data. Hooks (section 4) still tell repo-pulse what a session is doing from one tool call to the next. The status API is the authority for what Conductor itself decides: missions, trees, budgets, what is waiting for the operator, and how things ended.
+
+### 5.1 The reads
+
+Base path `/api/status/v1`. Five reads, all `GET`. Every response is JSON and carries `contract` and `generatedAt`.
+
+| Read | Returns |
+|---|---|
+| `GET /meta` | `name` (`"conductor"`), `contract`, whether everything is on hold, whether the kill switch was used, the global budgets, and how many items are waiting for the operator |
+| `GET /missions` | Missions, newest first, each with its status, progress, last-progress time, budgets and result. Filters: `project=<owner/name>`, `state=<list>`, `since=<time>` |
+| `GET /missions/<mission-id>` | One mission, with the same fields |
+| `GET /missions/<mission-id>/tree` | The team's tree: every agent, with its parent |
+| `GET /attention` | Everything waiting for the operator: approvals, questions, failures, results to review, budget holds |
+
+What the operator asked to see, and where it is:
+
+| Wanted in repo-pulse | Read |
+|---|---|
+| Missions for each project, with status, progress and last-progress time | `missions?project=` |
+| Team and swarm trees | `missions/<id>/tree` |
+| Budgets, used against the limit | `budgets` on each mission; the global ones in `meta` |
+| Pending approvals and questions | `attention` |
+| Failed, stalled and completed missions, with results | `missions?state=failed,stalled,completed`, each with `result` |
+| A link into Conductor for each of these | `link` on every object |
+
+### 5.2 Fields
+
+**A mission**
+
+| Field | Meaning |
+|---|---|
+| `id`, `project`, `name`, `formation` | The mission id, the project as `owner/name`, the short name the operator gave the team, the formation |
+| `state` | `running`, `held`, `capped`, `review`, `completed`, `failed` or `stopped`. `completed` means the operator has accepted or closed the result |
+| `stalled` | True for a running mission in which an agent is stuck, or in which nothing has progressed for ten minutes of running time. It can be used as a value of the `state` filter |
+| `startedAt`, `endedAt`, `lastProgressAt` | Times |
+| `progress` | `agentsDone`, `agentsTotal`, `stepsDone`, `stepsTotal`, counted from the agents' own task lists |
+| `needsOperator` | How many items of this mission are in `attention` |
+| `budgets` | `spendUsd`, `tokens`, `minutes`, `agents`, `liveAgents`, `depth`, each as `{ "used": …, "limit": … }`. Spend is marked `estimated` |
+| `result` | Present once the mission is ready to review or has ended |
+| `link` | The mission's page in Conductor |
+
+**A result**: `outcome` (`ready_to_review`, `merged`, `closed_unmerged`, `failed`, `stopped`), `reason` (a fixed code such as `lead_failed`, `budget_cap`, `recalled`, `killed`), `branch`, `base`, `filesChanged`, `additions`, `deletions`, `checks` (`passed`, `failed`), `spendUsd`, `endedAt`, and a `link` to the evidence in Conductor.
+
+**An agent in a tree**: the fields of a manifest entry (section 4.3), plus `role`, `lastProgressAt`, `progress`, `spendUsd` and `link`. The manifest is this response written to disk.
+
+**An attention item**
+
+| Field | Meaning |
+|---|---|
+| `id`, `kind` | `kind` is `approval`, `question`, `failed`, `review` or `capped` |
+| `mission`, `project` | Where it belongs |
+| `agent`, `askedBy` | The agent that needs it, and the lead that brought it to the operator. Only a lead asks the operator ([SAFETY.md](SAFETY.md) limit 6) |
+| `riskClass` | For an approval: which of the five classes |
+| `since`, `expiresAt` | How long it has waited, and when an unanswered approval will be denied |
+| `title` | One line that Conductor composes from fixed wording, for example "Approval: a shell command that reaches outside the worktree" |
+| `link` | The page in Conductor where the operator answers it |
+
+```json
+{
+  "contract": 1,
+  "generatedAt": "2026-12-12T14:32:10Z",
+  "items": [
+    { "id": "ap-118", "kind": "approval", "mission": "m-7f3a", "project": "northwind/ledger-api",
+      "agent": "a-0c41", "askedBy": "a-09be", "riskClass": "outside-worktree",
+      "since": "2026-12-12T14:29:08Z", "expiresAt": "2026-12-12T14:44:08Z",
+      "title": "Approval: a shell command that reaches outside the worktree",
+      "link": "http://127.0.0.1:3000/attention/ap-118" }
+  ]
+}
+```
+
+### 5.3 Links into Conductor
+
+Every object carries `link`, so repo-pulse never has to build an address itself.
+
+| To | Address |
+|---|---|
+| Everything that is waiting | `/attention` |
+| One approval or question | `/attention/<item-id>` |
+| A project | `/projects/<project-slug>` |
+| A mission | `/missions/<mission-id>` |
+| An agent | `/missions/<mission-id>/agents/<agent-id>` |
+| A result and its evidence | `/missions/<mission-id>/result` |
+
+A link opens a page and changes nothing, like the link in section 3. An approval is answered only when the operator presses a button in Conductor, in their own signed-in session.
+
+### 5.4 The same data as MCP tools
+
+Conductor also serves an MCP server named `conductor-status`, at `/mcp/status` on the same port, with the same token.
+
+| Tool | Same as |
+|---|---|
+| `get_status` | `GET /meta` |
+| `list_missions` | `GET /missions`, with the same filters |
+| `get_mission` | `GET /missions/<mission-id>` |
+| `get_tree` | `GET /missions/<mission-id>/tree` |
+| `list_attention` | `GET /attention` |
+
+- One tool for each read, with the same parameters and the same JSON.
+- It has no tool that changes anything.
+- It is a different server from the `conductor` tools that agents use to spawn workers ([ARCHITECTURE.md](ARCHITECTURE.md) section 4), and it is never given to Conductor's own agents.
+
+### 5.5 Rules
+
+- **Read-only.** Every status address accepts `GET` and nothing else. There is no request, and no tool, that approves, answers, starts, stops or changes anything. All actions stay in Conductor.
+- **No content.** Responses carry ids, names, states, numbers, times, fixed-wording titles and links. They never carry a command, a goal, a prompt, a question's wording, a report's text, output or file contents. To read those, the operator follows the link.
+- **Loopback only**, with the same `Host` check as the rest of Conductor.
+- **A read token.** Conductor shows a status token in its settings, and the operator enters it in repo-pulse. It is sent in the `Authorization` header, never in an address. It opens these reads and nothing else, and it is not the operator's session. It keeps other local programs, and Conductor's own agents, from casually reading the state of every mission. Like limit 10 in [SAFETY.md](SAFETY.md), it is not a wall on native Windows.
+- **Polling.** repo-pulse asks; Conductor never calls repo-pulse. At most one request every 5 seconds for `meta` and `attention`, and every 15 seconds for the others. Responses carry an `ETag`, so an unchanged read costs almost nothing.
+- **Freshness is displayed.** repo-pulse shows the age of what it last read. When Conductor is not running it says so, and falls back to the manifests for the last known trees.
+- **History.** Missions that ended more than 30 days ago are listed only when `since` asks for them.
+
+## 6. Versioning
+
+- The contract version is one integer. It appears in `meta.contract` on both sides, in the `v1` of the status API's path, in `CONDUCTOR_CONTRACT`, in the manifest's `contract`, and optionally as `v` in the link.
 - **Adding** a field, a state or a parameter does not change the version. Both sides ignore what they do not recognise.
 - **Removing or renaming** anything, or changing a meaning, increases it.
 - On a mismatch, the affected flow switches off and says why in plain words ("repo-pulse speaks contract 2; this Conductor speaks 1"). Neither side guesses.
 
-## 6. Who promises what
+## 7. Who promises what
 
 | Conductor promises | repo-pulse promises |
 |---|---|
@@ -208,32 +327,36 @@ For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<p
 | To start nothing from a link without the operator's confirmation | To build links exactly as in section 3, and to add no parameters that imply action |
 | To mark every session it starts, in all three ways | To key on `CONDUCTOR_MISSION_ID` and `CONDUCTOR_CONTRACT`, not on the prefix |
 | To keep the manifest current and free of content | To read the manifest and never write it; to show metadata only |
-| To show repo-pulse's freshness, and its absence | To send operators to Conductor for any action on an agent |
+| To serve the status reads in section 5, read-only and free of content, with a working link on every object | To send only `GET` requests to Conductor, no faster than section 5 allows |
+| To show repo-pulse's freshness, and its absence | To show the age of Conductor's status, and to send the operator to Conductor for every action |
 | To treat every string from repo-pulse as untrusted text | To never modify Conductor's files, database or settings |
 
-## 7. Not in the contract
+## 8. Not in the contract
 
 - repo-pulse starting, stopping, approving or steering agents.
 - Conductor writing anything into repo-pulse.
-- A shared database, shared tokens or any authentication between the two. Both are loopback-only and run as the operator; Conductor's own operator session ([SAFETY.md](SAFETY.md) limit 10) is not shared with repo-pulse, which only ever opens a form.
+- A shared database, or any credential that can change something. The one credential between the two is the read-only status token (section 5). Conductor's operator session ([SAFETY.md](SAFETY.md) limit 10) is never shared with repo-pulse.
+- Conductor notifying repo-pulse: no push, webhooks or callbacks. repo-pulse polls.
 - Agents reading repo-pulse through MCP.
 - Anything on another machine.
 
-## 8. To settle when repo-pulse defines its API
+## 9. To settle when repo-pulse defines its API
 
 1. The API's port and base path, and whether the field names in section 2 stand.
 2. Whether `repos` reports the local path. Conductor needs it to match projects.
 3. A stable address for one item, for the link back.
 4. Which hook events repo-pulse relies on, so Conductor can test that they fire for its sessions.
 5. The environment-variable prefix, once the name question in [COMPETITORS.md](COMPETITORS.md) is decided.
-6. Whether repo-pulse wants the manifest, an API on Conductor's side, or both. The file works when Conductor is not running; an API is easier to version.
+6. Whether repo-pulse should show text that agents wrote, such as a question's wording or a result's summary. Version 1 leaves it out of the status API and links to Conductor; including it would have repo-pulse display untrusted text.
+7. Whether the polling limits in section 5 suit repo-pulse's own refresh.
 
-## 9. Testing the contract
+## 10. Testing the contract
 
 Both sides test against the same fixtures and never against each other's running process:
 
 - **Reads.** Sample responses for each endpoint, including an unreachable server, a version mismatch, an empty list and an item of kind `secret`.
 - **Link.** A table of links with the expected form state: a normal link, an unknown project, over-long text, text containing markup or instructions, an unknown source, a `ref` that does not exist or belongs to another repository, a malformed `ref`, extra parameters that must be ignored, and a check that a `GET` creates nothing.
+- **Status.** Sample responses for each read: no missions, a three-level tree, a stalled mission, a failed one, one ready to review, an approval that came up through a lead, a missing or wrong token, a contract mismatch, and Conductor not running. A check that no response contains a command, a goal or text an agent wrote, and that no status address accepts anything but `GET`. The MCP tools are tested against the same samples.
 - **Marking.** A manifest schema, sample manifests for a three-level tree, and hook payloads paired with the environment a Conductor session would have.
 
 ## Appendix: the same contract from repo-pulse's side
@@ -243,6 +366,7 @@ This repository cannot write into repo-pulse, so its half is stated here for the
 1. **Serve** `meta`, `repos`, `needs` and one need by id, read-only, on `127.0.0.1`.
 2. **Offer "Send a team"** on an item or a repository. Build the link in section 3 with a short task and the item id. Do not offer it for items of kind `secret`.
 3. **In the hook**, copy `CONDUCTOR_CONTRACT`, `CONDUCTOR_MISSION_ID`, `CONDUCTOR_AGENT_ID`, `CONDUCTOR_PARENT_ID`, `CONDUCTOR_DEPTH`, `CONDUCTOR_AGENT_NAME` and `CONDUCTOR_PROJECT` from the environment onto the event when they are present.
-4. **In the Agents view**, group sessions that share a mission id into one swarm. Take the tree's edges from the manifest. Fall back to the path for sessions with no environment markers.
-5. **Show** the states in section 4.5, and send the operator to Conductor to act.
-6. **Never write** to anything under `CONDUCTOR_HOME`.
+4. **Poll** Conductor's status API with the read token, no faster than section 5 allows. Show missions, trees, budgets and the attention list in the one monitoring view, each with its age and its link into Conductor.
+5. **In the Agents view**, group sessions that share a mission id into one swarm. Take the tree from the status API, or from the manifest when Conductor is not running. Fall back to the path for sessions with no environment markers.
+6. **Show** the states in section 4.5, take "Your turn" from the attention list, and send the operator to Conductor to act.
+7. **Never write** to anything under `CONDUCTOR_HOME`, and never send Conductor anything but a `GET`.
