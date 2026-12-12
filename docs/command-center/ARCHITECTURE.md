@@ -252,7 +252,7 @@ The current app is a mission runner with traces, approvals, artifacts and cost a
 | Existing | Role in the command center | Change |
 |---|---|---|
 | `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, source and source ref (for repo-pulse), held-at. Statuses add `HELD` and `REVIEW` |
-| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, may-spawn, last-progress time. Statuses add `PARKED`, `STUCK`, `HELD`. The existing `dependsOn` already expresses "blocked on a sibling" |
+| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, may-spawn, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for |
 | `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
 | `ApprovalRequest` | The approval gate | No model change; the existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time |
 | `Artifact` | Evidence: the report, check output, diff summary | No change |

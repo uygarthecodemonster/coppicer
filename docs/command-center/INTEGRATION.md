@@ -167,16 +167,17 @@ For each mission Conductor keeps one small file current:
 
 ### 4.5 States
 
-Conductor's state words, and the four that repo-pulse's research settled on:
+Conductor's state keys are defined in [CONCEPT.md](CONCEPT.md) section 5. repo-pulse's research settled on four words: Working, Your turn, Finished and Uncertain. A possible mapping, with "Waiting on its team" and "Paused" as suggested additions:
 
 | Conductor state | Suggested display in repo-pulse |
 |---|---|
 | `working` | Working |
 | `approval`, `review`, `capped` | Your turn |
 | `failed`, `stuck` | Your turn (error) |
-| `queued`, `blocked`, `parked` | Waiting on its team |
-| `done`, `recalled` | Finished |
-| `killed` | Finished (stopped) |
+| `queued`, `blocked`, `waiting` | Waiting on its team |
+| `held` | Paused |
+| `done` | Finished |
+| `stopped` | Finished (stopped) |
 | No manifest entry, or the manifest is older than its mission's last hook event | Uncertain |
 
 For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<port>/missions/<mission-id>/agents/<agent-id>`. It does not act on the agent itself.

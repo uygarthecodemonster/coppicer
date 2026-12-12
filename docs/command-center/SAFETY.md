@@ -63,7 +63,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Why.** No runtime caps the total number of agents, only depth and concurrency, and the recursion incident reached hundreds of agents in minutes. The live cap also reflects the operator: reports of supervising parallel agents put the reliable number in single digits, and review is the bottleneck.
 
-**How.** The total is checked in the admission transaction. The live cap is applied by the dispatcher. Parked agents (waiting for children) do not hold a live slot.
+**How.** The total is checked in the admission transaction. The live cap is applied by the dispatcher. An agent holds a live slot while it is running or waiting for the operator's answer. One that waits for other agents does not ([CONCEPT.md](CONCEPT.md) section 5).
 
 **Related.** When three results are waiting for review, creating another team asks for confirmation.
 
@@ -90,7 +90,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 - Time is not handed down the way money is. Children run in parallel, so their minutes are not subtracted from their parent's.
 - A held mission never resumes by itself. Only the operator raises a cap.
 
-**A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes with no file change and no checklist progress, holds the agent as Stuck. A loop is stopped before it reaches the money cap.
+**A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes of running time with no file change and no progress on the agent's own task list, makes the agent Stuck. A loop is stopped before it reaches the money cap. The clock for this rule runs only while the agent is Working, so waiting for an approval, for children or for a slot is never a stall, and a tool call still in flight is judged by its own timeout.
 
 **Weakness.** Spend is an estimate, and it is checked after each response. A mission can therefore pass its cap by one response for each agent that was live at that moment: up to six by default. The interface labels spend as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Conductor.
 
@@ -144,7 +144,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
 
-**While waiting,** the agent holds no live slot and spends nothing.
+**While waiting,** the agent spends nothing and keeps its live slot, so a team with unanswered questions does not keep growing. Which states hold a slot is defined in [CONCEPT.md](CONCEPT.md) section 5.
 
 ## 7. A global kill switch
 

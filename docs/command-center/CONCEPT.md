@@ -69,7 +69,7 @@ Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md
 | **Approve** | `A` / `D` | Decide a gated action: approve once, or deny with a note the agent receives | Operator only |
 | **Merge** | `M` | Fold a finished child's branch into its parent's branch. At the top, fold the team branch into a local branch of the operator's choice | A parent merges its own children. Only the operator merges the team result |
 | **Recall** | `R` | End a unit gracefully: it writes its report, its branch and worktree are kept | Operator, or a parent recalling its own child |
-| **Kill** | `X` | End the process now. No report. The worktree is kept for inspection | Operator. Conductor, when a hard cap is breached |
+| **Kill** | `X` | End the process now. No report. The worktree is kept for inspection | Operator only. A cap never kills: it holds the team or makes the agent Stuck |
 
 Around the verbs: `Space` jumps to the next item that needs the operator, `J` and `K` move through rows, `Enter` opens the selection, and `Shift`+`X` is the global kill switch. The three mockup directions use this one key map.
 
@@ -128,32 +128,63 @@ Rules across levels:
 
 ### A fixed vocabulary
 
-Ten states, the same words and icons everywhere. Five need the operator; five do not.
+Thirteen states, the same words and icons everywhere. Five need the operator; eight do not. This table is the one definition; the other documents refer to it.
 
 | State | Needs the operator | Meaning | The action |
 |---|---|---|---|
 | Needs approval | Yes | A gated action is waiting | Approve or deny |
-| Failed | Yes | The agent exited with an error | Read why; retry, recall or take over |
-| Stuck | Yes | It stopped itself: the same failure repeated, or no progress for too long | Redirect, raise a cap, or recall |
-| Ready to review | Yes | Work finished and checks passed | Review and merge |
-| Paused at budget | Yes | A cap was reached and the team is held | Raise the cap or recall |
-| Blocked | No | Waiting on a sibling | Nothing; it clears itself |
-| Working | No | Making progress | Nothing |
-| Queued | No | Waiting for a live slot | Nothing |
-| Done | No | Finished and merged into its parent | Nothing |
+| Failed | Yes | The agent exited with an error | Read why; respawn it, recall it, or finish by hand |
+| Stuck | Yes | It stopped and waits for an answer: the same failure repeated, no progress for too long, or its own budget ran out | Reply, raise its cap, or recall |
+| Ready to review | Yes | The lead reported, the checks passed, and the team's result is waiting | Review and merge |
+| Paused at budget | Yes | A mission cap was reached and the whole team is held | Raise the cap or recall |
+| Working | No | Its session is running | Nothing |
+| Waiting on its team | No | It has nothing to do until a child reports | Nothing; it resumes itself |
+| Blocked | No | It needs another agent's work, which has not reached its branch yet | Nothing; it clears itself |
+| Queued | No | Admitted, and waiting for a live slot | Nothing |
+| Held | No | The operator paused it | Release it when ready |
+| Done | No | It reported and the report was accepted. Whether its branch has been merged is a separate fact, shown beside the state | Nothing |
+| Stopped | No | Recalled or killed | Nothing; its worktree is kept |
 | Idle | No | A project with no team | Optional: send a team |
 
-"Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+Ready to review and Paused at budget describe a team; Idle describes a project; the rest describe one agent. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+
+What each state holds:
+
+| State | Key | Stored as | Holds a live slot | Running time counts |
+|---|---|---|---|---|
+| Needs approval | `approval` | Task `WAITING_APPROVAL` | Yes | No |
+| Failed | `failed` | Task `FAILED` | No | No |
+| Stuck | `stuck` | Task `STUCK` (new) | Yes | No |
+| Ready to review | `review` | Mission `REVIEW` (new) | No | No |
+| Paused at budget | `capped` | Mission `HELD` (new), with the cap as its cause | No | No, and the mission's clock stops |
+| Working | `working` | Task `RUNNING` | Yes | Yes |
+| Waiting on its team | `waiting` | Task `PARKED` (new), waiting for its children | No | No |
+| Blocked | `blocked` | Task `PARKED`, waiting for a named agent | No | No |
+| Queued | `queued` | Task `QUEUED` | No | No |
+| Held | `held` | Task `HELD` (new) | No | No |
+| Done | `done` | Task `COMPLETED` | No | No |
+| Stopped | `stopped` | Task `CANCELLED`, with recalled or killed as its cause | No | No |
+| Idle | `idle` | No mission | Not applicable | Not applicable |
+
+The rule behind the slot column: **an agent holds a live slot while it is running or waiting for an answer from the operator.**
+
+- Waiting for other agents never holds a slot. If it did, a lead and four specialists waiting on their workers would use five of six slots, and a tree could starve itself.
+- Waiting for the operator does hold one, on purpose. A team with unanswered questions stops growing, so the number of agents cannot run far ahead of the operator's attention ([RESEARCH.md](RESEARCH.md) 6.1).
+- A failed agent gives its slot back, because nothing will resume it. A held agent gives its slot back and queues for one when released.
+
+In the mockups' team, four working agents, one waiting for approval and one stuck hold the six slots, which is why `webhooks` is queued.
+
+The mockups were drawn with ten of these states. Waiting on its team, Held and Stopped were added after review and are not in them yet.
 
 ### How they surface
 
 - **One queue, ranked by the action required.** Approvals first, because an agent is blocked and the clock is running. Then failed and stuck. Then reviews. Then budget holds. Within a rank, oldest first. Each entry shows how long it has waited.
-- **State by exception.** Normal states are grey. Only the five states that need the operator carry colour, always with an icon and a word ([RESEARCH.md](RESEARCH.md) 6.2).
+- **State by exception.** The eight states that need nothing are grey. Only the five states that need the operator carry colour, always with an icon and a word ([RESEARCH.md](RESEARCH.md) 6.2).
 - **Conditions and events are kept apart.** "3 agents queued for a slot" is a standing condition: one line, which clears itself. "refunds wants to run a migration" is an event that needs a decision ([RESEARCH.md](RESEARCH.md) 3.4).
-- **Only one kind of thing interrupts.** A browser notification fires for a new approval request and for a hard cap being breached. Everything else waits in the queue.
+- **Only two things interrupt.** A browser notification fires for a new approval request and for a mission reaching a cap. Everything else waits in the queue.
 - **Peek before switching.** Hovering a queue entry shows the agent's last lines, so the operator can tell whether it is worth the trip ([RESEARCH.md](RESEARCH.md) 3.4).
 - **Waiting has a deadline.** An unanswered approval is denied after a set time and the agent is told. A team at its budget cap stays held; it never resumes by itself.
-- **A stall rule makes "stuck" visible.** The same command failing the same way three times, or no file change and no new checklist item for ten minutes, moves an agent to Stuck and holds it.
+- **A stall rule makes "stuck" visible.** The same command failing the same way three times, or ten minutes of running time with no file change and no progress on the agent's own task list, moves an agent to Stuck. Only time spent Working counts, so waiting is never mistaken for a stall.
 - **A limit on work awaiting review.** When three results are waiting for review, creating another team asks for confirmation. The operator's reviewing capacity is the bottleneck, so the interface says so ([RESEARCH.md](RESEARCH.md) 6.1).
 
 ## 6. Where the metaphor must not get in the way
