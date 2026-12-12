@@ -107,7 +107,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 5. Paths that would change how the repository behaves are protected even inside the worktree: `.git` internals, git hooks, CI workflow files, agent settings.
 6. Before and after each mission, Conductor compares the repository's git config and hooks folder. A change is reported to the operator.
 
-**Weakness.** Layer 4 is a judgment about commands, not a wall. An allowlisted test command runs the project's own code, which can do anything. This is the gap the stronger isolation mode closes.
+**Weakness.** Layer 4 is a judgment about commands, not a wall. An allowlisted test command runs the project's own code, which can do anything. The same is true of the setup and check commands Conductor runs itself: they are the operator's commands, but they execute the worktree's code. They run with the agent's scrubbed environment and ask first when an agent has changed the files that define them. This is the gap the stronger isolation mode closes.
 
 ## 5. Agents never push or touch remotes
 

@@ -116,8 +116,10 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 
 1. `git worktree add -b <branch> <path> <parent commit>`.
 2. Copy only the ignored files named in the project's include list. `.env` files are never on it by default.
-3. Run the project's setup command (for example an offline dependency install).
+3. Run the project's setup command (for example an offline dependency install). It is the command the operator registered on the project, never one read from the worktree.
 4. Assign a port from the project's range and pass it as `CONDUCTOR_AGENT_PORT`.
+
+**The setup and check commands run code an agent may have changed.** They read the project's manifest and scripts, and a parent agent can edit those on its branch before a child's worktree is prepared from it. So both commands run with the same scrubbed environment as an agent, not with the worker's. And Conductor compares the files that define them (the package manifest's scripts, the lockfile, the check script) with the mission's base: if an agent changed them, the setup or check for that worktree waits for the operator's approval, in the "installing or updating dependencies" class.
 
 **What a worktree does not isolate:** the shared `.git` folder (objects, config, hooks), the local database, ports, global caches, credentials, the network. Two agents in two worktrees can still collide on anything outside the tree. That is why the demo approval in the mockups is a database migration: it is exactly the kind of action a worktree does not contain.
 
@@ -238,7 +240,7 @@ So the caps handed out never add up to more than the mission's cap, and no agent
 
 1. **Work is committed in the agent's worktree**, on its branch, by the agent.
 2. **The agent reports** with `report_result`: a summary, a status (done, blocked, failed), the checks it ran with their outcomes, and open questions. A parent sees only this report, so its shape is fixed.
-3. **Conductor verifies** before accepting "done": the worktree is clean, and the project's check command passes in that worktree. The output is stored as evidence.
+3. **Conductor verifies** before accepting "done": the worktree is clean, and the project's check command passes in that worktree. The output is stored as evidence. This runs under the rule in section 3 for commands that execute an agent's code.
 4. **The parent is resumed** with the report. It calls `merge_worker`, and Conductor runs the merge inside the parent's worktree. A conflict stays in the parent's worktree for the parent to resolve; it is a coding agent with the context to do so. If it cannot within its budget, it becomes Stuck and the operator decides.
 5. **This repeats up the tree.** The lead's branch is the team branch.
 6. **The lead reports; the mission becomes Ready to review.** The operator gets one evidence packet: the diff against the base, each agent's report, checks run, spend.
