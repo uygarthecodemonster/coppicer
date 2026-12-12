@@ -242,7 +242,7 @@ What the operator asked to see, and where it is:
 | `result` | Present once the mission is ready to review or has ended |
 | `link` | The mission's page in Conductor |
 
-**A result**: `outcome` (`ready_to_review`, `merged`, `closed_unmerged`, `failed`, `stopped`), `reason` (a fixed code such as `lead_failed`, `budget_cap`, `recalled`, `killed`), `branch`, `base`, `filesChanged`, `additions`, `deletions`, `checks` (`passed`, `failed`), `spendUsd`, `endedAt`, and a `link` to the evidence in Conductor.
+**A result**: `outcome` (`ready_to_review`, `merged`, `closed_unmerged`, `failed`, `stopped`), `reason` (a fixed code such as `lead_failed`, `budget_cap`, `recalled`, `killed`), `gaps` (how many pieces of the goal were left undone), `branch`, `base`, `filesChanged`, `additions`, `deletions`, `checks` (`passed`, `failed`), `spendUsd`, `endedAt`, and a `link` to the evidence in Conductor.
 
 **An agent in a tree**: the fields of a manifest entry (section 4.3), plus `role`, `lastProgressAt`, `progress`, `spendUsd` and `link`. The manifest is this response written to disk.
 

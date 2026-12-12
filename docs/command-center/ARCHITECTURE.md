@@ -148,7 +148,8 @@ spawn_worker({
   files?: string[],    // paths the child is expected to change, for overlap warnings
   budget: { usd: number, minutes: number, tokens?: number, turns?: number },
   max_children?: number, // how many agents this child may spawn in turn; default 0; forced to 0 at the depth cap
-  model?: string       // one of the allowed pinned models
+  model?: string,      // one of the allowed pinned models
+  continue_from?: string // a recalled child of the caller: the new worker starts from that child's commits
 })
 // -> { worker_id, branch, worktree, status: "started" | "queued" }
 // -> or an error naming the cap that refused it and what would be accepted
@@ -207,6 +208,39 @@ sequenceDiagram
 
 A parent that has failed or been stopped is skipped. A stuck or failed child reaches its parent the same way.
 
+**Repair before report.** A problem in the tree is fixed by the agent above it, and the operator is the last resort. A parent whose child is stuck or has failed works down this list and stops at the first step that solves it:
+
+1. **Answer.** Reply to the child with what it is missing. The child resumes.
+2. **Give more.** Hand the child more time, turns or money out of the parent's own remainder.
+3. **Replace.** Recall the child and spawn another for the same piece with a corrected brief. `spawn_worker` takes `continue_from`, the recalled child's id, so the replacement starts from the commits that child made. A piece gets three attempts in all, which is the existing default of `Task.maxAttempts`.
+4. **Take over.** Do the piece itself, in its own worktree, merging what is usable from the child's branch.
+5. **Leave it out.** Finish the rest and record the piece as a gap: what it was, why it was not done, what was tried.
+6. **Pass up.** Only when its own budget covers none of these. The agent above has the same list.
+
+Conductor repairs what is not an agent's fault, without spending the tree's attempts:
+
+- A session that ends unexpectedly, or a worker that restarts, is resumed from its stored session id.
+- A refusal from the model service for load is retried with a growing delay.
+- A worktree whose setup command failed is rebuilt once.
+
+Each is tried three times, then the agent is marked Failed and its parent takes it from step 3.
+
+What keeps repair from running forever: every step spends the parent's budget, a piece has three attempts, and the no-progress rule still applies to each agent. To leave room for repair, an agent that splits its task may hand out at most four fifths of what it has left. The rest is its reserve for integrating and repairing.
+
+**Every mission ends with an account.** There are three endings and no fourth:
+
+| Ending | Meaning |
+|---|---|
+| Complete | Every piece is done and Conductor's checks passed |
+| Complete with gaps | The checks passed on what was done, and the report lists each piece left undone |
+| Not completed | The goal was not reached. The report says how far it got and why it stopped |
+
+- `report_result` carries a list of gaps, and each parent's report includes its children's. A gap cannot be dropped on the way up.
+- "Done" is never taken on an agent's word: Conductor runs the checks itself (section 6), so a piece that does not pass cannot be reported as done.
+- If the lead cannot write the report, because it failed or its budget ran out, Conductor writes it from the trace: what reached the team branch, and each agent's last report and state.
+
+This cannot promise that every goal succeeds. It promises that a mission either finishes or says exactly what is missing.
+
 **Parking** matters for cost and for the live-slot cap. A parent waiting on children would otherwise hold a slot and could burn tokens polling. A parked session is resumed with its children's reports as the next message.
 
 ## 5. Budgets
@@ -250,11 +284,11 @@ So the caps handed out never add up to more than the mission's cap, and no agent
 ## 6. Results: how work flows back up
 
 1. **Work is committed in the agent's worktree**, on its branch, by the agent.
-2. **The agent reports** with `report_result`: a summary, a status (done, blocked, failed), the checks it ran with their outcomes, and open questions. A parent sees only this report, so its shape is fixed.
+2. **The agent reports** with `report_result`: a summary, a status (done, blocked, failed), the checks it ran with their outcomes, the gaps (each piece left undone, why, and what was tried), suggested follow-ups, and open questions. A parent sees only this report, so its shape is fixed.
 3. **Conductor verifies** before accepting "done": the worktree is clean, and the project's check command passes in that worktree. The output is stored as evidence. This runs under the rule in section 3 for commands that execute an agent's code.
 4. **The parent is resumed** with the report. It calls `merge_worker`, and Conductor runs the merge inside the parent's worktree. A conflict stays in the parent's worktree for the parent to resolve; it is a coding agent with the context to do so. If it cannot within its budget, it becomes Stuck and the operator decides.
 5. **This repeats up the tree.** The lead's branch is the team branch.
-6. **The lead reports; the mission becomes Ready to review.** The operator gets one evidence packet: the diff against the base, each agent's report, checks run, spend.
+6. **The lead reports; the mission becomes Ready to review.** The operator gets one evidence packet: the ending (complete, complete with gaps, or not completed), the gaps, the diff against the base, each agent's report, checks run, spend.
 7. **The operator lands it.** By default Conductor leaves the team branch in place and the operator merges it. Merging into a branch that is currently checked out happens only if that checkout is clean, and only on the operator's confirmation. Nothing is pushed.
 
 Merging sibling work is the part no other tool documents. The design here leans on three things: children declare the files they expect to touch, a parent merges children one at a time in spawn order, and the agent that split the work is the one that integrates it.
@@ -337,7 +371,7 @@ Each phase is a set of small branches off `main`, and leaves `main` green. Each 
 flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
   P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
-  P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree,<br/>merge_worker, outline view"]
+  P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree, repair before report,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
   P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 

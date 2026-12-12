@@ -152,7 +152,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 - **A class permission removes the operator's gate for that class in that mission, for the lead as well as its team.** There is no way to let a lead approve something for a child and still have to ask for itself.
 - **Nothing in the "never allowed" column can be permitted**, by anyone, in any way.
 - **No permission outlives its mission**, and none carries over to another mission or project.
-- **Questions take the same route.** A stuck or failed agent is its parent's to deal with first: reply, hand it more of the parent's own budget, recall it, or pass it up. The operator hears of it when the lead brings it, or when the lead itself is stuck.
+- **Problems take the same route, and are repaired before they are reported.** A stuck or failed agent is its parent's to fix: answer it, hand it more of the parent's own budget, replace it, take the piece over, or leave the piece out and record the gap. Passing it up comes last ([ARCHITECTURE.md](ARCHITECTURE.md) section 4). The operator hears of it when the lead has none of these left, and otherwise reads about it in the result.
 - **The operator can still step in anywhere.** Opening any agent shows its pending request, and the operator can answer it directly.
 - **Time limits.** If a parent has not answered within five minutes of its own running time, the request is passed up for it. A request that reaches the operator is denied after 15 minutes, and the answer travels back down.
 

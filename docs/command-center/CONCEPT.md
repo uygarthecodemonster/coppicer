@@ -120,7 +120,7 @@ The reason for the rules on who writes goals: a system that writes its own goals
 
 ### What "winning" is
 
-A goal that lands as reviewed, passing work, inside its budget, having asked for the operator only when it had to. The interface shows exactly those things at the end of a mission and nothing that is not real: no score.
+A goal that lands as reviewed, passing work, inside its budget, having asked for the operator only when it had to. A mission that could not finish everything says exactly which pieces are missing and why: it ends complete, complete with gaps, or not completed, and never silently. The interface shows exactly those things at the end of a mission and nothing that is not real: no score.
 
 ## 4. Four zoom levels
 
@@ -165,7 +165,7 @@ Thirteen states, the same words and icons everywhere. Five need the operator; ei
 
 Ready to review and Paused at budget describe a team; Idle describes a project; the rest describe one agent.
 
-**Through the lead.** Below the lead, an agent that needs approval, is stuck or has failed goes to its parent first, and the parent answers it or passes it up. It needs the operator, carries colour and enters the queue only when the lead brings it, or when it is the lead's own. The rule and its limits are in [SAFETY.md](SAFETY.md) limit 6. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+**Through the lead.** Below the lead, an agent that needs approval, is stuck or has failed goes to its parent first. The parent answers an approval or passes it up. It repairs a stuck or failed child itself, by answering, replacing it, taking the piece over or leaving it out as a recorded gap, and passes it up only when it can do none of these. It needs the operator, carries colour and enters the queue only when the lead brings it, or when it is the lead's own. The rule and its limits are in [SAFETY.md](SAFETY.md) limit 6. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
 
 What each state holds:
 
