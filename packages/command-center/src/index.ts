@@ -1,0 +1,1 @@
+export { LEAD_SLUG, MAX_SLUG_LENGTH, TEAM_BRANCH_LEAF, branchFor, checkShortName, childSlug, conductorHome, isAgentSlug, isMissionRef, isProjectSlug, projectSlugFor, slugOfBranch, worktreePathFor, type NameCheck, type SlugResult } from "./names.js";
