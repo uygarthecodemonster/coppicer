@@ -98,12 +98,15 @@ example: C:\Users\me\.conductor\worktrees\ledger-api\m-7f3a\adapter-refunds
 
 - **Outside the repository**, so the operator's checkout stays clean, file watchers and searches in the project do not see agent copies, and the path alone identifies project, mission and agent.
 - **Short ids**, because Windows paths are limited and dependency folders nest deeply.
+- **`<project>` is a slug Conductor assigns** when a project is added: the repository's name, with a suffix if a repository of another owner has the same name. The full `owner/name` is in the manifest and the environment, not in the path.
+- **`<agent>` is the agent's slug, unique within the mission.** A parent gives its child a short name (`refunds`). The slug is the parent's slug and the short name joined by a hyphen (`adapter-refunds`), or the short name alone directly under the lead. The lead's slug is `lead`.
+- **Names are validated, never trusted**, because a model writes them and they become a folder and a git ref. A short name must match `^[a-z][a-z0-9]{1,15}$`. `team`, `lead` and the Windows device names (`con`, `nul`, `prn`, `aux`, `com1` and the like) are refused. Short names have no hyphen, so two different parents can never produce the same slug.
 
 **Branches**
 
 ```
 conductor/<mission-id>/team          the lead's branch: the team result
-conductor/<mission-id>/<agent>       one per other agent
+conductor/<mission-id>/<agent>       one per other agent, named by its slug
 ```
 
 - The lead branches from the base ref the operator chose when assigning the goal.
@@ -135,7 +138,7 @@ Agents get a small set of tools from an in-process MCP server named `conductor`.
 
 ```ts
 spawn_worker({
-  name: string,        // short, unique among siblings; becomes the branch and folder name
+  name: string,        // short name: lower-case letters and digits; with the parent's slug it names the branch and folder
   goal: string,        // what done means, checkable
   context?: string,    // what the child needs to know: it does not see the parent's conversation
   files?: string[],    // paths the child is expected to change, for overlap warnings
@@ -153,7 +156,7 @@ spawn_worker({
 2. Depth: the child's level does not exceed the cap.
 3. Count: the mission's total agents is below the cap.
 4. Budget: the parent's remaining money covers what is asked, and that amount is reserved from the parent. The minutes asked for are no more than the mission has left.
-5. The name is unique among siblings; the model is on the allowed list.
+5. The name is valid and the slug it produces is unused in the mission; the model is on the allowed list.
 6. The child's permissions are the parent's or narrower, never wider.
 7. Declared files overlap with a live sibling's: allowed, with a warning returned to the parent.
 

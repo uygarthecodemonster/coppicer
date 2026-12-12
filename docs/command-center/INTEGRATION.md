@@ -113,7 +113,7 @@ Set on every session Conductor starts:
 | `CONDUCTOR_AGENT_ID` | `a-0c41` | This agent |
 | `CONDUCTOR_PARENT_ID` | `a-09be` | The agent that spawned it. Empty for the lead |
 | `CONDUCTOR_DEPTH` | `3` | Level in the tree; the lead is 1 |
-| `CONDUCTOR_AGENT_NAME` | `adapter-refunds` | Short name |
+| `CONDUCTOR_AGENT_NAME` | `adapter-refunds` | The agent's slug, unique within the mission |
 | `CONDUCTOR_PROJECT` | `northwind/ledger-api` | The project, as `owner/name` |
 
 A hook command inherits its session's environment, so repo-pulse's hook can read these and attach them to the event. Whether variables passed through the SDK's `env` option reach hook commands has to be confirmed by experiment ([ARCHITECTURE.md](ARCHITECTURE.md) section 9); the two markers below do not depend on it.
@@ -125,10 +125,10 @@ A hook command inherits its session's environment, so repo-pulse's hook can read
 Every Conductor agent works in:
 
 ```
-<CONDUCTOR_HOME>/worktrees/<project>/<mission-id>/<agent-name>
+<CONDUCTOR_HOME>/worktrees/<project-slug>/<mission-id>/<agent-slug>
 ```
 
-`CONDUCTOR_HOME` defaults to `.conductor` in the operator's home folder. A hook event whose `cwd` is under `<CONDUCTOR_HOME>/worktrees/` is a Conductor session, and the path gives the project, mission and agent name. It does not give the parent.
+`CONDUCTOR_HOME` defaults to `.conductor` in the operator's home folder. A hook event whose `cwd` is under `<CONDUCTOR_HOME>/worktrees/` is a Conductor session, and the path gives the project's slug, the mission and the agent's slug. The slug is the repository's name, made unique by Conductor when two owners share one; the full `owner/name` is in `CONDUCTOR_PROJECT` and in the manifest. The path does not give the parent.
 
 ### 4.3 The swarm manifest
 
