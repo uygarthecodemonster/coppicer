@@ -144,7 +144,7 @@ spawn_worker({
   context?: string,    // what the child needs to know: it does not see the parent's conversation
   files?: string[],    // paths the child is expected to change, for overlap warnings
   budget: { usd: number, minutes: number, tokens?: number, turns?: number },
-  may_spawn?: boolean, // default false; forced false at the depth cap
+  max_children?: number, // how many agents this child may spawn in turn; default 0; forced to 0 at the depth cap
   model?: string       // one of the allowed pinned models
 })
 // -> { worker_id, branch, worktree, status: "started" | "queued" }
@@ -155,7 +155,7 @@ spawn_worker({
 
 1. The kill switch is off and the mission is not held.
 2. Depth: the child's level does not exceed the cap.
-3. Count: the mission's total agents is below the cap.
+3. Count: the mission's total agents is below the cap, and the parent has not used up its own allowance of children.
 4. Budget: the parent's remaining money covers what is asked, and that amount is reserved from the parent. The minutes asked for are no more than the mission has left.
 5. The name is valid and the slug it produces is unused in the mission; the model is on the allowed list.
 6. The child's permissions are the parent's or narrower, never wider.
@@ -217,7 +217,8 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 - A child's money comes out of its parent's remainder at spawn, and its tokens the same way. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
 - What a child does not spend returns to its parent when it reports.
 - **Time is not divided**, because children run in parallel: four thirty-minute children do not cost their parent two hours. The mission has one deadline in wall-clock time, which stops only while the mission is held. Each agent also has a cap on its own running time, which counts only while its session is working, not while it waits for the operator, for other agents or for a slot. A spawned agent gets 30 minutes unless its parent asks for more, and never more than the mission has left. The lead has the mission's time.
-- A child's level is its parent's plus one. At the depth cap, `may_spawn` is false and the spawn tool is not offered.
+- A child's level is its parent's plus one. At the depth cap, `max_children` is 0 and the spawn tool is not offered.
+- A child's allowance of children is set by its parent and is never more than the parent's own. This is how a formation's shape holds: the lead of "Lead + specialists" may have four children, each of which may have three.
 
 So the caps handed out never add up to more than the mission's cap, and no agent is given what its parent did not have. Actual spend can still pass a cap by a small amount, as described below.
 
@@ -268,7 +269,7 @@ The current app is a mission runner with traces, approvals, artifacts and cost a
 | Existing | Role in the command center | Change |
 |---|---|---|
 | `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, source and source ref (for repo-pulse), held-at. Statuses add `HELD` and `REVIEW` |
-| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, may-spawn, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for |
+| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for |
 | `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
 | `ApprovalRequest` | The approval gate | No model change; the existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time |
 | `Artifact` | Evidence: the report, check output, diff summary | No change |

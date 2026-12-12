@@ -35,7 +35,7 @@ A formation fixes a team's shape and its caps before anything starts, so that de
 |---|---|---|
 | Solo | One agent, no children | $3, 30 min |
 | Pair | A worker and a reviewer | $5, 45 min |
-| Lead + specialists | One lead, up to four specialists, each may split once | $10, 2 h |
+| Lead + specialists | One lead, up to four specialists, each with up to three workers, inside the cap on total agents | $10, 2 h |
 | Sweep | One lead, up to eight identical workers, no further splits | $10, 1 h |
 
 The operator can save a team that worked as a new formation.
