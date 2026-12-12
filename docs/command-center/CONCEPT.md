@@ -114,9 +114,11 @@ Four levels and no more ([RESEARCH.md](RESEARCH.md) 6.2). Each answers one quest
 | Level | Question | Shown | Left out |
 |---|---|---|---|
 | **1. All projects** | Where am I needed, and what is it costing? | Each project: worst state of its agents, counts by state, spend against cap, the repo-pulse signal. Global spend, live slots and the attention queue | Individual agents' activity; any log |
-| **2. One project** | What is this team doing, and is it on track? | The team's tree: every agent's state, one line of what it is doing now, checklist progress, spend. The team's six budgets. Branches and worktrees | Transcripts; diffs |
-| **3. One team** | Which part is slow, blocked or expensive? | The same tree with a lens applied: state, spend, age, or files touched. A time lane showing when each agent started and stopped | Other teams |
+| **2. One project** | What is happening in this repository? | The project's teams, running and recent, each with its state, spend and result. What repo-pulse reports for the project. Its branches and worktrees | Individual agents' activity |
+| **3. One team** | What is this team doing, and which part is slow, blocked or expensive? | The team's tree: every agent's state, one line of what it is doing now, checklist progress, spend. The team's budgets. Lenses over the same tree: state, spend, age, files touched. A time lane showing when each agent started and stopped | Transcripts; diffs; other teams |
 | **4. One agent** | What exactly is it asking, or what went wrong? | The approval packet or failure first. Then lineage, checklist, budget, files changed, a one-line-per-step trace. The full transcript on request | Everything else, dimmed but present |
+
+A project with one team opens straight on that team, so levels 2 and 3 are one step. The mockups show this case: their demo project has one team, and their "one project" view is the team's tree.
 
 Rules across levels:
 

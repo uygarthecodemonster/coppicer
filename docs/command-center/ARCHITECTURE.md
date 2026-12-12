@@ -299,7 +299,7 @@ What is new:
 - **Admission** and the budget meter.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
 - **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
-- **Web routes**: the all-projects view, a project view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
+- **Web routes**: the all-projects view, a project view, a team view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
 
 ## 9. To verify before building
 
