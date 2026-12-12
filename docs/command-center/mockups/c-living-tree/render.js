@@ -102,7 +102,7 @@
       '<a class="needs" href="' + href("agent") + '" title="Jump to the next item that needs you">' + icon("hand", 15) + "<b>" + g.needsYou + "</b> need you " + kbd("Space") + "</a>" +
       '<span class="pulse-chip" title="repo-pulse connection">' + icon("activity", 14) + '<span class="lbl">repo-pulse </span>' + esc(g.repoPulse.freshness) + "</span>" +
       '<button class="btn" type="button" title="Hold every agent at its next tool call">' + icon("pause", 14) + "Hold " + kbd("H") + "</button>" +
-      '<button class="btn stop" type="button" title="Kill every agent process now">' + icon("octagon-x", 14) + "Stop all " + kbd("Shift+K") + "</button>" +
+      '<button class="btn stop" type="button" title="Kill every agent process now">' + icon("octagon-x", 14) + "Stop all " + kbd("Shift+X") + "</button>" +
       '<a class="btn icon" href="' + href(view, theme === "dark" ? "light" : "dark") + '" title="Switch to the ' + (theme === "dark" ? "light" : "dark") + ' theme">' + icon(theme === "dark" ? "sun" : "moon", 15) + '<span class="sr">Switch theme</span></a>' +
       "</header>";
   }
@@ -236,7 +236,7 @@
       '<span class="cap">Connectors</span><div class="keys">' + lines + "</div>" +
       '<span class="cap">Formations ' + kbd("N") + '</span><div class="forms">' + forms + "</div>" +
       '<span class="cap">Keys</span><div class="keys">' +
-      [["Space", "next alert"], ["Enter", "open"], ["1 2 3", "zoom level"], ["Ctrl+1–5", "focus team"], ["H", "hold all"], ["Shift+K", "stop all"]]
+      [["Space", "next alert"], ["Enter", "open"], ["1 2 3", "zoom level"], ["Ctrl+1–5", "focus team"], ["H", "hold all"], ["Shift+X", "stop all"]]
         .map(function (k) { return '<span class="k">' + kbd(k[0]) + k[1] + "</span>"; }).join("") + "</div>" +
       "</section>";
 
@@ -349,9 +349,9 @@
       '<button class="btn sm" type="button">Approve ' + kbd("A") + "</button>" +
       '<button class="btn sm" type="button">Deny ' + kbd("D") + "</button>" +
       '<button class="btn sm" type="button">Pause ' + kbd("P") + "</button>" +
-      '<button class="btn sm" type="button">Redirect ' + kbd("M") + "</button>" +
+      '<button class="btn sm" type="button">Redirect ' + kbd("G") + "</button>" +
       '<button class="btn sm" type="button">Recall ' + kbd("R") + "</button>" +
-      '<button class="btn sm" type="button">Kill ' + kbd("K") + "</button>" +
+      '<button class="btn sm" type="button">Kill ' + kbd("X") + "</button>" +
       '<button class="btn sm off" type="button" disabled title="Level 3 is the depth cap">' + icon("lock", 11) + "Split " + kbd("S") + "</button>" +
       "</div></div>";
 

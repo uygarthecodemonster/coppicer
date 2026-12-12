@@ -102,7 +102,7 @@
       "</div>" +
       '<div class="ctl">' +
         '<span class="btn" role="button" title="Hold every agent at its next tool call">' + icon("pause", 14) + "Hold<kbd>H</kbd></span>" +
-        '<span class="btn stop" role="button" title="Stop every agent now">' + icon("octagon-x", 14) + "Stop all<kbd>Shift K</kbd></span>" +
+        '<span class="btn stop" role="button" title="Stop every agent now">' + icon("octagon-x", 14) + "Stop all<kbd>Shift X</kbd></span>" +
         '<a class="btn icon" href="' + href(view, other) + '" title="Switch to the ' + other + ' theme" aria-label="Switch to the ' + other + ' theme">' + icon(theme === "dark" ? "sun" : "moon", 15) + "</a>" +
       "</div></header>";
   }
@@ -147,13 +147,13 @@
     var list = [
       { key: "N", label: "Create team", icon: "users", off: unit, note: unit ? "select a territory" : "in ledger-api" },
       { key: "G", label: "Assign goal", icon: "target", off: !unit, note: unit ? "redirect this unit" : "select a team or unit" },
-      { key: "X", label: "Split", icon: "split", off: true, note: unit ? "no child budget" : "select a unit" },
+      { key: "S", label: "Split", icon: "split", off: true, note: unit ? "no child budget" : "select a unit" },
       { key: "W", label: "Spawn", icon: "plus", off: true, note: unit ? "depth 3 of 3" : "select a unit" },
       { key: "P", label: "Pause", icon: "pause", note: unit ? "this unit" : "team, 6 live" },
       { key: "A", label: "Approve", icon: "check", hot: true, note: unit ? "the migration" : "1 waiting" },
       { key: "M", label: "Merge", icon: "git-merge", off: true, note: unit ? "not done yet" : "nothing ready" },
       { key: "R", label: "Recall", icon: "undo-2", note: "stop, keep the work" },
-      { key: "K", label: "Kill", icon: "octagon-x", danger: true, note: "stop now" }
+      { key: "X", label: "Kill", icon: "octagon-x", danger: true, note: "stop now" }
     ];
     return '<div class="cmd"><div class="cmd-h"><span class="cap">Commands</span><span>dashed = not available for this selection</span></div>' + verbs(list) + "</div>";
   }

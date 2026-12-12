@@ -61,7 +61,7 @@
   var ACTS = {
     approval: [["A", "Approve"], ["D", "Deny"], ["Enter", "Open"]],
     stuck: [["Enter", "Open"], ["E", "Reply"], ["R", "Recall"]],
-    failed: [["Enter", "Open"], ["N", "Respawn"], ["R", "Recall"]],
+    failed: [["Enter", "Open"], ["W", "Respawn"], ["R", "Recall"]],
     review: [["Enter", "Review diff"], ["M", "Merge"]],
     capped: [["+", "Raise cap"], ["R", "Recall team"]]
   };
@@ -131,7 +131,7 @@
       '<div><div class="l1"><span class="' + ci[1] + '" style="display:inline-flex;gap:4px;align-items:center">' + ic(ci[0], 13) + (p.pulse.ci === "none" ? "no CI" : "CI " + esc(p.pulse.ci)) + '</span><span class="q">· ' + esc(p.pulse.lastCommit) + '</span></div><div class="l2">' + esc(pulse2) + "</div></div>" +
       (t
         ? '<div><div class="l1"><b style="font-weight:500">' + esc(t.name) + '</b></div><div class="l2">' + esc(t.formation) + "</div></div>"
-        : '<div><span class="btn sm">' + ic("send", 12) + "Send a team" + key("T") + "</span></div>") +
+        : '<div><span class="btn sm">' + ic("send", 12) + "Send a team" + key("N") + "</span></div>") +
       "<div>" + st(p.state) + "</div>" +
       (t
         ? '<div><div class="counts">' + countsFor(p) + '</div><div class="l2">' + p.agents.live + " live of " + p.agents.total + "</div></div>"
@@ -161,10 +161,10 @@
       '<div class="lower">' +
       '<div><div class="hd"><h2>Events</h2><span class="r">newest first · one line each</span></div><ul class="ev">' +
       D.events.map(function (e) { return '<li><span class="mono">' + e.t + '</span><span class="p el">' + esc(e.project) + '</span><span class="el">' + esc(e.text) + "</span></li>"; }).join("") + "</ul></div>" +
-      '<div><div class="hd"><h2>Formations</h2><span class="r">' + key("T") + " send a team</span></div><ul class=\"fm\">" +
+      '<div><div class="hd"><h2>Formations</h2><span class="r">' + key("N") + " send a team</span></div><ul class=\"fm\">" +
       D.formations.map(function (f) { return "<li><b>" + esc(f.name) + "</b><span>" + esc(f.shape) + '</span><span class="c mono">' + esc(f.cap) + "</span></li>"; }).join("") + "</ul></div>" +
       "</div></section></main>" +
-      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open"], ["A", "approve"], ["D", "deny"], ["T", "send a team"], ["H", "hold all"], ["1 2 3", "zoom"], ["?", "all keys"]]);
+      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open"], ["A", "approve"], ["D", "deny"], ["N", "send a team"], ["H", "hold all"], ["1 2 3", "zoom"], ["?", "all keys"]]);
   }
 
   // ---- project: outline + time lane ----
@@ -256,7 +256,7 @@
       D.agents.map(agentRow).join("") +
       '<div class="cmd"><div class="si"><b>2 selected</b> · charges, webhooks<span class="q">Workers under adapter · 1 working, 1 queued · $0.79 spent · ' + key("Shift") + " click adds, " + key("Tab") + " cycles by state</span></div>" +
       '<div><div class="verbs">' +
-      [["S", "Split", "split", 0], ["N", "Spawn", "plus", 0], ["P", "Pause", "pause", 1], ["A", "Approve", "check", 0], ["M", "Merge", "git-merge", 0], ["R", "Recall", "undo-2", 1], ["X", "Kill", "octagon-x", 1]].map(function (v) {
+      [["S", "Split", "split", 0], ["W", "Spawn", "plus", 0], ["P", "Pause", "pause", 1], ["A", "Approve", "check", 0], ["M", "Merge", "git-merge", 0], ["R", "Recall", "undo-2", 1], ["X", "Kill", "octagon-x", 1]].map(function (v) {
         return '<span class="verb' + (v[3] ? "" : " off") + '"' + (v[3] ? "" : ' aria-disabled="true"') + ">" + ic(v[2], 13) + v[1] + key(v[0]) + "</span>";
       }).join("") + '</div><div class="why">Split and Spawn are off: depth is at its cap. Approve and Merge: nothing pending in this selection.</div></div></div>' +
       "</section></main>" +
