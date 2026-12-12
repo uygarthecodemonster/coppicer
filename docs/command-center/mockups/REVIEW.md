@@ -13,6 +13,7 @@ The reasons are in [Why B](#why-b). The main risk of this choice is in [What cou
 - All eighteen screenshots in `screenshots/` were read against the 28 questions. They were taken by `screenshot.cjs` at 1440 by 900 in both themes; the run reported no page errors, no network requests and no horizontal overflow.
 - Question 11 was tested by blurring every screenshot and looking at which region stays visible.
 - The mockups are static. Nothing was tested with a person, no key is wired, and nothing moves. Questions that need behaviour (12, 24, 25, 27) are answered from the layout, and say so.
+- After the scoring, an independent review of the documents changed some rules and the demo data was corrected to match (queue order, two formations, one key, one figure). The screenshots were retaken and re-read; no score changed.
 - Contrast was measured only for direction B, on rendered text, by the script its author ran: 4.5:1 or better in both themes. Directions A and C were not measured, and no direction had its icons and borders measured. Questions 16 and 17 are therefore open for A and C.
 
 ## The screenshots
@@ -196,6 +197,8 @@ These fail in every direction and go into the first build, whichever direction i
 6. Measured contrast for icons and borders (question 17).
 7. A first-run state: no projects, no teams, no keys learned (question 28).
 8. A test with more data: twenty projects, a twelve-agent mission, three missions at once.
+9. The states added after the mockups were drawn: Waiting on its team, Held and Stopped ([CONCEPT.md](../CONCEPT.md) section 5). The mockups show ten of the thirteen.
+10. A project with several teams. The mockups' project has one, so the project level of the four zoom levels is not drawn.
 
 ## What could make this wrong
 
