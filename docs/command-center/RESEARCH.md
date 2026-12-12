@@ -18,6 +18,108 @@ Sections:
 5. Human-in-the-loop safety
 6. Anti-patterns
 
+## 1. Parallel coding-agent managers
+
+Nine tools that run several coding agents at once. Several were renamed or wound down during 2026, which is itself a finding:
+
+- Crystal was deprecated in February 2026 and replaced by Nimbalyst ([Crystal README](https://raw.githubusercontent.com/stravu/crystal/main/README.md), [Nimbalyst](https://nimbalyst.com/crystal)).
+- Vibe Kanban's company shut down on 2026-04-10; hosted services ended and the project is community-maintained ([shutdown post](https://vibekanban.com/blog/shutdown)).
+- Sculptor switched its default from containers to worktrees and went open source ([workspaces doc](https://raw.githubusercontent.com/imbue-ai/sculptor/main/docs/help/workspaces.md)).
+- Cursor's docs now redirect to "Grok Build" pages on another domain. One news article reports an acquisition and rename ([American Bazaar](https://americanbazaaronline.com/2026/12/01/spacex-rebrands-cursor-grok-build-ai-coding-493530/)); treat the corporate details as lightly sourced.
+- GitHub's docs now call the coding agent "Copilot cloud agent"; Codex docs now live on learn.chatgpt.com.
+
+### 1.1 Tool by tool
+
+**Conductor (conductor.build)**, a local Mac app, closed source.
+
+- Isolation: one git worktree and one new branch per workspace. A branch can be checked out in only one workspace. The docs state this is not a security boundary: agents run with the user's permissions. Each workspace gets a `CONDUCTOR_PORT` variable and an uncommitted `.context` folder ([workspaces and branches](https://www.conductor.build/docs/concepts/workspaces-and-branches)).
+- Progress: a sidebar of workspaces, each with chat, terminal and diff; a Checks tab with git status, CI, deployments, comments and todos ([workflow](https://www.conductor.build/docs/concepts/workflow)).
+- Review and merge: a diff viewer whose line comments go back to the agent ([diff viewer](https://www.conductor.build/docs/reference/diff-viewer)); one shortcut creates a pull request and Conductor follows its checks; automatic per-turn checkpoints live in a private git ref outside branch history ([checkpoints](https://www.conductor.build/docs/reference/checkpoints)).
+- Complaints: worktrees do not carry untracked files, dependencies are reinstalled per workspace, submodules break ([HN](https://news.ycombinator.com/item?id=44594584)); early versions wanted read-write access to all GitHub repositories (same thread); closed source with analytics, and token cost and review load multiply with agent count ([madewithlove](https://madewithlove.com/blog/conductor-running-multiple-ai-coding-agents-in-parallel.md)).
+- Hierarchy: flat. Agents can share a workspace as peers ([parallel agents](https://www.conductor.build/docs/concepts/parallel-agents)).
+- Still shipping: changelog at 0.105.0 on 2026-12-11; multi-repository workspaces arrived 2026-11-25 ([changelog](https://www.conductor.build/changelog)).
+
+**Claude Squad**, a local terminal app, AGPL-3.0.
+
+- Isolation: one tmux session plus one worktree and branch per agent. Progress: a session list with a pane that toggles between live preview and diff. Review: keys commit and push, or commit and pause so the branch can be checked out; there is no merge step ([README](https://raw.githubusercontent.com/smtg-ai/claude-squad/main/README.md)).
+- Complaints: new worktrees lack dependencies, env files and secrets, and sessions collide on fixed ports ([issue 260](https://github.com/smtg-ai/claude-squad/issues/260)); a Windows binary that fails on new session and no multi-repository support ([issues](https://github.com/smtg-ai/claude-squad/issues)).
+- Hierarchy: flat.
+
+**Crystal, now Nimbalyst**, local desktop apps, MIT.
+
+- Isolation: a worktree per session in both ([Nimbalyst worktrees](https://nimbalyst.com/docs/developer-features/worktrees/)).
+- Progress: Nimbalyst adds a session kanban board and a phone companion ([Nimbalyst](https://nimbalyst.com/crystal)).
+- Review and merge: Crystal committed after every iteration, then offered squash-and-rebase onto main ([Crystal v0.3.4 README](https://raw.githubusercontent.com/stravu/crystal/v0.3.4/README.md)). Nimbalyst has per-file keep or revert, a merge button beside the session and rebase with auto-stash ([Nimbalyst worktrees](https://nimbalyst.com/docs/developer-features/worktrees/)).
+- Complaints: poor auto-generated commit messages, no pull-request creation, context bleeding into the main workspace ([Crystal issues](https://github.com/stravu/crystal/issues)).
+- Hierarchy: Nimbalyst has experimental "Agent Teams": one session spawns teammates, each with its own progress indicator, and the parent waits for all. Nesting is not described ([agent teams](https://nimbalyst.com/docs/developer-features/agent-teams-and-super-loops/)).
+
+**Vibe Kanban**, runs locally, Apache-2.0.
+
+- Isolation: each workspace is a worktree on a new branch. Progress: a kanban board of issues; each workspace has sidebar, conversation, changes and details panels. Review: diffs with inline comments sent to the agent; nothing is pushed until a pull request is created ([workspaces doc](https://www.vibekanban.com/docs/workspaces.md), [README](https://raw.githubusercontent.com/BloopAI/vibe-kanban/main/README.md)).
+- Complaints: analytics on by default, many pull requests to review at once, agents clashing on files, waiting on conflict resolution ([HN](https://news.ycombinator.com/item?id=44533004)); an open issue reports a repository wiped after deleting a workspace ([issues](https://github.com/BloopAI/vibe-kanban/issues)).
+- Hierarchy: flat in the official docs.
+
+**Sculptor (Imbue)**, local desktop app, MIT, labelled a research preview.
+
+- Isolation: in 2025 every agent ran in its own container and Imbue argued against worktrees ([HN](https://news.ycombinator.com/item?id=45427697)); the current default is a worktree per workspace, with containers experimental ([workspaces doc](https://raw.githubusercontent.com/imbue-ai/sculptor/main/docs/help/workspaces.md)).
+- Review: a Changes tab with the cumulative diff; "Create PR" pushes and then shows review and CI state inline ([changes](https://raw.githubusercontent.com/imbue-ai/sculptor/main/docs/help/changes.md), [pull requests](https://raw.githubusercontent.com/imbue-ai/sculptor/main/docs/help/pull_requests.md)).
+- Complaints (2025): container runtime not detected, high idle CPU and memory ([HN](https://news.ycombinator.com/item?id=45427697)).
+- Hierarchy: flat; agents are added to a workspace by hand ([agents doc](https://raw.githubusercontent.com/imbue-ai/sculptor/main/docs/help/agents.md)).
+
+**Cursor cloud agents**, proprietary, cloud.
+
+- Isolation: an isolated cloud VM per agent, on its own branch. Progress: a sidebar agent list, web and phone apps, chat integrations. Review: pull requests with screenshots, videos and logs attached ([cloud agent doc](https://docs.grok.com/build/agents-window/cloud-agent)).
+- Complaints: a user reported 60 agents apparently frozen; staff explained the status field shows lifecycle, not run progress ([forum](https://forum.cursor.com/t/cloud-agents-freeze-mid-run-and-never-reach-a-terminal-state-60-consecutive-account-wide-since-18-aug/168957)). One prompt triggered about 50 recursive background calls and drained a monthly quota without warning (July 2025, may be outdated) ([forum](https://forum.cursor.com/t/pro-plan-burned-in-10-minutes-by-background-agent-calls-completely-unacceptable/118368)).
+- Hierarchy: a tree with a depth cap. A subagent can launch children, but a subagent launched by another subagent cannot. Five subagents cost about five times the tokens ([subagents doc](https://docs.grok.com/build/agents-window/subagents)).
+
+**GitHub Copilot cloud agent and Agent HQ**, proprietary, cloud.
+
+- Isolation: a cloud sandbox or an Actions runner; one branch and one pull request per task; a default firewall ([overview](https://docs.github.com/en/enterprise-cloud@latest/copilot/concepts/agents/cloud-agent/about-cloud-agent)).
+- Progress: an Agents tab per repository lists sessions; a session opens to a live log and can be steered mid-run ([agent management](https://docs.github.com/en/copilot/concepts/agents/coding-agent/agent-management)). Mission control was announced as one view across surfaces ([GitHub](https://blog.github.com/news-insights/company-news/welcome-home-agents/)).
+- Review: an ordinary pull request; CI does not run on the agent's pushes until a human approves ([troubleshooting](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/troubleshoot-cloud-agent)).
+- Complaints: stuck and lost sessions, unexplained rate limits ([community discussion](https://github.com/orgs/community/discussions/191420)).
+
+**Devin (Cognition)**, proprietary, cloud.
+
+- Isolation: a microVM per session with full-machine snapshots, so idle sessions shut down and resume when CI or review comments arrive ([Cognition](https://cognition.com/blog/what-we-learned-building-cloud-agents)).
+- Hierarchy: a coordinator spawns managed children, each in its own VM. It can message, sleep or terminate them, cap each child's compute budget, and is woken when they finish. Children launch without approval by default. Whether children can spawn children is not stated ([advanced capabilities](https://docs.devin.ai/work-with-devin/advanced-capabilities.md)).
+- Progress: every session, including each child, has its own link ([Cognition](https://cognition.com/blog/devin-can-now-manage-devins)).
+- Review: pull requests. The docs advise splitting work into non-conflicting pieces; no mechanism for merging combined child output is described ([advanced capabilities](https://docs.devin.ai/work-with-devin/advanced-capabilities.md)).
+
+**OpenAI Codex (cloud and desktop app)**, proprietary; the worktree mode is local.
+
+- Isolation: local checkout, a managed worktree in detached HEAD, or a cloud workspace ([modes](https://learn.chatgpt.com/docs/environments/modes)).
+- Worktree handling worth copying: it keeps the 15 most recent worktrees and snapshots one before deleting it; it copies ignored files only if they match a `.worktreeinclude` file; "Handoff" moves a chat and its code between the worktree and the local checkout ([worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees)).
+- Progress: subagents appear in read-only Active and Done lists; approval requests from background threads carry the source thread's label ([subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)).
+- Hierarchy: the main agent spawns subagents in parallel and waits for all. Subagents inherit the parent's sandbox policy, and an action needing new approval fails when no human can be asked. Nesting depth is not stated (same page).
+- Complaints: cloud sessions vanishing after an update ([forum](https://community.openai.com/t/codex-cloud-sessions-disappeared/1417489)).
+
+### 1.2 Patterns that recur
+
+- **Worktree plus branch per task is the local default.** Six of the nine use it, and Sculptor moved to it from containers.
+- **Cloud products use a VM per agent and deliver a pull request.**
+- **The same worktree pain appears everywhere:** missing env files and dependencies, port clashes. The fixes are setup scripts, a per-workspace port variable and an include file for ignored files.
+- **Line comments on a diff, sent back to the agent, are the standard review loop.**
+- **A pull request is the merge unit almost everywhere.** Only Crystal and Nimbalyst offer a direct local merge.
+- **Snapshots outside branch history are common:** Conductor checkpoints, Codex pre-delete snapshots, Devin machine snapshots.
+- **Hierarchy, where it exists, is shallow and inside one session.**
+- **Review load and token cost scale with agent count.** This is the most repeated complaint.
+
+### 1.3 Gaps nobody fills
+
+- **No local tool has recursive agent trees.** Trees exist only inside cloud products or a single session, capped or undocumented.
+- **No tool shows a tree-level view of status and spend.** Children are separate links or lists; the "frozen agents" thread shows status is hard to read even when flat.
+- **No tool documents merging sibling outputs.** The advice is to split work so that it does not conflict.
+- **Local isolation is not a security boundary** in any of them; real sandboxing is a cloud feature.
+- **Session durability is a live problem.** Lost sessions are reported for two cloud products, and one tool's hosted data ended with its company. That is an argument for local, exportable state.
+
+### What this means for Conductor
+
+- Use worktree plus branch per agent, as everyone does, and solve the known pain up front: a setup step per worktree, a port per agent, an explicit include list for ignored files.
+- The open ground is the tree: recursive teams on the operator's own machine, with status, spend and merging handled at tree level.
+- Merging sibling work is unsolved elsewhere, so it needs a deliberate design, not an afterthought (see [ARCHITECTURE.md](ARCHITECTURE.md)).
+- The existing SQLite record is an advantage: nothing is lost when a session or a vendor disappears.
+
 ## 5. Human-in-the-loop safety
 
 Three findings shape everything in [SAFETY.md](SAFETY.md):
