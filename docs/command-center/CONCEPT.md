@@ -1,0 +1,178 @@
+# Concept: the game design
+
+Conductor becomes a command center for real coding agents. The operator sends teams into their own repositories, the teams split their work into a tree, and the operator steers by exception. This document says what the game is. Evidence for each borrowed pattern is in [RESEARCH.md](RESEARCH.md) sections 3, 4 and 6.
+
+One rule comes before the rest: **the game is in the structure and the controls, not in the decoration.** What strategy games are good at is letting one person command many units without losing track. That is the part worth taking.
+
+## 1. The metaphor
+
+| Game idea | In Conductor | What is real underneath |
+|---|---|---|
+| **Map** | All of the operator's projects on one screen | The repositories repo-pulse knows about |
+| **Territory** | One project | A git repository on disk |
+| **Plot** | The place one agent works | A git worktree on its own branch |
+| **Unit** | One agent | One Claude Code session, in one worktree, with one goal |
+| **Team** | The tree of units working on one goal | One mission and every agent it spawned |
+| **Formation** | A saved team shape | A template: roles, how far it may split, budgets, permission profile |
+| **Resources** | Budgets | Money, tokens, time, live slots, total agents, depth |
+| **Orders** | A goal given to a team or a unit | The prompt, plus the budget it may spend |
+| **Report** | What a unit hands back | A fixed-shape result: summary, branch, checks run, open questions |
+| **Intel** | What is failing, stale or open | Read-only signals from repo-pulse |
+
+Unit ranks follow depth in the tree, because depth is what limits a unit:
+
+- **Lead** (level 1) plans, splits and integrates. One per team.
+- **Specialist** (level 2) owns one part and may split it once.
+- **Worker** (level 3) does one thing and cannot spawn.
+
+The interface uses the real words. Labels say project, agent, branch, worktree, diff, merge. "Territory", "unit" and "plot" are design vocabulary for this document; they explain how the screen is organised and do not need to appear on it. Words the metaphor adds are kept only where no real word exists: team, formation, hold, recall.
+
+### Formations
+
+A formation fixes a team's shape and its caps before anything starts, so that deploying is one decision.
+
+| Formation | Shape | Default budget |
+|---|---|---|
+| Solo | One agent, no children | $3, 30 min |
+| Pair | A worker and a reviewer | $5, 45 min |
+| Lead + specialists | One lead, up to four specialists, each may split once | $10, 2 h |
+| Sweep | One lead, up to eight identical workers, no further splits | $10, 1 h |
+
+The operator can save a team that worked as a new formation.
+
+### Resources
+
+Six resources, always on screen as used and remaining, in the unit that actually constrains ([RESEARCH.md](RESEARCH.md) 3.3):
+
+| Resource | Scope | Behaves like |
+|---|---|---|
+| Spend | Per team and per day | Gold: runs out, and the team holds |
+| Tokens | Per team | A second meter for the same thing, for when money is not billed |
+| Time | Per team and per agent | A turn clock |
+| Live slots | Per team and global | Supply: a full cap queues the next unit |
+| Total agents | Per team | Population cap |
+| Depth | Per team | A tech limit: at the cap, units cannot split |
+
+Children draw from their parent's remainder. Defaults and enforcement are in [SAFETY.md](SAFETY.md).
+
+## 2. The core verbs
+
+Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md](RESEARCH.md) 3.1).
+
+| Verb | Key | What really happens | Who can do it |
+|---|---|---|---|
+| **Create team** | `N` | Pick a project and a formation; nothing runs yet | Operator |
+| **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts | Operator |
+| **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
+| **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
+| **Pause** | `H` | Hold: the unit stops at its next tool call and keeps its session. `H` again resumes. Applies to a unit, a subtree, a team, or everything | Operator. Conductor holds a team by itself when a cap is reached |
+| **Approve** | `A` / `D` | Decide a gated action: approve once, or deny with a note the agent receives | Operator only |
+| **Merge** | `M` | Fold a finished child's branch into its parent's branch. At the top, fold the team branch into a local branch of the operator's choice | A parent merges its own children. Only the operator merges the team result |
+| **Recall** | `R` | End a unit gracefully: it writes its report, its branch and worktree are kept | Operator, or a parent recalling its own child |
+| **Kill** | `X` | End the process now. No report. The worktree is kept for inspection | Operator. Conductor, when a hard cap is breached |
+
+Three distinctions the interface must keep clear:
+
+- **Hold is reversible, recall and kill are not.** Hold is the safe default for "something looks off".
+- **Recall keeps the work, kill keeps only the files.** A recalled unit explains itself.
+- **Approve and merge-to-a-real-branch belong to the operator alone.** No agent can do either, whatever its rank.
+
+Selection works as in a strategy game: click one, drag or shift-click several, double-click to take every agent in the same state, number keys to save and recall a selection. A verb applies to the whole selection. Verbs that do not apply are shown disabled, not hidden, so the command card never rearranges itself.
+
+## 3. The loop
+
+### The thirty-second loop
+
+This is what the operator does most. It must work with one hand on the keyboard.
+
+1. **Glance.** The "Needs you" counter says how many decisions are waiting. If it is zero, there is nothing to do.
+2. **Jump.** `Space` goes to the most urgent item ([RESEARCH.md](RESEARCH.md) 3.4).
+3. **Read the packet.** For an approval: the exact command, where it runs, what it reaches, what cannot be undone. For a failure: what failed, how often, the last lines. For a review: what changed and what was checked.
+4. **Decide.** One key: approve, deny with a note, hold, recall, open the diff.
+5. **Next.** `Space` again. When the counter is gone, look away.
+
+### The mission loop
+
+1. **Scout.** The map shows what repo-pulse reports: a failing check, stale pull requests, an idle project.
+2. **Deploy.** Create a team, pick a formation, assign the goal, confirm the budget.
+3. **Watch it grow.** The lead plans and splits. The tree appears as it is spawned. Nothing here needs the operator.
+4. **Decide by exception.** The thirty-second loop, whenever the counter is not zero.
+5. **Integrate.** Children report up; parents merge them and run their checks. The operator can hold, redirect or recall any subtree.
+6. **Land.** The team result arrives as a branch and an evidence packet. The operator reviews, merges it locally, and pushes by hand if they want it on a remote.
+7. **Keep the shape.** If the team worked, save it as a formation.
+
+### What "winning" is
+
+A goal that lands as reviewed, passing work, inside its budget, having asked for the operator only when it had to. The interface shows exactly those things at the end of a mission and nothing that is not real: no score.
+
+## 4. Four zoom levels
+
+Four levels and no more ([RESEARCH.md](RESEARCH.md) 6.2). Each answers one question. The same verbs work at every level, on whatever is selected ([RESEARCH.md](RESEARCH.md) 3.5).
+
+| Level | Question | Shown | Left out |
+|---|---|---|---|
+| **1. All projects** | Where am I needed, and what is it costing? | Each project: worst state of its agents, counts by state, spend against cap, the repo-pulse signal. Global spend, live slots and the attention queue | Individual agents' activity; any log |
+| **2. One project** | What is this team doing, and is it on track? | The team's tree: every agent's state, one line of what it is doing now, checklist progress, spend. The team's six budgets. Branches and worktrees | Transcripts; diffs |
+| **3. One team** | Which part is slow, blocked or expensive? | The same tree with a lens applied: state, spend, age, or files touched. A time lane showing when each agent started and stopped | Other teams |
+| **4. One agent** | What exactly is it asking, or what went wrong? | The approval packet or failure first. Then lineage, checklist, budget, files changed, a one-line-per-step trace. The full transcript on request | Everything else, dimmed but present |
+
+Rules across levels:
+
+- **State bubbles up.** A project shows the most urgent state among its agents. A collapsed subtree shows counts by state and is never collapsed while it holds something waiting or failed ([RESEARCH.md](RESEARCH.md) 4.1).
+- **The outline is always available.** Whatever the main view draws, the same tree can be read as indented rows, because rows are better for finding what needs attention ([RESEARCH.md](RESEARCH.md) 4.4).
+- **Zooming never loses the selection.**
+
+## 5. How waiting and failure demand attention
+
+### A fixed vocabulary
+
+Ten states, the same words and icons everywhere. Five need the operator; five do not.
+
+| State | Needs the operator | Meaning | The action |
+|---|---|---|---|
+| Needs approval | Yes | A gated action is waiting | Approve or deny |
+| Failed | Yes | The agent exited with an error | Read why; retry, recall or take over |
+| Stuck | Yes | It stopped itself: the same failure repeated, or no progress for too long | Redirect, raise a cap, or recall |
+| Ready to review | Yes | Work finished and checks passed | Review and merge |
+| Paused at budget | Yes | A cap was reached and the team is held | Raise the cap or recall |
+| Blocked | No | Waiting on a sibling | Nothing; it clears itself |
+| Working | No | Making progress | Nothing |
+| Queued | No | Waiting for a live slot | Nothing |
+| Done | No | Finished and merged into its parent | Nothing |
+| Idle | No | A project with no team | Optional: send a team |
+
+"Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+
+### How they surface
+
+- **One queue, ranked by the action required.** Approvals first, because an agent is blocked and the clock is running. Then failed and stuck. Then reviews. Then budget holds. Within a rank, oldest first. Each entry shows how long it has waited.
+- **State by exception.** Normal states are grey. Only the five states that need the operator carry colour, always with an icon and a word ([RESEARCH.md](RESEARCH.md) 6.2).
+- **Conditions and events are kept apart.** "3 agents queued for a slot" is a standing condition: one line, which clears itself. "refunds wants to run a migration" is an event that needs a decision ([RESEARCH.md](RESEARCH.md) 3.4).
+- **Only one kind of thing interrupts.** A browser notification fires for a new approval request and for a hard cap being breached. Everything else waits in the queue.
+- **Peek before switching.** Hovering a queue entry shows the agent's last lines, so the operator can tell whether it is worth the trip ([RESEARCH.md](RESEARCH.md) 3.4).
+- **Waiting has a deadline.** An unanswered approval is denied after a set time and the agent is told. A team at its budget cap stays held; it never resumes by itself.
+- **A stall rule makes "stuck" visible.** The same command failing the same way three times, or no file change and no new checklist item for ten minutes, moves an agent to Stuck and holds it.
+- **A limit on work awaiting review.** When three results are waiting for review, creating another team asks for confirmation. The operator's reviewing capacity is the bottleneck, so the interface says so ([RESEARCH.md](RESEARCH.md) 6.1).
+
+## 6. Where the metaphor must not get in the way
+
+The current app already taught this lesson: its floor view draws agents as office employees. The rule behind it, that every motion comes from real state, is right. The characters added nothing a row would not show. The command center keeps the rule and stops there.
+
+| Rule | Reason |
+|---|---|
+| **Real things keep their real names.** Branch, worktree, commit, diff, merge, test | The operator will act on these in a terminal a minute later |
+| **Position always means something, and stays put.** Projects are grouped by owner and ordered by need; tree nodes are ordered by spawn time | A map whose coordinates mean nothing is decoration, and one that reshuffles destroys the operator's memory of it |
+| **No simulated time.** There is hold, and there is no fast-forward | Agent time is real compute and real money |
+| **No rewards.** No points, levels, streaks, achievements or end-of-mission scores | Every number on screen must be something real: merged, passing, spent |
+| **No characters.** No avatars, no faces, no idle animation | A still frame must carry everything; motion is reserved for a change that needs a decision |
+| **Nothing is hidden for effect.** No fog, no reveal | The operator is accountable for what the agents do and must be able to see all of it |
+| **The approval packet is plain.** Exact command in a monospace face, plain language, no theming | This is the moment where a mistake costs something |
+| **The kill switch is plain and always in the same place** | It has to work when the operator is alarmed |
+| **Everything is reachable as rows and by keyboard.** The map and the tree are lenses, not the only door | Lists win for finding; a broken layout must never block an action |
+| **Text can be copied; paths open in the editor; a terminal opens in the worktree** | The operator will often finish something by hand |
+| **Sound is off by default.** At most one sound, for a new approval request | Routine sounds are tuned out within a day |
+| **No tutorial.** The first screen can be acted on | Tutorials are skipped |
+| **The metaphor never costs speed.** No transition blocks input | Triage should take seconds |
+| **No override of safety for speed.** There is no "ignore approvals" mode | The game equivalent exists to be a risk the player chooses; here the risk is the operator's repositories |
+
+When a game idea and one of these rules disagree, the rule wins.
