@@ -20,6 +20,8 @@ const { pathToFileURL } = require("url");
 const { chromium } = require("playwright-core");
 
 const VIEWS = ["overview", "project", "agent"];
+// Views that only some directions have. They are captured where the page exists and are not a problem where it does not.
+const OPTIONAL_VIEWS = ["queue"];
 const THEMES = ["light", "dark"];
 const VIEWPORT = { width: 1440, height: 900 };
 
@@ -45,9 +47,12 @@ async function main() {
   const problems = [];
   try {
     for (const direction of directions) {
-      for (const view of VIEWS) {
+      for (const view of [...VIEWS, ...OPTIONAL_VIEWS]) {
         const file = path.join(root, direction, `${view}.html`);
-        if (!fs.existsSync(file)) { problems.push(`${direction}/${view}.html is missing`); continue; }
+        if (!fs.existsSync(file)) {
+          if (!OPTIONAL_VIEWS.includes(view)) problems.push(`${direction}/${view}.html is missing`);
+          continue;
+        }
         for (const theme of THEMES) {
           const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, colorScheme: theme });
           const page = await context.newPage();
