@@ -431,3 +431,98 @@ The "lethal trifecta" (private data, untrusted content, a way to communicate out
 - Worktrees are a workspace convention, not a sandbox. On native Windows the honest statement is: permission rules, a fail-closed hook and a scrubbed environment by default, with WSL2 or a container as the stronger option.
 - Ask rarely. With a 93% approval rate, a gate that fires often protects nothing. Few classes, the exact command shown, and a timeout that means "deny".
 - The kill switch should be an operating-system mechanism (a Job Object), not a message to the agent.
+
+## 6. Anti-patterns
+
+What to avoid, with a test for each that can be applied to a screenshot. The checklist at the end is what the mockups are reviewed against in [mockups/REVIEW.md](mockups/REVIEW.md).
+
+### 6.1 Confusing agent and operations dashboards
+
+| Anti-pattern | Why it hurts | Test | Do instead |
+|---|---|---|---|
+| A transcript wall as the main view | A transcript records what happened, not what is true now; a quiet one may be finished, stuck or waiting ([tl77](https://dev.to/tl77/parallel-agents-need-a-dashboard-not-chat-4ic3)) | Hide every log pane. Can you still state each agent's state? | One row per agent: task, state, waiting since. Logs on drill-down |
+| No "what needs me now" queue | Monitoring and context switching grow with the number of agents supervised ([Olsen and Wood, CHI 2004](https://hci.rwth-aachen.de/materials/conferences/CHI2004/1p231.pdf)); tabs force a visit to each agent ([Agent Navigator](https://krishnasuraj.substack.com/p/agent-navigator-coordinate-cli-coding-agents)) | Within 3 seconds, point to every agent blocked on the human | A queue ranked by the action required ([agentis](https://dev.to/agentis/review-multiple-coding-agents-as-a-queue-of-evidence-1p62)) |
+| Stuck looks the same as busy | Silence is ambiguous; repeating a failing approach is a named off-track signal ([GitHub](https://blog.github.com/ai-and-ml/github-copilot/how-to-orchestrate-agents-using-mission-control/)) | Are waiting, stalled and working visually distinct, with time since last progress? | Explicit states plus a stall rule |
+| Accurate but not actionable status | Every alert should be actionable ([Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/)); a measure without context means little ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)) | For each status label, name the action the human takes | State, next action, evidence |
+| Equal-weight panels | When everything is prominent, nothing stands out ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)) | Blur the screenshot. Does one region dominate, and is it the attention queue? | One dominant region, quiet chrome |
+| Notification overload | Frequent alarms desensitise people ([alarm fatigue](https://en.wikipedia.org/wiki/Alarm_fatigue)); interruptions raise stress ([Mark et al.](https://ics.uci.edu/~gmark/chi08-mark.pdf)) | List every event that interrupts. Does each need a decision now? | Interrupt only for blocked-on-you; the rest goes to an inbox ([Linear](https://linear.app/docs/inbox)) |
+| Hidden cost | Fan-out multiplies spend; practitioners ask for cost-so-far as a required column ([tl77](https://dev.to/tl77/parallel-agents-need-a-dashboard-not-chat-4ic3)) | Are per-agent spend, total spend and the remaining budget visible without a click? | A cost column and a visible cap |
+| No definition of done | A session's final message is only a claim; "agent finished" is not "change shipped" ([agentis](https://dev.to/agentis/review-multiple-coding-agents-as-a-queue-of-evidence-1p62)) | Does each item show what done means and checks passed? | An evidence packet: diff scope, test results, risk |
+| More agents than review capacity | The number of agents one person can supervise is bounded by interaction time ([Olsen and Wood](https://hci.rwth-aachen.de/materials/conferences/CHI2004/1p231.pdf)); predicted capacity fell sharply once waiting was modelled ([Cummings and Mitchell](https://dspace.mit.edu/handle/1721.1/90280)); practitioners report landing one significant change at a time ([Willison](https://simonwillison.net/2025/Oct/5/parallel-coding-agents/)) and 5 to 7 agents as a reliable ceiling ([Paradev](https://paradev.com/blog/roadmap-to-100-agents)) | Mock 20 agents. Is review-queue depth visible, and is there a limit? | A work-in-progress limit; prepared review briefings |
+
+### 6.2 The generic, "AI-generated" look
+
+| Anti-pattern | Why it hurts | Test | Do instead |
+|---|---|---|---|
+| Purple or indigo gradients, gradient text, glow | Models sample high-probability patterns; Anthropic names purple gradients on white as a cliché ([Anthropic](https://www.claude.com/blog/improving-frontend-design-through-skills), [cookbook](https://raw.githubusercontent.com/anthropics/claude-cookbooks/main/coding/prompting_for_frontend_aesthetics.ipynb)) | Does any gradient or glow encode data? | A committed palette held in variables |
+| Unthemed component-library defaults | Teams report their product looking like every other one ([forum](https://tianpan.co/forum/t/we-killed-our-design-system-for-shadcn-now-everything-looks-the-same-who-owns-the-ui/4386)) | Compare radii, greys and shadows with a stock template | Own the tokens |
+| A default font with no hierarchy | The failure is absent hierarchy more than the typeface: Linear kept its typeface and raised hierarchy and density ([Linear](https://linear.app/now/how-we-redesigned-the-linear-ui)) | In greyscale, are three text levels distinguishable? | A deliberate type scale |
+| Everything in rounded, shadowed cards | Cards are less scannable than lists, poor for comparison and fit fewer items ([NN/g](https://www.nngroup.com/articles/cards-component/)) | Are homogeneous items in cards? How many are visible at once? | Dense aligned rows; cards only for mixed summaries |
+| Glass and blur | Text contrast varies with whatever sits behind ([NN/g](https://www.nngroup.com/articles/glassmorphism/)) | Measure text contrast over the worst background | Opaque surfaces |
+| Low-contrast grey text | WCAG requires 4.5:1 for text and 3:1 for large text ([1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)), and 3:1 for components and state indicators ([1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)) | Run a contrast check on secondary text, borders and icons | Meet the ratios; show emphasis with size and position |
+| Decorative colour, or colour as the only signal | Overused colour loses its power to highlight ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)); industrial displays use colour only where attention is needed ([Control.com](https://control.com/technical-articles/going-gray/)); colour may not be the sole cue ([1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)) | List every hue and its meaning. Desaturate: is state still readable? | A neutral base, colour for abnormal states, plus an icon or text |
+| Emoji as icons | Screen readers announce the emoji's name, not your meaning ([Pope Tech](https://blog.pope.tech/2026/04/01/making-emojis-and-icons-screen-reader-accessible/)) | Is there any emoji in the interface? | One icon set with text labels |
+| Decorative charts and gauges | Gauges use much space to say little ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)); a dashboard should answer a question ([Grafana](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/best-practices/)) | Write the question each chart answers and the decision it changes | A number with its target |
+| Badge overload, centred layouts | Uniform emphasis gives the eye no focus ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)); centred blocks align poorly ([Butterick](https://practicaltypography.com/centered-text.html)) | Count pills per row. Is body content centred? | Left-aligned rows, one emphasised element each |
+
+What dense professional tools do instead:
+
+- Less visual noise, strict alignment, more density, less brand colour ([Linear](https://linear.app/now/how-we-redesigned-the-linear-ui)).
+- At most four display levels, the first an overview of the operator's whole span of control ([ISA-101, via Yokogawa](https://www.yokogawa.com/ca/library/resources/media-publications/isa-101-toward-a-more-effective-hmi-strategy/)).
+- On a flight-strip board, position carries meaning, and offsetting a strip flags a problem ([flight progress strip](https://en.wikipedia.org/wiki/Flight_progress_strip)).
+
+### 6.3 Game metaphors as gimmicks
+
+| Anti-pattern | Why it hurts | Test | Do instead |
+|---|---|---|---|
+| Points, badges, experience, streaks | They mistake incidental features of games for what makes games work ([Bogost](http://bogost.com/writing/blog/gamification_is_bullshit/)) | Does every number map to real output: merged, passing, cost? | Real measures only |
+| A map where position means nothing | Spatial memory helps when users place items themselves ([Data Mountain](https://www.microsoft.com/en-us/research/publication/data-mountain-using-spatial-memory-for-document-management/)), but spatial layouts gave no performance gain and slowed retrieval as counts rose ([Cockburn](https://www.csse.canterbury.ac.nz/andrew.cockburn/2d3d.html)) | What do x and y mean? Is position stable across reloads? | Position encodes stage, state or priority |
+| Pixel-art offices, animated avatars | One such project's own author calls parts of it purely cosmetic, and it has no error state ([HackerNoon](https://hackernoon.com/i-built-a-pixel-art-village-for-my-claude-code-agents)); peripheral motion pulls attention ([NN/g](https://www.nngroup.com/articles/animation-usability/)) | Does a still frame carry the same information? | Motion only on a change that needs the human |
+| Control-panel ornament | Decoration is content the viewer must process to reach the data ([Few](https://www.perceptualedge.com/articles/Whitepapers/Common_Pitfalls.pdf)); a house-metaphor desktop was discontinued within about a year ([Microsoft Bob](https://en.wikipedia.org/wiki/Microsoft_Bob)) | Delete the ornament. Is any information lost? | Keep the metaphor in structure and vocabulary, not textures |
+| Juice on the wrong moments | Heavy effects lengthen tasks in utility software ([Woods](https://garden.bradwoods.io/notes/design/juice)); unskippable animation wastes time ([NN/g](https://www.nngroup.com/articles/animation-usability/)) | Does any animation block input? | Instant, small feedback on approve, deny, dispatch |
+| Sound for routine events | Frequent alarms desensitise ([alarm fatigue](https://en.wikipedia.org/wiki/Alarm_fatigue)); applying this to interface sound is our inference | Does each sound map to a required decision? Is sound off by default? | At most one sound, for blocked-on-you |
+| Forced tutorials | Tutorials did not improve task performance and are often skipped ([NN/g](https://www.nngroup.com/articles/mobile-app-onboarding/)) | Can a newcomer act on the first screen? | Hints in context |
+| Spectacle without keyboard speed | Accelerators let experts pass the efficiency plateau ([NN/g](https://www.nngroup.com/articles/ui-accelerators/)); issuing commands is part of the per-agent interaction time ([Olsen and Wood](https://hci.rwth-aachen.de/materials/conferences/CHI2004/1p231.pdf)) | Can next-needs-me, approve, deny, open diff and stop each be done with one key, shown inline? | Single-key triage |
+
+A caution from this repository's own history: the current app's floor view draws agents as office employees. Its notes insist every motion comes from real state, which is the right rule, but the characters themselves carry no information a row would not. The command center keeps the rule and drops the characters.
+
+### 6.4 Mockup critique checklist
+
+Yes or no, applied to a screenshot.
+
+**Attention**
+
+1. Can you tell within 3 seconds which agents need the human?
+2. Are blocked-on-you items first, with a waiting-since time?
+3. Are working, waiting, stalled, failed and done visually distinct?
+4. Does every agent show time since it last made progress?
+5. With logs hidden, is each agent's state still clear?
+6. Does every status imply a next action?
+7. Does each task show what done means and what has been checked?
+8. Is session state separate from result state (reviewed, merged)?
+9. Is review-queue depth visible?
+10. Are per-agent cost, total cost and the remaining budget visible?
+11. Blurred, does one region dominate, and is it the attention queue?
+12. Does the layout hold at 20 agents?
+13. Does every interruption require a decision now?
+
+**Look**
+
+14. Is colour used only for state?
+15. Is state readable in greyscale, through shape or text?
+16. Does body text meet 4.5:1 and large text 3:1?
+17. Do icons, borders and state indicators meet 3:1?
+18. Is the screen free of gradients, glows and blur that carry no data?
+19. Are homogeneous items in aligned rows, not cards?
+20. Does every chart answer a stated question?
+21. Are there three clear text levels and no centred body content?
+22. Are icons from one set, with no emoji?
+
+**Game metaphor**
+
+23. Does screen position mean something, and stay stable?
+24. Does a still frame carry everything the animation does?
+25. Is motion limited to state changes that need attention?
+26. Is the screen free of points, experience, streaks and confetti?
+27. Can the five most frequent actions be done by keyboard, with the keys shown?
+28. Can a newcomer act without a tutorial?
