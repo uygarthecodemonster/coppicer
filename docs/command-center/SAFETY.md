@@ -102,7 +102,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 1. The session's working directory is the worktree; no additional directories are granted.
 2. Claude Code's settings that block reads and writes outside the working directory are switched on.
-3. A hook checks the path of every file tool call after resolving links (a symlink bypass of deny rules was a real vulnerability, CVE-2026-25724) and refuses anything outside. The hook fails closed: if it crashes or times out, the call is denied.
+3. A hook checks the path of every file tool call after resolving links (a symlink bypass of deny rules was a real vulnerability, CVE-2026-25724) and refuses anything outside. The hook is built to fail closed. Claude Code hooks fail open by default, so the hook's body returns a denial on any error and its timeout is set to block; both are on the list to verify before building ([ARCHITECTURE.md](ARCHITECTURE.md) section 9).
 4. Shell commands cannot be path-checked reliably. So only an allowlist of commands runs without asking: the project's own check, test and build commands, and local git commands. Anything else goes to approval (limit 6).
 5. Paths that would change how the repository behaves are protected even inside the worktree: `.git` internals, git hooks, CI workflow files, agent settings.
 6. Before and after each mission, Conductor compares the repository's git config and hooks folder. A change is reported to the operator.

@@ -55,7 +55,7 @@ Both are the same engine: the SDK bundles the Claude Code binary and runs it as 
 |---|---|---|
 | A worktree per agent | `cwd` option per `query()` | Process working directory |
 | `spawn_worker` | An in-process tool (`createSdkMcpServer`) that calls our admission code directly | A separate MCP server process named in `--mcp-config`, talking back to the worker |
-| Approval gate | `canUseTool` callback, which may stay pending while the operator decides | `--permission-prompt-tool` (another MCP tool), or `defer` and `--resume` |
+| Approval gate | An in-process `PreToolUse` hook that allows, denies or defers; the session is resumed on the decision | `--permission-prompt-tool` (another MCP tool), or `defer` and `--resume` |
 | Policy that cannot be skipped | `PreToolUse` hook as an in-process function | Hook as an external command |
 | Per-agent budget | `maxBudgetUsd`, `maxTurns`; typed `total_cost_usd` on the result | `--max-budget-usd`, `--max-turns`; the same numbers parsed from JSON |
 | Stop cleanly | `interrupt()` ends the turn; `close()` ends the session | SIGINT; SIGTERM leaves the turn unfinished |
@@ -70,7 +70,7 @@ Both are the same engine: the SDK bundles the Claude Code binary and runs it as 
 Reasons:
 
 1. **Admission stays in one process.** `spawn_worker` and the approval gate are ordinary functions that share the worker's database handle. With the CLI, both need a second server process and a protocol between it and the worker, which is more surface for the part that must not fail.
-2. **Approvals map onto what exists.** The decision point is an in-process `PreToolUse` hook that fails closed (see [SAFETY.md](SAFETY.md) limit 6). While the operator decides, the session is parked with `defer` and resumed on the decision, or held on a pending `canUseTool` if the experiment in section 9 shows that is enough. Either way it is the current `requestApproval` idea: write an `ApprovalRequest`, wait for the decision.
+2. **Approvals map onto what exists.** The decision point is an in-process `PreToolUse` hook that fails closed (see [SAFETY.md](SAFETY.md) limit 6). While the operator decides, the session is parked with `defer` and resumed on the decision. The hook cannot simply stay pending: an approval may wait fifteen minutes, and an SDK hook callback may run for 600 seconds at most. It is the current `requestApproval` idea: write an `ApprovalRequest`, wait for the decision.
 3. **A clean stop.** Hold and recall need the turn to end properly so the session can resume.
 4. **The environment is ours to define.** An explicit allowlist is the base of the secrets rule.
 
@@ -304,12 +304,13 @@ What is new:
 Short experiments, each small enough for one sitting. None needs a full agent run.
 
 1. Creating a Windows Job Object around the worker from Node (a small helper, or a launcher script), and confirming every agent process dies with it.
-2. How long `canUseTool` may stay pending in practice, against the 600-second hook timeout.
-3. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
-4. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read.
-5. Whether environment variables set through `env` reach hook commands.
-6. How far the SDK's cost estimate drifts from the Console's figures over a short session.
-7. Path lengths for a real project's dependencies under the worktree layout on Windows.
+2. That a `PreToolUse` hook returning `defer` ends the session cleanly, that the resume after the operator's decision runs exactly the call that was approved and no other, and that a denial reaches the agent with the operator's note.
+3. That the hook fails closed. Hooks are documented to fail open on a crash or a timeout unless told otherwise, so the hook body returns a denial on any error and its timeout is set to block. Test it by making the hook throw, and by making it hang.
+4. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
+5. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read.
+6. Whether environment variables set through `env` reach hook commands.
+7. How far the SDK's cost estimate drifts from the Console's figures over a short session.
+8. Path lengths for a real project's dependencies under the worktree layout on Windows.
 
 ## 10. Migration path
 
