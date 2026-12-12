@@ -124,7 +124,7 @@ example: C:\Users\me\.conductor\worktrees\ledger-api\m-7f3a\adapter-refunds
 - **Short ids**, because Windows paths are limited and dependency folders nest deeply.
 - **`<project>` is a slug Conductor assigns** when a project is added: the repository's name, with a suffix if a repository of another owner has the same name. The full `owner/name` is in the manifest and the environment, not in the path.
 - **`<agent>` is the agent's slug, unique within the mission.** A parent gives its child a short name (`refunds`). The slug is the parent's slug and the short name joined by a hyphen (`adapter-refunds`), or the short name alone directly under the lead. The lead's slug is `lead`.
-- **Names are validated, never trusted**, because a model writes them and they become a folder and a git ref. A short name must match `^[a-z][a-z0-9]{1,15}$`. `team`, `lead` and the Windows device names (`con`, `nul`, `prn`, `aux`, `com1` and the like) are refused. Short names have no hyphen, so two different parents can never produce the same slug.
+- **Names are validated, never trusted**, because a model writes them and they become a folder and a git ref. A short name must match `^[a-z][a-z0-9]{1,15}$`. `team`, `lead` and the Windows device names (`con`, `nul`, `prn`, `aux`, `com1` and the like) are refused. Short names have no hyphen, so two different parents can never produce the same slug. A slug has at most 50 characters, which is three full-length names: the deepest a tree may go under its lead. A name that would make it longer is refused with the number of characters that still fit.
 
 **Branches**
 
@@ -134,7 +134,8 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 ```
 
 - The lead branches from the base ref the operator chose when assigning the goal.
-- **A child branches from its parent's branch at the moment it is spawned.** The parent's uncommitted changes are not visible to the child; the tool result says so.
+- **A child branches from its parent's branch at the moment it is spawned.** The parent's uncommitted changes are not visible to the child; the tool result says so. A parent that has switched away from its own branch is refused and told to switch back, because the child would start without the parent's latest commits.
+- **Conductor's own git commands run no hooks.** They work on trees an agent may have changed and run with the worker's environment, so a checkout hook there would run with everything the worker can reach.
 
 **Preparing a worktree** (the known pain, solved up front)
 
@@ -147,7 +148,7 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 
 **What a worktree does not isolate:** the shared `.git` folder (objects, config, and hooks: a hook in the main repository runs for commits made in any linked worktree), the local database, ports, global caches, credentials, the network. Two agents in two worktrees can still collide on anything outside the tree. That is why the demo approval in the mockups is a database migration: it is exactly the kind of action a worktree does not contain.
 
-**Clean-up.** Worktrees stay until the mission is archived. Archiving a dirty worktree first saves a snapshot commit under `refs/conductor/snapshots/`, then removes the worktree. Branches are kept until the operator deletes them.
+**Clean-up.** Worktrees stay until the mission is archived. Archiving first saves what the agent's branch does not hold under `refs/conductor/snapshots/`, then removes the worktree: changed, deleted and untracked files as a snapshot commit, and commits the agent made off its branch as they are. Files the project ignores are not saved. A worktree that holds a git repository of its own is not removed, because a snapshot cannot save its contents; the refusal names the folder. On Windows a folder that a running program still uses cannot be removed: the work is saved, the refusal says so, and archiving again finishes it. Branches are kept until the operator deletes them.
 
 ## 4. Recursive spawning: `spawn_worker`
 
