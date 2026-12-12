@@ -21,6 +21,8 @@ Research and design for turning Conductor into a command center for real coding 
 - **Positioning:** Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can authorise a risky action, merge the result or push.
 - **Name:** "Conductor" is the name of the closest competitor. Five alternatives were checked on npm and GitHub; Fieldmarshal is recommended ([COMPETITORS.md](COMPETITORS.md)).
 
+- **Build:** phase 1 has started. The first piece is the package `packages/command-center`: the rules for agent names, branches and folders, and the worktree manager that gives each agent a worktree of its own, lists a mission's worktrees and archives one with a snapshot of unsaved work ([ARCHITECTURE.md](ARCHITECTURE.md) section 3). Nothing starts an agent yet.
+
 ## Decisions needed before phase 1
 
 The five that change the most:
