@@ -190,13 +190,15 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 
 | Budget | Unit | Enforced where |
 |---|---|---|
-| Spend | US dollars (estimated) | Admission reserves it; the SDK's `maxBudgetUsd` per agent; Conductor's own meter on every usage update |
+| Spend | US dollars (estimated) | Admission reserves it; Conductor's own meter on every usage update; the SDK's `maxBudgetUsd` as a second line |
 | Tokens | Tokens | Conductor's meter |
 | Time | Minutes | Timers in the worker: one deadline for the mission, a running-time cap for each agent |
 | Depth | Levels | Admission |
 | Total agents | Count | Admission |
 | Live agents | Count | The dispatcher: beyond the cap, agents queue |
-| Turns | Per agent | The SDK's `maxTurns` |
+| Turns | Per agent | Conductor's own count; the SDK's `maxTurns` as a second line |
+
+**Caps survive a resume.** The SDK applies `maxTurns` and `maxBudgetUsd` to one `query()` call, and an agent's session is ended and resumed whenever it parks, waits for an approval or is held. Conductor therefore keeps each agent's turns and spend on its `Task` row and passes only the remainder to the SDK on each resume. Without this, every resume would hand the agent a fresh allowance.
 
 **Inheritance.** A budget flows down and never grows:
 

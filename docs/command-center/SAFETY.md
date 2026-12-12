@@ -28,10 +28,10 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 1 | Tree depth | 3 levels | 4 | Admission |
 | 2 | Agents per mission | 12 | 24 | Admission |
 | 2 | Live agents | 6 per mission, 8 in total | 16 in total | Dispatcher |
-| 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, SDK cap, Conductor's meter |
+| 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, Conductor's meter, SDK cap |
 | 3 | Spend per day | $25 | Set in the settings file only | Conductor's meter |
 | 3 | Time | 2 h per mission; 30 min of running time per spawned agent | 8 h per mission | Timers in the worker |
-| 3 | Turns per agent | 80 | 200 | SDK cap |
+| 3 | Turns per agent | 80 | 200 | Conductor's count, SDK cap |
 | 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
 | 5 | Remotes | Never | Not configurable | No credentials, transport disabled, command denial, tripwire |
 | 6 | Approval | Five classes ask; unanswered for 15 min means deny | Classes can be added, not removed | Fail-closed hook |
@@ -81,7 +81,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 **How.**
 
 - A child's budget is reserved from its parent's remainder at spawn, so the caps handed out never add up to more than the mission's cap.
-- Each session also carries the SDK's own money and turn caps as a second line.
+- Each session also carries the SDK's own money and turn caps as a second line. Those apply to one run of a session, and a session is ended and resumed each time it waits. So Conductor keeps the totals itself and passes only what the agent has left on every resume.
 - Conductor meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
 - Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
 - The mission's deadline is wall-clock time and stops only while the mission is held. An agent's cap counts its running time: waiting for the operator, for other agents or for a slot does not use it up, so a slow answer never times an agent out.
