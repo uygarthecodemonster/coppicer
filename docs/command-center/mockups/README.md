@@ -10,7 +10,9 @@ Three visual directions show the same three views from the same data, so they ca
 | `b-flight-strips/` | Dense rows on a quiet field, colour only for what needs the operator, an outline with a time lane |
 | `c-living-tree/` | The tree as a drawing that grows left to right, at three levels of detail |
 
-Each has `overview.html` (all projects), `project.html` (one project with its live team tree) and `agent.html` (one agent with its approval request). Direction B shows that request arriving through the team's lead, which is the rule in [SAFETY.md](../SAFETY.md) limit 6. A and C were drawn before that rule and show the worker asking the operator directly. Add `?theme=light` or `?theme=dark` to the address, or use the toggle on the page.
+Each has `overview.html` (all projects), `project.html` (one project with its live team tree) and `agent.html` (one agent with its approval request). Direction B shows that request arriving through the team's lead, which is the rule in [SAFETY.md](../SAFETY.md) limit 6. A and C were drawn before that rule and show the worker asking the operator directly.
+
+Direction B has a fourth page, `queue.html`: one project with its queue of goals, a running queue run, what teams suggested, and its history with how each goal ended ([CONCEPT.md](../CONCEPT.md) section 3, [SAFETY.md](../SAFETY.md) limit 11). Its other pages name all four zoom levels in the top bar. A and C do not have this page. Add `?theme=light` or `?theme=dark` to the address, or use the toggle on the page.
 
 The critique against the research, and the recommendation, are in [REVIEW.md](REVIEW.md). The screenshots it refers to are in `screenshots/`.
 
@@ -39,4 +41,4 @@ npm install --prefix /path/to/scratch playwright-core
 NODE_PATH=/path/to/scratch/node_modules node docs/command-center/mockups/screenshot.cjs
 ```
 
-It writes eighteen files (three directions, three views, two themes) at 1440 by 900 into `screenshots/`, and fails if a page logs an error, requests anything from the network or is wider than the viewport.
+It writes twenty files (three directions, three views, two themes, plus B's queue page) at 1440 by 900 into `screenshots/`, and fails if a page logs an error, requests anything from the network or is wider than the viewport.

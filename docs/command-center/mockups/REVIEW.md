@@ -199,8 +199,8 @@ These fail in every direction and go into the first build, whichever direction i
 8. A test with more data: twenty projects, a twelve-agent mission, three missions at once.
 9. The states added after the mockups were drawn: Waiting on its team, Held and Stopped ([CONCEPT.md](../CONCEPT.md) section 5). The mockups show ten of the thirteen.
 10. The approval chain. A and C show a worker asking the operator directly. Under the rule adopted afterwards ([SAFETY.md](../SAFETY.md) limit 6), the request arrives from the lead, names the worker, carries what each agent above it recommended, and offers "approve for the team" among the answers. B was redrawn to show this after the scoring: its queue says which lead is asking, its outline says who passed a request up, and its approval view puts each answer beside what it does. The scores above were not redone for the redrawn views.
-11. A project with several teams. The mockups' project has one, so the project level of the four zoom levels is not drawn.
-12. What was decided after the mockups: the project's queue and history, a running queue, the three endings of a mission with its gaps, and the plan-usage meter. The mockups show dollars as the main resource; on a plan the main one is the agents' share of the plan's window.
+11. A project with several teams. The mockups' project has one. B now draws the project level as its own page; A and C do not.
+12. What was decided after the mockups: the project's queue and history, a running queue, the three endings of a mission with its gaps, and the plan-usage meter. B has a page for the first three, drawn after the scoring and not scored. The plan-usage meter is drawn nowhere: the mockups show dollars as the main resource, and on a plan the main one is the agents' share of the plan's window.
 
 ## What could make this wrong
 
