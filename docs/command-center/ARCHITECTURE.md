@@ -121,7 +121,7 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 
 **The setup and check commands run code an agent may have changed.** They read the project's manifest and scripts, and a parent agent can edit those on its branch before a child's worktree is prepared from it. So both commands run with the same scrubbed environment as an agent, not with the worker's. And Conductor compares the files that define them (the package manifest's scripts, the lockfile, the check script) with the mission's base: if an agent changed them, the setup or check for that worktree waits for the operator's approval, in the "installing or updating dependencies" class.
 
-**What a worktree does not isolate:** the shared `.git` folder (objects, config, hooks), the local database, ports, global caches, credentials, the network. Two agents in two worktrees can still collide on anything outside the tree. That is why the demo approval in the mockups is a database migration: it is exactly the kind of action a worktree does not contain.
+**What a worktree does not isolate:** the shared `.git` folder (objects, config, and hooks: a hook in the main repository runs for commits made in any linked worktree), the local database, ports, global caches, credentials, the network. Two agents in two worktrees can still collide on anything outside the tree. That is why the demo approval in the mockups is a database migration: it is exactly the kind of action a worktree does not contain.
 
 **Clean-up.** Worktrees stay until the mission is archived. Archiving a dirty worktree first saves a snapshot commit under `refs/conductor/snapshots/`, then removes the worktree. Branches are kept until the operator deletes them.
 
