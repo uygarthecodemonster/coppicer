@@ -1,0 +1,309 @@
+# Architecture
+
+How real coding agents run under Conductor, how they are isolated, how they spawn, how budgets hold, how results come back, and how the current app gets there. Evidence is in [RESEARCH.md](RESEARCH.md) sections 1, 2 and 5. Limits and their defaults are in [SAFETY.md](SAFETY.md).
+
+Nothing here is built. Flag and option names are as documented on 2026-12-12 and must be re-checked against the pinned SDK version when building. Points that need a short experiment before they can be relied on are collected in section 9.
+
+## 1. The shape
+
+```mermaid
+flowchart LR
+  Operator([Operator])
+  RP[(repo-pulse<br/>read-only)]
+
+  subgraph Conductor
+    Web[Web app<br/>Next.js]
+    DB[(SQLite / Prisma<br/>missions, tasks, steps,<br/>approvals, usage)]
+    Worker[Worker<br/>single owner]
+    Admission{{Admission<br/>caps and budgets}}
+    Driver[Agent driver<br/>sdk or mock]
+    Tools[conductor MCP tools<br/>spawn_worker, report_result ...]
+  end
+
+  subgraph Disk[Operator's disk]
+    Repo[(Project repository)]
+    WT1[Worktree: lead]
+    WT2[Worktree: specialist]
+    WT3[Worktree: worker]
+  end
+
+  Operator --> Web
+  RP -. state of repos .-> Web
+  Web <--> DB
+  Worker <--> DB
+  Worker --> Driver
+  Driver --> S1[Claude Code session] --> WT1
+  Driver --> S2[Claude Code session] --> WT2
+  Driver --> S3[Claude Code session] --> WT3
+  S1 & S2 & S3 -- tool calls --> Tools
+  Tools --> Admission --> DB
+  WT1 & WT2 & WT3 --- Repo
+  S1 & S2 & S3 -. hooks .-> RP
+```
+
+Three properties carry over from the current app and are kept on purpose:
+
+- **The database is the record and the queue.** Everything that happens is a row. The worker polls; the web app reads and streams. An agent that asks for something (a child, an approval) writes a row and waits for the answer to appear.
+- **One worker owns execution.** The existing worker lease means exactly one process starts and stops agents, so caps are checked in one place.
+- **Mock mode needs no keys.** A mock driver replays recorded session events, so the whole tree can be exercised in tests and in the UI without a model.
+
+## 2. How agents run: Agent SDK or `claude -p`
+
+Both are the same engine: the SDK bundles the Claude Code binary and runs it as a subprocess, and the docs describe `claude -p` as the SDK used through the CLI. The choice is about the control surface.
+
+| Need | Agent SDK (TypeScript) | Headless `claude -p` |
+|---|---|---|
+| A worktree per agent | `cwd` option per `query()` | Process working directory |
+| `spawn_worker` | An in-process tool (`createSdkMcpServer`) that calls our admission code directly | A separate MCP server process named in `--mcp-config`, talking back to the worker |
+| Approval gate | `canUseTool` callback, which may stay pending while the operator decides | `--permission-prompt-tool` (another MCP tool), or `defer` and `--resume` |
+| Policy that cannot be skipped | `PreToolUse` hook as an in-process function | Hook as an external command |
+| Per-agent budget | `maxBudgetUsd`, `maxTurns`; typed `total_cost_usd` on the result | `--max-budget-usd`, `--max-turns`; the same numbers parsed from JSON |
+| Stop cleanly | `interrupt()` ends the turn; `close()` ends the session | SIGINT; SIGTERM leaves the turn unfinished |
+| Resume after a restart | `resume` with the stored `session_id` | `--resume` |
+| Environment | `env` replaces the subprocess environment: an allowlist | Inherits the caller's environment unless scrubbed |
+| Trace | Typed message stream | `stream-json` lines to parse |
+| Kill one agent | Via the SDK, then by process id | One OS process per agent |
+| Language | TypeScript, as the rest of the repository | Any |
+
+**Decision: the TypeScript Agent SDK, one `query()` per agent, inside the existing worker.**
+
+Reasons:
+
+1. **Admission stays in one process.** `spawn_worker` and the approval gate are ordinary functions that share the worker's database handle. With the CLI, both need a second server process and a protocol between it and the worker, which is more surface for the part that must not fail.
+2. **Approvals map onto what exists.** A pending `canUseTool` is the same idea as the current `requestApproval`: write an `ApprovalRequest`, wait for the decision.
+3. **A clean stop.** Hold and recall need the turn to end properly so the session can resume.
+4. **The environment is ours to define.** An explicit allowlist is the base of the secrets rule.
+
+What this costs, and what we do about it:
+
+- **The SDK moves fast.** Pin the exact version, as the repository already does for models. Upgrades are their own change with the recorded tests run.
+- **It is not a process boundary per agent.** The global kill switch therefore works at the operating-system level (section 7), not through the SDK.
+- **The choice should stay reversible.** All SDK use sits behind one `AgentDriver` interface with three planned implementations: `sdk`, `mock`, and room for `cli` if a process-per-agent model is ever needed.
+
+**Not used: built-in nested subagents and agent teams.** Built-in subagents cannot be given a branch each, have no per-child money cap and no cap on the total count; agent teams do not run in non-interactive sessions. Conductor builds the tree itself and turns the built-in `Agent` tool off for every session, so there is one tree, not two.
+
+**Authentication is an open question for the operator.** The SDK accepts an API key. The SDK documentation restricts offering claude.ai login in third-party products, and a support article says SDK usage draws on plan limits when signed in with a plan. Which applies to a personal, self-hosted tool is for the operator to read and decide; it also decides whether "spend" is billed money or a notional figure.
+
+## 3. Isolation: one worktree per agent
+
+Each agent gets its own git worktree on its own branch. This is what every local tool does, and it is a workspace convention, not a sandbox (see [SAFETY.md](SAFETY.md) for what else is needed).
+
+**Layout**
+
+```
+<CONDUCTOR_HOME>/worktrees/<project>/<mission-id>/<agent>
+default CONDUCTOR_HOME: %USERPROFILE%\.conductor
+example: C:\Users\me\.conductor\worktrees\ledger-api\m-7f3a\adapter-refunds
+```
+
+- **Outside the repository**, so the operator's checkout stays clean, file watchers and searches in the project do not see agent copies, and the path alone identifies project, mission and agent.
+- **Short ids**, because Windows paths are limited and dependency folders nest deeply.
+
+**Branches**
+
+```
+conductor/<mission-id>/team          the lead's branch: the team result
+conductor/<mission-id>/<agent>       one per other agent
+```
+
+- The lead branches from the base ref the operator chose when assigning the goal.
+- **A child branches from its parent's branch at the moment it is spawned.** The parent's uncommitted changes are not visible to the child; the tool result says so.
+
+**Preparing a worktree** (the known pain, solved up front)
+
+1. `git worktree add -b <branch> <path> <parent commit>`.
+2. Copy only the ignored files named in the project's include list. `.env` files are never on it by default.
+3. Run the project's setup command (for example an offline dependency install).
+4. Assign a port from the project's range and pass it as `CONDUCTOR_AGENT_PORT`.
+
+**What a worktree does not isolate:** the shared `.git` folder (objects, config, hooks), the local database, ports, global caches, credentials, the network. Two agents in two worktrees can still collide on anything outside the tree. That is why the demo approval in the mockups is a database migration: it is exactly the kind of action a worktree does not contain.
+
+**Clean-up.** Worktrees stay until the mission is archived. Archiving a dirty worktree first saves a snapshot commit under `refs/conductor/snapshots/`, then removes the worktree. Branches are kept until the operator deletes them.
+
+## 4. Recursive spawning: `spawn_worker`
+
+Agents get a small set of tools from an in-process MCP server named `conductor`. It is the only way to create an agent.
+
+| Tool | What it does |
+|---|---|
+| `spawn_worker` | Ask for one child. Returns at once with the child's id, or a refusal that says exactly why |
+| `check_workers` | The state of the caller's own children |
+| `wait_for_workers` | The caller has nothing left to do until a child reports. Conductor parks the session and resumes it with the reports |
+| `merge_worker` | Merge a finished child's branch into the caller's branch, in the caller's worktree |
+| `recall_worker` | End one of the caller's own children |
+| `report_result` | The caller's own final report. Required to finish |
+
+```ts
+spawn_worker({
+  name: string,        // short, unique among siblings; becomes the branch and folder name
+  goal: string,        // what done means, checkable
+  context?: string,    // what the child needs to know: it does not see the parent's conversation
+  files?: string[],    // paths the child is expected to change, for overlap warnings
+  budget: { usd: number, minutes: number, turns?: number },
+  may_spawn?: boolean, // default false; forced false at the depth cap
+  model?: string       // one of the allowed pinned models
+})
+// -> { worker_id, branch, worktree, status: "started" | "queued" }
+// -> or an error naming the cap that refused it and what would be accepted
+```
+
+**Admission** is one database transaction, in the worker, and is the single place the tree can grow:
+
+1. The kill switch is off and the mission is not held.
+2. Depth: the child's level does not exceed the cap.
+3. Count: the mission's total agents is below the cap.
+4. Budget: the parent's remaining money and time cover what is asked; the amount is reserved from the parent.
+5. The name is unique among siblings; the model is on the allowed list.
+6. The child's permissions are the parent's or narrower, never wider.
+7. Declared files overlap with a live sibling's: allowed, with a warning returned to the parent.
+
+A refusal is specific, for example: "Refused: this team is at its agent cap (12 of 12). Finish or recall a worker first." The parent can then act on it.
+
+If every check passes but no live slot is free, the child is created as **queued** and starts when a slot opens.
+
+```mermaid
+sequenceDiagram
+  participant P as Parent session
+  participant T as conductor tools
+  participant A as Admission (worker)
+  participant D as Database
+  participant C as Child session
+  P->>T: spawn_worker(name, goal, budget)
+  T->>A: check caps and budget
+  A->>D: reserve budget, insert task (one transaction)
+  A-->>T: worker_id, branch
+  T-->>P: started (or a specific refusal)
+  A->>C: create worktree, start session
+  P->>T: wait_for_workers
+  Note over P: session parked: no tokens, no live slot
+  C->>T: report_result(summary, checks)
+  T->>D: store report, return unspent budget to parent
+  A->>P: resume with the child's report
+  P->>T: merge_worker(worker_id)
+```
+
+**Parking** matters for cost and for the live-slot cap. A parent waiting on children would otherwise hold a slot and could burn tokens polling. A parked session is resumed with its children's reports as the next message.
+
+## 5. Budgets
+
+Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAFETY.md).
+
+| Budget | Unit | Enforced where |
+|---|---|---|
+| Spend | US dollars (estimated) | Admission reserves it; the SDK's `maxBudgetUsd` per agent; Conductor's own meter on every usage update |
+| Tokens | Tokens | Conductor's meter |
+| Time | Wall-clock minutes | Timers in the worker; a deadline per agent and per mission |
+| Depth | Levels | Admission |
+| Total agents | Count | Admission |
+| Live agents | Count | The dispatcher: beyond the cap, agents queue |
+| Turns | Per agent | The SDK's `maxTurns` |
+
+**Inheritance.** A budget flows down and never grows:
+
+- A child's money and time come out of its parent's remainder at spawn. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
+- What a child does not spend returns to its parent when it reports.
+- A child's deadline is never later than its parent's.
+- A child's level is its parent's plus one. At the depth cap, `may_spawn` is false and the spawn tool is not offered.
+
+So the whole tree stays inside the mission's cap by construction, and no agent can spend what its parent could not.
+
+**What happens at a cap**
+
+| Cap reached | Effect |
+|---|---|
+| An agent's own money, time or turns | That agent is interrupted, becomes Stuck, and its parent is told |
+| The mission's money, tokens or time | Every agent in the mission is held; state "Paused at budget"; only the operator can raise the cap |
+| The day's spend | Every mission is held and no new one starts |
+| Depth or total agents | The spawn is refused with the reason |
+| Live agents | The new agent queues |
+
+**Estimates and overshoot.** The SDK's cost figure is a client-side estimate checked after each response, so an agent can overshoot its slice by one response. Conductor therefore treats its own meter as the authority, labels spend as estimated in the interface, and holds the mission at the cap even when individual agents have room left.
+
+## 6. Results: how work flows back up
+
+1. **Work is committed in the agent's worktree**, on its branch, by the agent.
+2. **The agent reports** with `report_result`: a summary, a status (done, blocked, failed), the checks it ran with their outcomes, and open questions. A parent sees only this report, so its shape is fixed.
+3. **Conductor verifies** before accepting "done": the worktree is clean, and the project's check command passes in that worktree. The output is stored as evidence.
+4. **The parent is resumed** with the report. It calls `merge_worker`, and Conductor runs the merge inside the parent's worktree. A conflict stays in the parent's worktree for the parent to resolve; it is a coding agent with the context to do so. If it cannot within its budget, it becomes Stuck and the operator decides.
+5. **This repeats up the tree.** The lead's branch is the team branch.
+6. **The lead reports; the mission becomes Ready to review.** The operator gets one evidence packet: the diff against the base, each agent's report, checks run, spend.
+7. **The operator lands it.** By default Conductor leaves the team branch in place and the operator merges it. Merging into a branch that is currently checked out happens only if that checkout is clean, and only on the operator's confirmation. Nothing is pushed.
+
+Merging sibling work is the part no other tool documents. The design here leans on three things: children declare the files they expect to touch, a parent merges children one at a time in spawn order, and the agent that split the work is the one that integrates it.
+
+## 7. Stopping
+
+| Level | Mechanism |
+|---|---|
+| Hold one agent, a subtree or a mission | A flag in the database; the `PreToolUse` hook stops the session at its next tool call; `interrupt()` ends the turn. The session is kept and can resume |
+| Recall | A message asking for a final report, then `close()` |
+| Kill one agent | `close()`, then terminate its process by id if it is still alive |
+| **Global kill switch** | Terminate the operating-system job that contains the worker and every agent process. On Windows this is a Job Object with kill-on-close. On restart every task that was running is marked killed and nothing resumes by itself |
+
+## 8. Reuse: mapping the existing schema
+
+The current app is a mission runner with traces, approvals, artifacts and cost accounting. Most of it is what a command center needs.
+
+| Existing | Role in the command center | Change |
+|---|---|---|
+| `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, source and source ref (for repo-pulse), held-at. Statuses add `HELD` and `REVIEW` |
+| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, may-spawn, last-progress time. Statuses add `PARKED`, `STUCK`, `HELD`. The existing `dependsOn` already expresses "blocked on a sibling" |
+| `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
+| `ApprovalRequest` | The approval gate | No model change; the existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time |
+| `Artifact` | Evidence: the report, check output, diff summary | No change |
+| `UsageCharge` | Actual usage per model call | No change |
+| `Agent` registry | Holds the one new agent | **One new file**, `coding-agent.agent.ts`, as the repository rule requires |
+| `RuntimeSetting` | Global caps, kill-switch state | New keys only |
+| Worker lease, durable polling queue, SSE stream | Unchanged | The stream gains tree events |
+| `requestApproval` and the approval checkpoint | The same pause-and-resume idea | Reused for tool approvals |
+| Planner, DAG | Not used for coding missions: the lead agent plans | Untouched |
+
+What is new:
+
+- A **`Project`** model: owner and name, path, default branch, setup command, check command, include list, port range, enabled.
+- A **`Formation`** model: the saved team shapes.
+- **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
+- **Admission** and the budget meter.
+- **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
+- **Web routes**: the all-projects view, a project view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
+
+## 9. To verify before building
+
+Short experiments, each small enough for one sitting. None needs a full agent run.
+
+1. Creating a Windows Job Object around the worker from Node (a small helper, or a launcher script), and confirming every agent process dies with it.
+2. How long `canUseTool` may stay pending in practice, against the 600-second hook timeout.
+3. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
+4. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read.
+5. Whether environment variables set through `env` reach hook commands.
+6. How far the SDK's cost estimate drifts from the Console's figures over a short session.
+7. Path lengths for a real project's dependencies under the worktree layout on Windows.
+
+## 10. Migration path
+
+Each phase is a set of small branches off `main`, and leaves `main` green. Each ends with something the operator can use.
+
+```mermaid
+flowchart TD
+  P0["Phase 0: design<br/>(this branch)"]
+  P1["Phase 1: one agent, one worktree<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
+  P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>merge_worker, outline view"]
+  P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks"]
+  P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
+
+  P0 -->|operator picks direction,<br/>name and open questions| P1
+  P1 -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2
+  P2 -->|a three-level mock tree and<br/>one approved small live tree| P3
+  P3 -->|operator runs it daily| P4
+```
+
+| Phase | Adds | Proof before moving on |
+|---|---|---|
+| 1 | One agent in one worktree, with the full safety set | Recorded tests of the driver path: a normal run, a denied action, a budget stop, a kill, a restart. One minimal live run, proposed with a cost estimate and run only if approved |
+| 2 | Spawning, inheritance, merging | Recorded tests of a three-level tree, including a refused spawn at each cap, a merge conflict, and a child failing while siblings continue |
+| 3 | The interface chosen from the mockups, and the repo-pulse contract | The mockup checklist applied to the real screens; contract tests on both sides |
+| 4 | A stronger isolation mode and the lenses that were deferred | A review of real approvals: how many fired, how many were denied |
+
+Phase 1 comes first because every limit in [SAFETY.md](SAFETY.md) can be built and tested on a single agent. Spawning is added only on top of limits that already hold.
+
+The verification rules in `AGENTS.md` apply throughout: recorded end-to-end tests with realistic, messy output; every rejection says what to fix; one bad agent never fails the mission; an independent review before merging; no live run without approval and an estimate.
