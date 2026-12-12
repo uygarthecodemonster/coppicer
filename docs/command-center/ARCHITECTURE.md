@@ -132,6 +132,7 @@ Agents get a small set of tools from an in-process MCP server named `conductor`.
 | `spawn_worker` | Ask for one child. Returns at once with the child's id, or a refusal that says exactly why |
 | `check_workers` | The state of the caller's own children |
 | `wait_for_workers` | The caller has nothing left to do until a child reports. Conductor parks the session and resumes it with the reports |
+| `wait_for_work` | The caller needs another agent's work first, and names that agent. Conductor parks the caller as Blocked and resumes it when that work is available |
 | `merge_worker` | Merge a finished child's branch into the caller's branch, in the caller's worktree |
 | `recall_worker` | End one of the caller's own children |
 | `report_result` | The caller's own final report. Required to finish |
@@ -184,6 +185,14 @@ sequenceDiagram
   A->>P: resume with the child's report
   P->>T: merge_worker(worker_id)
 ```
+
+**Depending on another agent's work.** A child branches from its parent when it is spawned and sees nothing that lands later. `wait_for_work` is the one way to get later work, and it is what the Blocked state means:
+
+- The caller names an agent in the same mission. Conductor parks the caller.
+- When the named agent's branch has been merged into that agent's parent, Conductor merges that parent's branch into the caller's worktree and resumes the caller. In the mockups, `contract` waits for `charges` to land in `adapter`.
+- A conflict from that merge is the caller's to resolve, like any other.
+- Conductor refuses a wait that would close a circle of agents waiting on each other, and says so.
+- If the awaited agent fails or is stopped, the waiting agent is resumed and told, so it can report instead of waiting forever.
 
 **Parking** matters for cost and for the live-slot cap. A parent waiting on children would otherwise hold a slot and could burn tokens polling. A parked session is resumed with its children's reports as the next message.
 
