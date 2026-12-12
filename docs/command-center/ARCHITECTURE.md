@@ -277,16 +277,16 @@ The current app is a mission runner with traces, approvals, artifacts and cost a
 
 | Existing | Role in the command center | Change |
 |---|---|---|
-| `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, source and source ref (for repo-pulse), held-at. Statuses add `HELD` and `REVIEW` |
-| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for |
+| `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, a source ref (for repo-pulse), held-at. The existing `source` field gains the value `REPO_PULSE`. Statuses add `HELD` and `REVIEW` |
+| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for. `maxAttempts` is 1 for coding agents: the existing default of 3 would rerun a failed agent without anyone deciding to |
 | `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
-| `ApprovalRequest` | The approval gate | No model change; the existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time |
+| `ApprovalRequest` | The approval gate | The existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time and the status `EXPIRED` |
 | `Artifact` | Evidence: the report, check output, diff summary | No change |
 | `UsageCharge` | Actual usage per model call | No change |
 | `Agent` registry | Holds the one new agent | **One new file**, `coding-agent.agent.ts`, as the repository rule requires |
 | `RuntimeSetting` | Global caps, kill-switch state | New keys only |
 | Worker lease, durable polling queue, SSE stream | Unchanged | The stream gains tree events |
-| `requestApproval` and the approval checkpoint | The same pause-and-resume idea | Reused for tool approvals |
+| `requestApproval` and the approval checkpoint | The same pause-and-resume idea | Reused for tool approvals, with one change. Today a rejection cancels the whole mission. For a coding agent a denial returns to that agent with the operator's note, and the mission carries on |
 | Planner, DAG | Not used for coding missions: the lead agent plans | Untouched |
 
 What is new:
