@@ -82,7 +82,23 @@ What this costs, and what we do about it:
 
 **Not used: built-in nested subagents and agent teams.** Built-in subagents cannot be given a branch each, have no per-child money cap and no cap on the total count; agent teams do not run in non-interactive sessions. Conductor builds the tree itself and turns the built-in `Agent` tool off for every session, so there is one tree, not two.
 
-**Authentication is an open question for the operator.** The SDK accepts an API key. The SDK documentation restricts offering claude.ai login in third-party products, and a support article says SDK usage draws on plan limits when signed in with a plan. Which applies to a personal, self-hosted tool is for the operator to read and decide; it also decides whether "spend" is billed money or a notional figure.
+**Where usage comes from.** The operator has decided: agents run on the plans the operator already pays for, and never on API credits. Each session draws on one *usage source*:
+
+| Source | What it draws on | State |
+|---|---|---|
+| `claude-plan` | The operator's Claude subscription, through Claude Code's own sign-in on this machine | The default |
+| `api-key` | A named Anthropic API key, billed by use | Off. It exists only if the operator turns it on in settings and names the key |
+
+- **Conductor never changes source by itself.** A plan that has run out is waited for. There is no fallback to an API key, and none to another plan.
+- **Switching is a setting.** The operator sets a default source, can set one for a formation's roles (lead, specialist, worker), and can change it when assigning a goal. A change applies to agents started afterwards. A running session stays on the source it started with.
+- **How an API key is kept out.** Claude Code prefers an API key over the plan sign-in whenever it finds one: the cloud-provider variables, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` and an `apiKeyHelper` all come before the subscription, and so does a Console key saved by an earlier sign-in ([authentication](https://code.claude.com/docs/en/authentication)). So for a plan session Conductor builds the session's environment without any of those variables (the SDK's `env` replaces the environment, as the table above shows), sets no key helper, and reads `apiKeySource` from the session's first message. Any value but `none` stops the session and tells the operator which key was found.
+- **Conductor never holds the sign-in.** It does not read, copy or store the plan's credentials. The Claude Code binary reads its own credential file, as it does when the operator uses it by hand.
+- **The plan's allowance is shared with the operator.** One account has one rolling allowance, and the operator's own Claude Code use draws on it too. The SDK reports it on each session as a `rate_limit_event` with a status, a share used and a reset time. Conductor keeps one meter for each source:
+  - Above the **agents' share** of the window (60% unless the operator changes it), no new agent starts. Running agents carry on. The rest is left for the operator's own work.
+  - When the plan refuses a request, every agent on that source is paused, and each resumes by itself when the window resets. This is a wait, not a cap: nothing was raised, so no decision is needed.
+  - If the account has paid usage credits switched on, Conductor says so and refuses to start plan sessions until the operator either switches them off in their Claude settings or accepts it. Conductor cannot change that account setting itself.
+- **What "spend" means on a plan.** The SDK's dollar figure is an estimate at API prices and not a bill ([cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)). On a plan nothing is charged by use. The dollar caps still work as a measure of size, labelled "at API prices". The limits that bind are tokens, turns, time and the agents' share of the plan.
+- **For the operator to confirm.** The SDK documentation restricts products that offer a claude.ai sign-in to other people, and the legal page says an end user may sign in to the unmodified Claude Code binary with their own subscription ([overview](https://code.claude.com/docs/en/agent-sdk/overview), [legal](https://code.claude.com/docs/en/legal-and-compliance)). Neither addresses one person automating their own account on their own machine, which is what this is. A help article says such use draws on the plan's limits, and that a planned move to a separate allowance was paused ([support](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)). These rules have changed before, so Conductor reads the limits from the session's own events and assumes nothing about them.
 
 ## 3. Isolation: one worktree per agent
 
@@ -249,7 +265,7 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 
 | Budget | Unit | Enforced where |
 |---|---|---|
-| Spend | US dollars (estimated) | Admission reserves it; Conductor's own meter on every usage update; the SDK's `maxBudgetUsd` as a second line |
+| Spend | US dollars at API prices (an estimate; nothing is billed by use on a plan) | Admission reserves it; Conductor's own meter on every usage update; the SDK's `maxBudgetUsd` as a second line |
 | Tokens | Input and output tokens, cache reads included | Admission reserves them; Conductor's meter |
 | Time | Minutes | Timers in the worker: one deadline for the mission, a running-time cap for each agent |
 | Depth | Levels | Admission |
@@ -276,6 +292,8 @@ So the caps handed out never add up to more than the mission's cap, and no agent
 | An agent's own money, time or turns | That agent is interrupted, becomes Stuck, and its parent is told |
 | The mission's money, tokens or time | Every agent in the mission is held; state "Paused at budget"; only the operator can raise the cap |
 | The day's spend | Every mission is held and no new one starts |
+| The agents' share of a plan's window | No new agent starts on that source; running agents carry on |
+| The plan refuses a request | Every agent on that source is paused, and resumes when the window resets |
 | Depth or total agents | The spawn is refused with the reason |
 | Live agents | The new agent queues |
 
@@ -345,6 +363,7 @@ What is new:
 - **A queue runner** in the worker, with a **`QueueRun`** model: the project, the bounds the operator set, when it started, and why it stopped. It starts the next `QueueItem` as an ordinary mission through the same admission as any other, with `Mission.source` set to `QUEUE` ([SAFETY.md](SAFETY.md) limit 11).
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
 - **Admission** and the budget meter.
+- **Usage sources**: a setting for the default source and for each role, a meter for each source fed by the sessions' own limit events, and the check that stops a plan session that found an API key.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
 - **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
 - **A read-only status API and its MCP tools**, for repo-pulse to poll ([INTEGRATION.md](INTEGRATION.md) section 5): missions, trees, budgets and what is waiting, with no content and no request that changes anything.
@@ -360,8 +379,9 @@ Short experiments, each small enough for one sitting. None needs a full agent ru
 4. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
 5. Which `settingSources` keep the operator's own hooks firing (needed for repo-pulse) while ignoring settings files inside the project, and whether the project's `CLAUDE.md` is still read. Also that the operator's allow rules, environment block and MCP servers do not reach the session along with the hooks.
 6. Whether environment variables set through `env` reach hook commands.
-7. How far the SDK's cost estimate drifts from the Console's figures over a short session.
-8. Path lengths for a real project's dependencies under the worktree layout on Windows.
+7. That a session started with the scrubbed environment finds the plan sign-in, reports `apiKeySource` as `none`, and reports it before the first request to the model. Also what it reports when a Console key was saved by an earlier sign-in.
+8. What `rate_limit_event` carries in real use: how often it arrives, what the share used is measured against, and the unit of the reset time.
+9. Path lengths for a real project's dependencies under the worktree layout on Windows.
 
 ## 10. Migration path
 
@@ -370,7 +390,7 @@ Each phase is a set of small branches off `main`, and leaves `main` green. Each 
 ```mermaid
 flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
-  P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
+  P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, plan usage source, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree, repair before report,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
   P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>stall rule tuning, timeline lens,<br/>landing flows"]

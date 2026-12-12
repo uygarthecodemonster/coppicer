@@ -42,12 +42,13 @@ The operator can save a team that worked as a new formation.
 
 ### Resources
 
-Six resources, always on screen as used and remaining, in the unit that actually constrains ([RESEARCH.md](RESEARCH.md) 3.3):
+Seven resources, always on screen as used and remaining, in the unit that actually constrains ([RESEARCH.md](RESEARCH.md) 3.3):
 
 | Resource | Scope | Behaves like |
 |---|---|---|
-| Spend | Per team and per day | Gold: runs out, and the team holds |
-| Tokens | Per team | A second meter for the same thing, for when money is not billed |
+| Plan usage | Per usage source, shared with the operator's own work | Food shared with the player: agents stop starting at their share, and wait when the plan runs out |
+| Spend | Per team and per day | Gold: runs out, and the team holds. On a plan it is a size at API prices, not money |
+| Tokens | Per team | The meter that binds when nothing is billed by use |
 | Time | Per team and per agent | A turn clock |
 | Live slots | Per team and global | Supply: a full cap queues the next unit |
 | Total agents | Per team | Population cap |
@@ -203,7 +204,7 @@ The mockups were drawn with ten of these states. Waiting on its team, Held and S
 - **Conditions and events are kept apart.** "3 agents queued for a slot" is a standing condition: one line, which clears itself. "refunds wants to run a migration" is an event that needs a decision ([RESEARCH.md](RESEARCH.md) 3.4).
 - **Only two things interrupt.** A browser notification fires for a new approval request and for a mission reaching a cap. Everything else waits in the queue.
 - **Peek before switching.** Hovering a queue entry shows the agent's last lines, so the operator can tell whether it is worth the trip ([RESEARCH.md](RESEARCH.md) 3.4).
-- **Waiting has a deadline.** An unanswered approval is denied after a set time and the agent is told. A team at its budget cap stays held; it never resumes by itself.
+- **Waiting has a deadline.** An unanswered approval is denied after a set time and the agent is told. A team at its budget cap stays held; it never resumes by itself. A team paused because the plan ran out resumes when the plan's window resets.
 - **A stall rule makes "stuck" visible.** The same command failing the same way three times, or ten minutes of running time with no file change and no progress on the agent's own task list, moves an agent to Stuck. Only time spent Working counts, so waiting is never mistaken for a stall.
 - **A limit on work awaiting review.** When three results are waiting for review, creating another team asks for confirmation. The operator's reviewing capacity is the bottleneck, so the interface says so ([RESEARCH.md](RESEARCH.md) 6.1).
 

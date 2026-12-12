@@ -208,7 +208,7 @@ Base path `/api/status/v1`. Six reads, all `GET`. Every response is JSON and car
 
 | Read | Returns |
 |---|---|
-| `GET /meta` | `name` (`"conductor"`), `contract`, whether everything is on hold, whether the kill switch was used, the global budgets, and how many items are waiting for the operator |
+| `GET /meta` | `name` (`"conductor"`), `contract`, whether everything is on hold, whether the kill switch was used, the global budgets, each usage source with the share of its window used and when it resets, and how many items are waiting for the operator |
 | `GET /missions` | Missions, newest first, each with its status, progress, last-progress time, budgets and result. Filters: `project=<owner/name>`, `state=<list>`, `since=<time>` |
 | `GET /missions/<mission-id>` | One mission, with the same fields |
 | `GET /missions/<mission-id>/tree` | The team's tree: every agent, with its parent |

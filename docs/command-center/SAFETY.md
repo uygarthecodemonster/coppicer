@@ -17,7 +17,7 @@ Stated first, because a safety document that hides its gaps is worse than none.
 - **A git worktree is not a sandbox.** It separates files in a folder. It does not separate processes, the network, credentials, the local database or the shared `.git` folder.
 - **On native Windows, Claude Code has no built-in command sandbox.** It exists on macOS, Linux and WSL2. On the operator's laptop, a shell command that is allowed to run does so with the operator's full account rights.
 - **Text rules on shell commands are not a boundary.** The Claude Code documentation says so, and lists ways around a `git push` rule.
-- **Cost figures are estimates**, checked after each response. A cap can be overshot by one response for each live agent.
+- **Cost figures are estimates**, checked after each response. A cap can be overshot by one response for each live agent. On a plan they are not charges at all: they are what the same work would cost at API prices.
 
 The consequence for the design: every limit below is built in layers, the shell is treated as the dangerous tool it is (few commands run without asking), and a stronger isolation mode (WSL2 with the sandbox on, or a container that mounts only the worktree, with no network and no credentials) is planned for unattended use. Until that exists, Conductor should not be left running large teams unwatched.
 
@@ -41,6 +41,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
 | 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
 | 11 | Queue runs | Off. When on: the operator's queued goals only, 3 missions, 8 h | The operator sets the bounds for each run | The queue runner in the worker |
+| 12 | Usage source | The operator's Claude plan; agents use at most 60% of its window; the API-key source is off | The share is the operator's to set | Session environment, first-message check, usage meter |
 
 "Ceiling" is the highest value the operator can set from the interface. The mockups show a mission whose spend cap the operator raised to $15, and a global live cap raised to 16, so that the meters are visible near their limits.
 
@@ -89,7 +90,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 - Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
 - The mission's deadline is wall-clock time and stops only while the mission is held. An agent's cap counts its running time: waiting for the operator, for other agents or for a slot does not use it up, so a slow answer never times an agent out.
 - Time is not handed down the way money is. Children run in parallel, so their minutes are not subtracted from their parent's.
-- A held mission never resumes by itself. Only the operator raises a cap.
+- A mission held at a cap never resumes by itself. Only the operator raises a cap. A pause for the plan's usage limit is different: no cap was reached, and it ends when the plan's window resets (limit 12).
 
 **A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes of running time with no file change and no progress on the agent's own task list, makes the agent Stuck. A loop is stopped before it reaches the money cap. The clock for this rule runs only while the agent is Working, so waiting for an approval, for children or for a slot is never a stall, and a tool call still in flight is judged by its own timeout.
 
@@ -264,6 +265,29 @@ The consequence for the design: every limit below is built in layers, the shell 
 - Nobody is watching. On native Windows an allowed command runs with the operator's account rights ("What cannot be promised"). The stronger isolation mode is what makes an unwatched run sound. Until it exists, turning a run on shows this and asks for confirmation each time, and small formations are the sensible choice.
 - "Continues the one before" builds on work nobody has reviewed, so a mistake in the first goal is carried into the second. It is off unless the operator marks it.
 - Denying at once means more pieces are left undone than if the operator had been there to answer. The report lists each one.
+
+## 12. Usage comes only from the accounts the operator chose
+
+**Rule.** An agent draws on the usage source the operator set for it, and on nothing else. Conductor never moves a session, a mission or a queue run to another source, and never uses an API key that the operator did not turn on and name.
+
+**Default.** The operator's Claude plan. The API-key source is off.
+
+**Reason.** The operator has no API credits to spend on this, and the keys on this machine belong to other projects. A tool that quietly falls back to a key when a plan runs out would spend money nobody agreed to.
+
+**How.** ([ARCHITECTURE.md](ARCHITECTURE.md) section 2.)
+
+- A plan session's environment is built without any API key, token or cloud-provider variable, and with no key helper.
+- The session's first message names the credential in use. If it is a key, the session is stopped before it does any work.
+- Above the agents' share of the plan's window (60%), no new agent starts, so the operator's own use of the same plan is not starved.
+- When the plan refuses a request, the agents on it are paused until the window resets, and then resume. A queue run waits with them and carries on, unless its end time passes first.
+- Paid usage credits on the account are detected and block plan sessions until the operator switches them off or accepts them.
+
+**Weakness.**
+
+- The agents' share is read from what the plan reports after each response, so several agents answering at once can pass it before the next one is refused a start.
+- Whether usage credits are on is the account's setting. Conductor can see it and refuse; it cannot switch it off.
+- The check on the first message catches a key Claude Code found by itself. It cannot catch code that an agent runs, which could call any service with any key that code can reach. Limit 9 keeps keys out of the agent's environment; on native Windows that is a rule and not a wall.
+- The plan's rules belong to its provider and can change.
 
 ## Nothing starts by itself
 

@@ -10,7 +10,7 @@ Research and design for turning Conductor into a command center for real coding 
 | [COMPETITORS.md](COMPETITORS.md) | How nine tools compare, what to do differently, the positioning, the name clash |
 | [CONCEPT.md](CONCEPT.md) | The game: metaphor, verbs and keys, the loop, four zoom levels, the state table |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; what is reused; the migration path |
-| [SAFETY.md](SAFETY.md) | Eleven limits, each with its default, its reason, its mechanism and its weakness |
+| [SAFETY.md](SAFETY.md) | Twelve limits, each with its default, its reason, its mechanism and its weakness |
 | [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: what each reads from the other, one link, three markers |
 | [mockups/](mockups/README.md) | Three visual directions as static pages, with [screenshots](mockups/screenshots/) |
 | [mockups/REVIEW.md](mockups/REVIEW.md) | The directions scored against the research, and the recommendation |
@@ -26,12 +26,12 @@ Research and design for turning Conductor into a command center for real coding 
 The five that change the most:
 
 1. **The name.** Keep "Conductor" or rename. It sets the package scope and the environment-variable prefix in the repo-pulse contract, so it should be settled before repo-pulse builds its side.
-2. **How agents sign in, and what "spend" means.** An API key gives billed, capped dollars. A Claude plan login may not be permitted for this use and makes the dollar figure notional, so the token cap becomes the real one ([ARCHITECTURE.md](ARCHITECTURE.md) section 2).
+2. **How agents sign in: decided, with one thing to confirm.** Agents run on the operator's Claude plan and never on API credits, and Conductor never switches source by itself ([SAFETY.md](SAFETY.md) limit 12). Still for the operator to confirm: that Anthropic's terms allow one person to automate their own plan on their own machine. The documentation addresses products offered to others and is silent on this case ([ARCHITECTURE.md](ARCHITECTURE.md) section 2).
 3. **Isolation on this Windows laptop.** Native Windows has no command sandbox, so an allowed shell command runs with the operator's full account rights and several limits are rules, not walls. The alternative is to require WSL2 or a container from the first agent, at the cost of setup ([SAFETY.md](SAFETY.md), "What cannot be promised").
 4. **How work lands, and the default caps.** As designed, the result is a local branch with an evidence packet, and the operator merges and pushes by hand. The defaults are $10 a mission, $25 a day, 12 agents, depth 3. Both are choices about how much the operator wants to do personally.
 5. **The interface.** Whether to accept the recommended direction, which lens the team view opens on (outline or tree), and whether to try a clickable version with demo data before any agent is wired up.
 
-Smaller points to settle are listed where they arise: eight experiments in [ARCHITECTURE.md](ARCHITECTURE.md) section 9, and seven contract questions in [INTEGRATION.md](INTEGRATION.md) section 9.
+Smaller points to settle are listed where they arise: nine experiments in [ARCHITECTURE.md](ARCHITECTURE.md) section 9, and seven contract questions in [INTEGRATION.md](INTEGRATION.md) section 9.
 
 ## What was and was not checked
 
