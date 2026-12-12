@@ -88,7 +88,9 @@
         live: { used: 6, cap: 6, unit: "live" },
         depth: { used: 3, cap: 3, unit: "levels" }
       },
-      teamBranch: "conductor/m-7f3a/team"
+      teamBranch: "conductor/m-7f3a/team",
+      // What the operator has permitted this team so far. A permission ends with the mission.
+      permissions: [{ kind: "command", pattern: "pnpm install --frozen-lockfile --offline", given: "14:02" }]
     },
     { id: "m-2c81", project: "storefront", name: "Checkout a11y sweep", formation: "Lead + specialists", goal: "Fix keyboard and screen-reader issues in the checkout flow.", started: "14:05", elapsed: "27 m", budget: { spend: { used: 2.15, cap: 10, unit: "$" }, agents: { used: 4, cap: 12, unit: "agents" } }, counts: { working: 3, done: 1 } },
     { id: "m-91be", project: "field-notes", name: "Flaky test hunt", formation: "Lead + specialists", goal: "Find and fix the three flakiest tests on develop.", started: "13:40", elapsed: "52 m", budget: { spend: { used: 1.38, cap: 10, unit: "$" }, agents: { used: 3, cap: 12, unit: "agents" } }, counts: { working: 2, failed: 1 } },
@@ -112,10 +114,12 @@
   ];
 
   // What needs the operator, most urgent first. This is the one list that must never be empty of meaning.
+  // "via" names the lead that brought an agent's request to the operator: only a lead asks the operator.
+  // Direction B draws it; directions A and C predate the rule and ignore it.
   var attention = [
-    { id: "at-1", kind: "approval", project: "ledger-api", team: "m-7f3a", agent: "adapter-refunds", title: "refunds wants to run a database migration", detail: "pnpm prisma migrate dev --name ledger_v2_refunds", age: "3 m" },
-    { id: "at-3", kind: "failed", project: "field-notes", team: "m-91be", agent: "retry-harness", title: "retry-harness exited: build broken in its worktree", detail: "metro bundler: cannot resolve ./fixtures/slow", age: "21 m" },
-    { id: "at-2", kind: "stuck", project: "ledger-api", team: "m-7f3a", agent: "docs", title: "docs stopped: same lint error three times", detail: "markdownlint MD013 in docs/runbook.md", age: "9 m" },
+    { id: "at-1", kind: "approval", project: "ledger-api", team: "m-7f3a", agent: "adapter-refunds", via: "lead", title: "refunds wants to run a database migration", detail: "pnpm prisma migrate dev --name ledger_v2_refunds", age: "3 m" },
+    { id: "at-3", kind: "failed", project: "field-notes", team: "m-91be", agent: "retry-harness", via: "lead", title: "retry-harness exited: build broken in its worktree", detail: "metro bundler: cannot resolve ./fixtures/slow", age: "21 m" },
+    { id: "at-2", kind: "stuck", project: "ledger-api", team: "m-7f3a", agent: "docs", via: "lead", title: "docs stopped: same lint error three times", detail: "markdownlint MD013 in docs/runbook.md", age: "9 m" },
     { id: "at-4", kind: "review", project: "docs-site", team: "m-55d0", agent: null, title: "Broken links is ready to review", detail: "12 files, +88 −41, link check passing", age: "1 h" },
     { id: "at-5", kind: "capped", project: "pixel-forge", team: "m-0e47", agent: null, title: "Shader cache paused at its $5.00 cap", detail: "3 agents held; raise the cap or recall the team", age: "1 h 48 m" }
   ];
@@ -141,6 +145,13 @@
       id: "ap-118",
       asked: "14:29",
       waiting: "3 m 12 s",
+      // The chain of command: the request went up one level at a time, and the lead is the one asking the operator.
+      askedBy: "lead",
+      chain: [
+        { agent: "adapter", at: "14:29:21", verdict: "Passed up", text: "The refund tests cannot run without this table. A scratch database would also do." },
+        { agent: "lead", at: "14:29:48", verdict: "Recommends approve", text: "Only the refund path needs the table, and nothing else in the team writes to ledger_dev right now." }
+      ],
+      teamOption: { key: "Shift A", label: "Approve for the team" },
       action: "Run a shell command",
       command: "pnpm prisma migrate dev --name ledger_v2_refunds",
       cwd: "~/.conductor/worktrees/ledger-api/m-7f3a/adapter-refunds",
