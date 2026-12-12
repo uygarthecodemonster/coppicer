@@ -176,6 +176,84 @@ Notes:
 - Hooks carry no parent id, so swarm grouping in repo-pulse needs Conductor to supply the tree itself (see [INTEGRATION.md](INTEGRATION.md)).
 - A parent sees only a child's final message. The report a child writes is therefore the interface; it needs a fixed shape.
 
+## 3. Game UI and game design
+
+What strategy, colony and factory games do to keep hundreds of units commandable, and the reasons their designers give. The research tool returned digests of pages, so check any wording against the source before quoting it. Nothing citable was found for Opus Magnum or the first Shapez on these themes.
+
+### 3.1 Selection and grouping
+
+- **StarCraft II.** Drag a box to select; Ctrl+click or double-click selects all units of that type on screen; Shift+click adds or removes one ([Blizzard](https://news.blizzard.com/en-us/article/4552955/game-guide-special-control)). Ctrl+number assigns a control group, the number recalls it, a double-press centres the camera on it, and Tab cycles subgroups inside a mixed selection ([Blizzard](https://news.blizzard.com/en-us/article/6640645/game-guide-simplified-controls)).
+- **Selection limits are a design decision.** The first StarCraft capped a selection at 12; Blizzard debated at length before lifting the cap, because interface changes shift how the game plays ([Game Developer, GDC 2008](https://www.gamedeveloper.com/game-platforms/gdc-the-blizzard-approach-to-multiplayer-design)).
+- **Age of Empires IV.** Ctrl+number binds a group, Tab cycles unit types, function keys select building classes, and every key can be remapped ([Age of Empires](https://www.ageofempires.com/news/aoeiv-shortcuts-revealed/)).
+- **Hotkeys are what separates skill levels.** A telemetry study of 3,360 StarCraft II players found hotkey use among the strongest predictors of league ([PLOS ONE](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0075129)).
+- **Every command needs both a hotkey and a visible button**, with the key shown on the button, because players forget keys under pressure and the visible UI teaches them ([Game Developer](https://www.gamedeveloper.com/design/ui-strategy-game-design-dos-and-don-ts)).
+
+### 3.2 Many workers' states at once
+
+- **Idle-worker indicator.** StarCraft II shows an icon with the idle-worker count; a key cycles through them, a modifier selects all, and the icon disappears when none are idle ([Blizzard](https://news.blizzard.com/en-us/article/4552955/game-guide-special-control)). Age of Empires IV has a key for idle villagers ([Age of Empires](https://www.ageofempires.com/news/aoeiv-shortcuts-revealed/)).
+- **RimWorld's colonist bar.** A top bar shows every colonist with status icons; clicking jumps to them ([RimWorld Wiki](https://rimworldwiki.com/wiki/User_interface)).
+- **RimWorld's work grid.** Colonists are rows, work types are columns, cells hold priority 1 to 4. A colonist incapable of a job has no cell at all ([RimWorld Wiki](https://rimworldwiki.com/wiki/Work)).
+- **Oxygen Not Included overlays.** One hotkey per lens (oxygen, power, temperature, priority), each repainting the same map with one variable ([ONI Wiki](https://oxygennotincluded.wiki.gg/wiki/Overlays)).
+- **Dwarf Fortress work details.** Roles on the left, citizens on the right; each role is set to only-selected, everybody or nobody ([DF Wiki](https://dwarffortresswiki.org/index.php/Labor)).
+- **Factorio.** Alt-mode toggles extra information on every entity ([Factorio Wiki](https://wiki.factorio.com/Controls)); production statistics graph production against consumption per item over selectable windows ([Factorio Wiki](https://wiki.factorio.com/Production_statistics)).
+
+### 3.3 Resource bars
+
+- **Supply cap.** StarCraft II's cap halts production when reached; players call it being supply capped ([Blizzard](https://news.blizzard.com/en-us/starcraft2/4488314/game-guide-supply)). How the cap warning is drawn is **unverified**.
+- **Show the unit that actually constrains.** Age of Empires IV changed its population panel to show used and remaining space instead of a unit count, because some units cost several slots ([Age of Empires](https://www.ageofempires.com/news/age-of-empires-iv-winter2021-update/)).
+- **Always visible.** RimWorld keeps a resource readout on screen ([RimWorld Wiki](https://rimworldwiki.com/wiki/User_interface)); Oxygen Not Included keeps a cluster with the clock, colonist count, stress and food ([Gamepressure](https://www.gamepressure.com/oxygen-not-included/main-screen/z39cfa)). One analyst criticises a strategy game for hiding counts and resources on a separate screen ([Game Developer](https://www.gamedeveloper.com/design/the-three-layers-of-control-in-strategy-games-)).
+
+### 3.4 Alerts
+
+- **Jump to the last alert.** In StarCraft II, Space centres the camera on the last warning; repeated presses step back through up to eight ([Blizzard](https://news.blizzard.com/en-us/article/4552955/game-guide-special-control)).
+- **Severity by colour, decisions pause the game.** RimWorld's event letters are coloured by good, neutral, bad and threat; events needing a decision pause the game and open a choice window ([RimWorld Wiki](https://rimworldwiki.com/wiki/Events)). A separate list holds standing conditions that clear themselves ([RimWorld Wiki](https://rimworldwiki.com/wiki/User_interface)).
+- **Aggregate and expire.** Factorio shows one slot per alert type with a count, on a timer; the warning icon on the entity itself lasts until its status changes; types can be muted ([Factorio Wiki](https://wiki.factorio.com/Alerts)).
+- **Triage, not teleport.** Factorio 2.0 replaced "jump to the most important alert" with a list grouped by location, each entry pinnable ([FFF-400](https://factorio.com/blog/post/fff-400)), and a hover preview of the spot, because a small event far away is not worth a trip ([FFF-423](https://factorio.com/blog/post/fff-423)).
+- **Nothing important happens off screen unannounced** ([Game Developer](https://www.gamedeveloper.com/design/ui-strategy-game-design-dos-and-don-ts)).
+
+### 3.5 Overview and detail
+
+- **Strategic zoom.** Supreme Commander zooms seamlessly from one unit to the whole map, where units become icons ([Wikipedia](https://en.wikipedia.org/wiki/Supreme_Commander_(video_game))); its lead designer called the zoom the key design element ([MCV](https://www.mcvuk.com/development-news/qa-chris-taylor-talks-strategy/)).
+- **The overview must be operable.** Factorio 2.0's stated goal for its map view is that everything possible locally is possible from it ([FFF-380](https://factorio.com/blog/post/fff-380)).
+- **Pins.** Factorio added personal bookmarks with an edge-of-screen arrow, because players lost their place ([FFF-400](https://factorio.com/blog/post/fff-400)).
+- **Minimaps need care.** Age of Empires IV players found its minimap hard to follow at a glance; the fix was smaller icons and one size hierarchy ([Age of Empires](https://www.ageofempires.com/news/age-of-empires-iv-winter2021-update/)).
+
+### 3.6 Pause and speed
+
+- **RimWorld and Oxygen Not Included** pause on Space and have speed tiers on number keys ([RimWorld Wiki](https://rimworldwiki.com/wiki/Time), [ONI Wiki](https://oxygennotincluded.wiki.gg/wiki/Controls)).
+- **Orders while paused.** In Company of Heroes 3's single-player pause, orders are queued and run on resume ([PC Gamer](https://www.pcgamer.com/company-of-heroes-3s-tactical-pause-lets-you-snatch-control-of-the-battlefield)); its designers describe it as a way to slow down when overloaded ([Xbox Wire](https://news.xbox.com/en-us/2023/09/07/company-of-heroes-3-console-interview/)).
+
+### 3.7 Why these interfaces stay readable
+
+- **Function readable at a glance** ([Game Developer, GDC 2008](https://www.gamedeveloper.com/game-platforms/gdc-the-blizzard-approach-to-multiplayer-design)); critical information delivered in a split-second glance, and a warning that strategy interfaces drift towards too much, for experts only ([interview with Dave Pottinger](https://wildfiregames.com/forum/topic/20194-interview-let’s-talk-rts-user-interface-part-1)).
+- **State by exception.** The idle icon exists only while workers are idle; entity warnings last only while the condition holds; impossible work has no cell.
+- **Layering.** Reveal detail progressively and keep commands in one place ([Game Developer](https://www.gamedeveloper.com/design/ui-strategy-game-design-dos-and-don-ts)).
+- **Few enough characters to know each one** is a stated aim of RimWorld's design ([Game Developer](https://gamedeveloper.com/design/how-i-rimworld-i-fleshes-out-the-i-dwarf-fortress-i-formula)).
+
+### 3.8 What does not transfer
+
+- **Speed as skill.** Hotkeys transfer; rewarding actions per minute does not. A work tool must not tax the operator's hands.
+- **Speed tiers.** Game time is simulated; agent time is real compute. Only pause maps over.
+- **"Ignore needs" emergency modes.** Oxygen Not Included's Red Alert overrides safeguards for speed ([ONI Wiki](https://oxygennotincluded.wiki.gg/wiki/Red_Alert)). The agent equivalent, skipping tests or review, must not be a one-click global.
+- **A spatial minimap.** Minimaps work because position is meaningful and stable. An agent tree has no geography.
+- **One glyph per unit at far zoom, at high counts.** Aggregate into team badges instead.
+
+### What this means for Conductor
+
+| Game pattern | In Conductor |
+|---|---|
+| Idle-worker button with a count | A "Needs you" counter that cycles through waiting agents and disappears at zero |
+| Space jumps to the last alert | One key walks the attention queue, newest first |
+| Control groups | Saved selections of teams on number keys; double-press focuses the view |
+| Type select and Tab subgroups | Select all agents in one state or role, then command them together |
+| Supply cap | Agent-count and spend caps always visible as used and remaining |
+| Letters versus standing alerts | Events that need a decision are separate from conditions that clear themselves |
+| Aggregated, expiring alerts | "3 agents queued for a slot" is one line, and goes away by itself |
+| Triage list with hover preview | Peek at an agent's last lines before switching to it |
+| Strategic zoom, operable overview | Four zoom levels with the same verbs available at each |
+| Overlays | One-key lenses over the same tree: state, spend, age, files touched |
+| Pause with queued orders | A global hold; orders given while held run on release |
+
 ## 5. Human-in-the-loop safety
 
 Three findings shape everything in [SAFETY.md](SAFETY.md):
