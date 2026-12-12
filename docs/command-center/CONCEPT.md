@@ -62,7 +62,7 @@ Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md
 | Verb | Key | What really happens | Who can do it |
 |---|---|---|---|
 | **Create team** | `N` | Pick a project and a formation; nothing runs yet | Operator |
-| **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts | Operator |
+| **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts. On a running unit the same key redirects it: the operator's message becomes the unit's next instruction | Operator |
 | **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
 | **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
 | **Pause** | `P`, `H` | Hold: the unit stops at its next tool call and keeps its session. `P` holds or releases the selection (a unit, a subtree, a team); `H` holds or releases everything | Operator. Conductor holds a team by itself when a cap is reached |

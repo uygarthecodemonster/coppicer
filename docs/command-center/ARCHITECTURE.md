@@ -125,7 +125,7 @@ conductor/<mission-id>/<agent>       one per other agent, named by its slug
 
 ## 4. Recursive spawning: `spawn_worker`
 
-Agents get a small set of tools from an in-process MCP server named `conductor`. It is the only way to create an agent.
+Agents get a small set of tools from an in-process MCP server named `conductor`. Every agent after the lead is created through the same admission: by a parent calling `spawn_worker`, or by the operator spawning under a selected agent (section 7).
 
 | Tool | What it does |
 |---|---|
@@ -246,7 +246,7 @@ So the caps handed out never add up to more than the mission's cap, and no agent
 
 Merging sibling work is the part no other tool documents. The design here leans on three things: children declare the files they expect to touch, a parent merges children one at a time in spawn order, and the agent that split the work is the one that integrates it.
 
-## 7. Stopping
+## 7. Stopping and steering
 
 | Level | Mechanism |
 |---|---|
@@ -261,6 +261,15 @@ Merging sibling work is the part no other tool documents. The design here leans 
 - An agent cannot report while it has live children. `report_result` is refused and names the children still running; the agent must merge or recall them first.
 - When an agent fails, its children are held, not stopped. Their work may be worth keeping, and the operator decides.
 - A stopped child's unspent budget returns to its nearest living ancestor, or to the mission.
+
+**Steering.** The operator's other orders reach an agent the way a child's report does: as the next message of its session.
+
+- **Assign goal on a running agent (redirect).** The operator's text is delivered at once if the agent is waiting, or after `interrupt()` ends its current turn if it is working. It is traced as an operator message. The agent's budget does not change.
+- **Reply to a Stuck agent.** The same mechanism. The agent leaves Stuck and resumes.
+- **Split.** A message asking the agent to divide its task. The agent still creates each child through `spawn_worker`.
+- **Spawn by the operator.** The operator fills in the same fields as `spawn_worker` under a selected agent. The request passes the same admission, and the parent learns of its new child in its next message.
+
+No order from the operator bypasses admission, the approval gate or a cap.
 
 ## 8. Reuse: mapping the existing schema
 
