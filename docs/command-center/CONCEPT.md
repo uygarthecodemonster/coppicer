@@ -65,11 +65,13 @@ Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md
 | **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts | Operator |
 | **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
 | **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
-| **Pause** | `H` | Hold: the unit stops at its next tool call and keeps its session. `H` again resumes. Applies to a unit, a subtree, a team, or everything | Operator. Conductor holds a team by itself when a cap is reached |
+| **Pause** | `P`, `H` | Hold: the unit stops at its next tool call and keeps its session. `P` holds or releases the selection (a unit, a subtree, a team); `H` holds or releases everything | Operator. Conductor holds a team by itself when a cap is reached |
 | **Approve** | `A` / `D` | Decide a gated action: approve once, or deny with a note the agent receives | Operator only |
 | **Merge** | `M` | Fold a finished child's branch into its parent's branch. At the top, fold the team branch into a local branch of the operator's choice | A parent merges its own children. Only the operator merges the team result |
 | **Recall** | `R` | End a unit gracefully: it writes its report, its branch and worktree are kept | Operator, or a parent recalling its own child |
 | **Kill** | `X` | End the process now. No report. The worktree is kept for inspection | Operator. Conductor, when a hard cap is breached |
+
+Around the verbs: `Space` jumps to the next item that needs the operator, `J` and `K` move through rows, `Enter` opens the selection, and `Shift`+`X` is the global kill switch. The three mockup directions use this one key map.
 
 Three distinctions the interface must keep clear:
 
