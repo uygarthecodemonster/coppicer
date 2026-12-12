@@ -33,7 +33,7 @@
   // ---- top bar: resources, hold, stop all ----
   function topbar() {
     var g = D.global;
-    var nav = [["overview", "All projects", "1"], ["project", "ledger-api", "2"], ["agent", "refunds", "3"]];
+    var nav = [["overview", "Projects", "1"], ["queue", "ledger-api", "2"], ["project", "Payments migration", "3"], ["agent", "refunds", "4"]];
     var other = theme === "dark" ? "light" : "dark";
     return '<header class="top">' +
       '<span class="brand">CONDUCTOR</span>' +
@@ -44,7 +44,7 @@
       '<span class="sp"></span>' +
       '<span class="ro" title="Spend today against the daily cap"><span class="lb">Today</span><span class="v">' + usd(g.spend.usedUsd) + " <i>/ " + usd(g.spend.capUsd) + "</i></span>" + bar(g.spend.usedUsd, g.spend.capUsd) + "</span>" +
       '<span class="ro" title="Agents running now against the concurrency cap"><span class="lb">Live</span><span class="v">' + g.agents.live + " <i>/ " + g.agents.cap + "</i></span>" + bar(g.agents.live, g.agents.cap) + "</span>" +
-      '<span class="ro pulse" title="repo-pulse connection">' + ic("activity", 13) + '<span class="lb">repo-pulse</span>' + esc(g.repoPulse.freshness) + "</span>" +
+      '<span class="ro pulse" title="repo-pulse connection">' + ic("activity", 13) + '<span class="lb">repo-pulse</span><span class="opt">' + esc(g.repoPulse.freshness.replace("synced ", "")) + "</span></span>" +
       '<span class="clock opt" title="' + esc(g.date) + '">' + esc(g.clock) + "</span>" +
       '<button class="btn" type="button" title="Hold every agent at its next tool call">' + ic("pause", 13) + "Hold" + key("H") + "</button>" +
       '<button class="btn stop" type="button" title="Kill every agent process now">' + ic("octagon-x", 14) + "Stop all" + key("Shift X") + "</button>" +
@@ -137,7 +137,7 @@
       '<div><div class="l1"><span><span class="own">' + esc(p.owner) + "/</span><b>" + esc(p.name) + '</b></span></div><div class="l2 mono">' + esc(p.lang) + " · " + esc(p.branch) + "</div></div>" +
       '<div><div class="l1"><span class="' + ci[1] + '" style="display:inline-flex;gap:4px;align-items:center">' + ic(ci[0], 13) + (p.pulse.ci === "none" ? "no CI" : "CI " + esc(p.pulse.ci)) + '</span><span class="q">· ' + esc(p.pulse.lastCommit) + '</span></div><div class="l2">' + esc(pulse2) + "</div></div>" +
       (t
-        ? '<div><div class="l1"><b style="font-weight:500">' + esc(t.name) + '</b></div><div class="l2">' + esc(t.formation) + "</div></div>"
+        ? '<div><div class="l1"><b style="font-weight:500">' + esc(t.name) + '</b></div><div class="l2" title="' + esc(t.formation) + '">' + (D.queued[p.id] ? D.queued[p.id] + " queued · " : "") + esc(t.formation) + "</div></div>"
         : '<div><span class="btn sm">' + ic("send", 12) + "Send a team" + key("N") + "</span></div>") +
       "<div>" + st(p.state) + "</div>" +
       (t
@@ -171,7 +171,7 @@
       '<div><div class="hd"><h2>Formations</h2><span class="r">' + key("N") + " send a team</span></div><ul class=\"fm\">" +
       D.formations.map(function (f) { return "<li><b>" + esc(f.name) + "</b><span>" + esc(f.shape) + '</span><span class="c mono">' + esc(f.cap) + "</span></li>"; }).join("") + "</ul></div>" +
       "</div></section></main>" +
-      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open"], ["A", "approve"], ["D", "deny"], ["N", "send a team"], ["H", "hold all"], ["1 2 3", "zoom"], ["?", "all keys"]]);
+      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open"], ["A", "approve"], ["D", "deny"], ["N", "send a team"], ["Q", "queue a goal"], ["H", "hold all"], ["1-4", "zoom"], ["?", "all keys"]]);
   }
 
   // ---- project: outline + time lane ----
@@ -269,7 +269,73 @@
         return '<span class="verb' + (v[3] ? "" : " off") + '"' + (v[3] ? "" : ' aria-disabled="true"') + ">" + ic(v[2], 13) + v[1] + key(v[0]) + "</span>";
       }).join("") + '</div><div class="why">Split and Spawn are off: depth is at its cap. Approve and Merge: nothing pending in this selection.</div></div></div>' +
       "</section></main>" +
-      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open agent"], ["Shift J K", "extend selection"], ["1-9", "recall group"], ["P", "pause"], ["R", "recall"], ["X", "kill"], ["H", "hold all"], ["Esc", "all projects"]]);
+      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open agent"], ["Shift J K", "extend selection"], ["1-9", "recall group"], ["P", "pause"], ["R", "recall"], ["X", "kill"], ["H", "hold all"], ["Esc", "project"]]);
+  }
+
+  // ---- one project: its queue of goals, what is running, and its history ----
+  var ENDING = { complete: ["circle-check", "Complete"], gaps: ["circle-exclamation-point", "With gaps"], notdone: ["circle-x", "Not completed"] };
+  function fromCell(f) { return (f === "you" ? ic("user", 12) : ic("activity", 12)) + '<span class="el">' + esc(f) + "</span>"; }
+  function queuePage() {
+    var p = D.project("ledger-api"), t = D.team("m-7f3a"), run = D.queueRun, last = D.lastRun;
+    var qh = ["#", "Goal, in your words", "Formation", "Cap", "From", "Added"];
+    var hh = ["Started", "Goal", "Formation", "Ended", "Landed", "Changes", "Spend", "Took"];
+    return topbar() + '<main class="project">' +
+      '<aside class="bay" aria-label="Needs you">' + bayHead(key("Space") + " next") + compactStrips() + standing(false) + "</aside>" +
+      '<section class="work">' +
+      '<div class="team"><div>' +
+      '<div class="crumb">' + ic("folder-git-2", 13) + esc(p.owner + "/" + p.name) + " · " + esc(p.lang) + " · " + esc(p.branch) + ' · <span class="red" style="display:inline-flex;gap:4px;align-items:center">' + ic("circle-x", 12) + "CI failing</span> (repo-pulse)</div>" +
+      "<h1>" + esc(p.name) + "</h1>" +
+      '<p class="goal">1 team running, ' + D.queue.length + " goals queued, " + D.history.length + " finished. Only you add or reorder goals.</p>" +
+      "</div>" +
+      '<div class="run" aria-label="Queue run"><div class="l1"><span class="lb">Queue run</span><b>' + ic("play", 12) + "On</b><span>mission " + run.missions.started + " of " + run.missions.max + '</span><span>ends <b class="mono">' + run.ends + "</b></span></div>" +
+      '<div class="l2">Starts your queued goals one at a time. Adds none, raises no cap, merges nothing.</div>' +
+      '<div class="acts"><span class="btn sm">' + ic("square", 11) + 'Stop run</span><span class="btn sm">Mark me away</span><span class="q">away denies requests to you at once</span></div></div>' +
+      "</div>" +
+
+      '<div class="sec"><div class="hd"><h2>Running</h2><span class="n">1</span><span class="r">started by the queue run at ' + t.started + "</span></div>" +
+      '<a class="qrow rgrid flag h-amber" href="' + href("project") + '">' +
+      "<div>" + st(p.state) + "</div>" +
+      '<div><b class="el">' + esc(t.name) + '</b><span class="s el">' + esc(t.goal) + "</span></div>" +
+      '<div class="s1">' + esc(t.formation) + "</div>" +
+      '<div><div class="counts">' + countsFor(p) + '</div><span class="s">' + p.agents.live + " live of " + p.agents.total + "</span></div>" +
+      '<div class="spend"><span class="v">' + usd(p.spendUsd) + " <i>/ " + cap(t.budget.spend.cap) + "</i></span>" + bar(p.spendUsd, t.budget.spend.cap) + "</div>" +
+      '<div class="num">' + esc(t.elapsed) + "</div></a></div>" +
+
+      '<div class="sec"><div class="hd"><h2>Queue</h2><span class="n">' + D.queue.length + '</span><span class="r">' + key("Q") + " add a goal · " + key("Shift J K") + " reorder · " + key("Enter") + " edit</span></div>" +
+      '<div class="qhead qgrid">' + qh.map(function (h) { return '<span class="lb">' + h + "</span>"; }).join("") + "</div>" +
+      D.queue.map(function (q, i) {
+        return '<div class="qrow qgrid' + (i === 0 ? " next" : "") + '">' +
+          '<div class="num">' + q.n + "</div>" +
+          '<div><b class="el">' + esc(q.goal) + "</b>" + (q.continues
+            ? '<span class="s el">' + ic("corner-down-right", 11) + "continues " + esc(q.continues) + ": starts from its result, and only if that ends complete</span>"
+            : '<span class="s el">starts from ' + esc(p.branch) + "</span>") + "</div>" +
+          '<div class="s1">' + esc(q.formation) + "</div>" +
+          '<div class="mono">' + esc(q.cap) + "</div>" +
+          '<div class="from">' + fromCell(q.from) + "</div>" +
+          '<div class="mono q">' + esc(q.added) + "</div></div>";
+      }).join("") + "</div>" +
+
+      '<div class="sec"><div class="hd"><h2>Suggested by teams</h2><span class="n">' + D.suggestions.length + '</span><span class="r">not queued unless you add them</span></div>' +
+      D.suggestions.map(function (s) {
+        return '<div class="qrow sgrid"><div class="q">' + ic("flag", 13) + '</div><div class="el">' + esc(s.text) + '</div><div class="s1 q el">' + esc(s.from) + " · " + esc(s.when) + '</div><div class="acts"><span>' + key("Q") + "Queue it</span><span>" + key("Del") + "Dismiss</span></div></div>";
+      }).join("") + "</div>" +
+
+      '<div class="sec"><div class="hd"><h2>History</h2><span class="n">' + D.history.length + '</span><span class="r">last queue run ' + esc(last.when) + ": " + last.complete + " complete, " + last.gaps + " with gaps, " + last.denied + " requests denied · " + key("/") + " search</span></div>" +
+      '<div class="qhead hgrid">' + hh.map(function (h, i) { return '<span class="lb"' + (i > 5 ? ' style="text-align:right"' : "") + ">" + h + "</span>"; }).join("") + "</div>" +
+      D.history.map(function (h) {
+        var e = ENDING[h.ending];
+        return '<div class="qrow hgrid">' +
+          '<div class="mono q">' + esc(h.when) + "</div>" +
+          '<div><b class="el">' + esc(h.name) + "</b>" + (h.note ? '<span class="s el" title="' + esc(h.note) + '">' + esc(h.note) + "</span>" : "") + "</div>" +
+          '<div><span class="s1 el">' + esc(h.formation) + '</span><span class="s">' + (h.by === "you" ? "sent by you" : "queue run") + "</span></div>" +
+          '<div class="end' + (h.ending === "complete" ? "" : " mark") + '">' + ic(e[0], 13) + "<span>" + e[1] + (h.gaps ? " · " + h.gaps : "") + "</span></div>" +
+          '<div class="two"><div class="a">' + (h.landed === "merged" ? ic("git-merge", 12) + "Merged" : "Closed") + '</div><div class="b el">' + esc(h.landedNote) + "</div></div>" +
+          '<div class="two"><div class="a">' + h.files + ' files</div><div class="b">+' + h.add + " −" + h.del + "</div></div>" +
+          '<div class="num">' + usd(h.spendUsd) + "</div>" +
+          '<div class="num">' + esc(h.took) + "</div></div>";
+      }).join("") + "</div>" +
+      "</section></main>" +
+      keysbar([["Space", "next alert"], ["J K", "move"], ["Enter", "open"], ["Q", "queue a goal"], ["Shift J K", "reorder"], ["N", "send a team now"], ["H", "hold all"], ["Esc", "all projects"]]);
   }
 
   // ---- agent: the approval packet ----
@@ -342,5 +408,5 @@
       keysbar([["A", "approve once"], ["Shift A", "approve for team"], ["D", "deny with a note"], ["T", "scratch database"], ["P", "pause agent"], ["V", "view diff"], ["[ ]", "previous, next agent"], ["Space", "next alert"], ["H", "hold all"], ["Esc", "back to team"]]);
   }
 
-  document.body.innerHTML = (view === "project" ? project : view === "agent" ? agent : overview)();
+  document.body.innerHTML = (view === "project" ? project : view === "agent" ? agent : view === "queue" ? queuePage : overview)();
 })();

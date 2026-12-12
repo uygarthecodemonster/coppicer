@@ -70,10 +70,10 @@ ul { list-style: none; }
 
 /* ---------- top bar: the resource bar ---------- */
 .top {
-  display: flex; align-items: center; gap: 10px; padding: 0 12px; white-space: nowrap; min-width: 0;
+  display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; min-width: 0;
   border-bottom: 1px solid var(--rule2); background: var(--panel);
 }
-.top .bar { width: 40px; }
+.top .bar { width: 24px; }
 .brand { font: 600 12px var(--mono); letter-spacing: .1em; }
 .btn.theme { padding: 0 6px; }
 .needs {
@@ -84,7 +84,7 @@ ul { list-style: none; }
 .needs b { font: 600 15px/1 var(--mono); letter-spacing: 0; }
 .needs .k { background: transparent; color: inherit; border-color: currentColor; }
 .nav { display: flex; align-items: center; gap: 2px; color: var(--ink3); }
-.nav a { display: inline-flex; align-items: center; gap: 5px; padding: 5px 5px 3px; color: var(--ink2); border-bottom: 2px solid transparent; }
+.nav a { display: inline-flex; align-items: center; gap: 5px; padding: 5px 3px 3px; color: var(--ink2); border-bottom: 2px solid transparent; }
 .nav a.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
 .sp { flex: 1; }
 .ro { display: flex; align-items: center; gap: 7px; }
@@ -215,6 +215,36 @@ main.project { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-h
 .bud.atcap { background: var(--sel); }
 .bud.atcap .note { color: var(--ink); font-weight: 600; display: flex; gap: 4px; align-items: center; }
 
+/* one project: queue run, running, queue, suggestions, history */
+.run { width: 372px; padding: 7px 10px 8px; border: 1px solid var(--rule2); background: var(--raised); }
+.run .l1 { display: flex; gap: 12px; align-items: center; font-size: 12.5px; white-space: nowrap; }
+.run .l1 > b { display: inline-flex; gap: 4px; align-items: center; font-weight: 600; }
+.run .l2 { margin-top: 4px; font-size: 11.5px; color: var(--ink2); }
+.run .acts { margin-top: 6px; display: flex; gap: 8px; align-items: center; font-size: 11px; }
+.sec { margin-top: 12px; }
+.sec .hd { border-bottom-color: var(--rule2); }
+.qgrid, .rgrid, .sgrid, .hgrid { display: grid; column-gap: 12px; align-items: center; }
+.qgrid { grid-template-columns: 18px minmax(0, 1fr) 132px 96px 216px 56px; }
+.rgrid { grid-template-columns: 96px minmax(0, 1fr) 132px 168px 100px 56px; }
+.sgrid { grid-template-columns: 18px minmax(0, 1fr) 216px 170px; }
+.hgrid { grid-template-columns: 92px minmax(0, 1fr) 132px 112px 132px 78px 50px 60px; }
+.qhead { padding: 6px 8px 3px; border-bottom: 1px solid var(--rule); }
+.qrow { height: 36px; padding: 0 8px; border-bottom: 1px solid var(--rule); border-left: 3px solid transparent; color: var(--ink); font-size: 12.5px; }
+.qrow > div { min-width: 0; }
+.qrow b { display: block; font-weight: 500; }
+.qrow .s { display: block; margin-top: 1px; font-size: 11px; color: var(--ink3); }
+.qrow .s .ico { position: relative; top: 2px; margin-right: 3px; }
+.qrow .s1 { font-size: 12px; color: var(--ink2); }
+.qrow .from { display: flex; gap: 5px; align-items: center; font-size: 12px; color: var(--ink2); }
+.qrow .acts { display: flex; gap: 10px; justify-content: flex-end; font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
+.qrow .acts span { display: inline-flex; gap: 5px; align-items: center; }
+.qrow .end { display: flex; gap: 5px; align-items: center; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.qrow .end.mark { color: var(--ink); font-weight: 600; }
+.qrow.next { background: var(--sel); }
+.qrow.flag { background: var(--raised); height: 44px; }
+.qrow.flag.h-amber { border-left-color: var(--amber-line); }
+.sgrid.qrow { height: 30px; }
+
 .ogrid {
   display: grid; column-gap: 8px; align-items: center;
   grid-template-columns: 14px 96px 140px minmax(0, 1fr) 116px 84px 88px 50px 46px 236px;
@@ -343,7 +373,7 @@ main.agent { display: grid; grid-template-columns: 286px minmax(0, 1fr) 420px; m
 
 /* ---------- narrower windows: drop the least useful columns, never wrap or overlap ---------- */
 @media (max-width: 1390px) {
-  .top { gap: 10px; }
+  .top { gap: 6px; }
   .top .opt, .top .bar { display: none; }
   main.overview { grid-template-columns: 380px minmax(0, 1fr); }
   .pgrid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) minmax(0, 1.3fr) 88px 168px 100px; column-gap: 8px; }
