@@ -32,10 +32,10 @@ flowchart LR
     CRun[Agent sessions]
     CMan[Swarm manifest]
   end
-  RPAPI -- "1. read: repos, needs" --> CMap
-  RPUI -- "2. Send a team (link)" --> CForm
-  CRun -- "3. hook events + env markers" --> RPHooks --> RPAgents
-  CMan -- "3. tree structure (file, read-only)" --> RPAgents
+  RPAPI -- "(1) read: repos, needs" --> CMap
+  RPUI -- "(2) Send a team (link)" --> CForm
+  CRun -- "(3) hook events + env markers" --> RPHooks --> RPAgents
+  CMan -- "(3) tree structure (file, read-only)" --> RPAgents
 ```
 
 ## 2. Reading: what Conductor reads from repo-pulse
@@ -118,6 +118,8 @@ Set on every session Conductor starts:
 | `CONDUCTOR_AGENT_NAME` | `adapter-refunds` | The agent's slug, unique within the mission |
 | `CONDUCTOR_PROJECT` | `northwind/ledger-api` | The project, as `owner/name` |
 
+Sessions also get `CONDUCTOR_AGENT_PORT`, the port assigned to the agent for the project's own dev server ([ARCHITECTURE.md](ARCHITECTURE.md) section 3). It is not a marker.
+
 A hook command inherits its session's environment, so repo-pulse's hook can read these and attach them to the event. Whether variables passed through the SDK's `env` option reach hook commands has to be confirmed by experiment ([ARCHITECTURE.md](ARCHITECTURE.md) section 9); the two markers below do not depend on it.
 
 **A known clash.** The unrelated product at conductor.build sets `CONDUCTOR_PORT` in its own workspaces. repo-pulse must therefore key on `CONDUCTOR_MISSION_ID` together with `CONDUCTOR_CONTRACT`, never on the prefix alone. If this project is renamed ([COMPETITORS.md](COMPETITORS.md)), the prefix changes with it, so the name should be settled before repo-pulse implements this section.
@@ -152,7 +154,7 @@ For each mission Conductor keeps one small file current:
 ```
 
 - It is the authority for **tree structure**: `sessionId` joins a hook event to an agent, and `parent` gives the edge.
-- It lives outside every worktree, so agents cannot see or edit it and it never shows up in a repository's status.
+- It lives outside every worktree, so it never shows up in a repository's status, and agents' file tools are denied it. An agent's shell is not contained ([SAFETY.md](SAFETY.md)), so repo-pulse should treat the manifest as something to display and never as a reason to act.
 - It is written atomically (write a temporary file, then rename), so a reader never sees half a file.
 - It carries no goal text, no prompts and no output. `mission.name` is the short name the operator gave the team.
 - repo-pulse reads it and never writes it.
@@ -240,7 +242,7 @@ This repository cannot write into repo-pulse, so its half is stated here for the
 
 1. **Serve** `meta`, `repos`, `needs` and one need by id, read-only, on `127.0.0.1`.
 2. **Offer "Send a team"** on an item or a repository. Build the link in section 3 with a short task and the item id. Do not offer it for items of kind `secret`.
-3. **In the hook**, copy `CONDUCTOR_CONTRACT`, `CONDUCTOR_MISSION_ID`, `CONDUCTOR_AGENT_ID`, `CONDUCTOR_PARENT_ID` and `CONDUCTOR_DEPTH` from the environment onto the event when they are present.
+3. **In the hook**, copy `CONDUCTOR_CONTRACT`, `CONDUCTOR_MISSION_ID`, `CONDUCTOR_AGENT_ID`, `CONDUCTOR_PARENT_ID`, `CONDUCTOR_DEPTH`, `CONDUCTOR_AGENT_NAME` and `CONDUCTOR_PROJECT` from the environment onto the event when they are present.
 4. **In the Agents view**, group sessions that share a mission id into one swarm. Take the tree's edges from the manifest. Fall back to the path for sessions with no environment markers.
 5. **Show** the states in section 4.5, and send the operator to Conductor to act.
 6. **Never write** to anything under `CONDUCTOR_HOME`.
