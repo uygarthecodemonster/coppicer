@@ -73,7 +73,7 @@ http://127.0.0.1:<port>/missions/new?repo=<owner/name>&task=<text>&source=repo-p
 | `repo` | Yes | The project, as `owner/name` | Must match a project Conductor knows. Otherwise the form says so and offers to add the project; nothing is prefilled as runnable |
 | `task` | Yes | A short statement of the task | Plain text, UTF-8, percent-encoded, at most 500 characters. Longer text is cut and marked as cut |
 | `source` | Yes | Who built the link | The literal `repo-pulse`. Any other value is displayed as an unknown source |
-| `ref` | No | The repo-pulse item id (for example `n4`) | Stored on the mission. Conductor fetches the item's detail through the API instead of carrying it in the URL |
+| `ref` | No | The repo-pulse item id (for example `n4`) | Must match `^[A-Za-z0-9_-]{1,64}$`, or it is dropped. Stored on the mission. Conductor fetches the item's detail through the API instead of carrying it in the URL |
 | `v` | No | Contract version | Defaults to `1` |
 
 Example:
@@ -86,7 +86,9 @@ http://127.0.0.1:3000/missions/new?repo=northwind%2Fledger-api&task=Fix%20the%20
 
 - Opening the link is a `GET` that renders the form. It creates no mission, no draft, no worktree and no database row.
 - A mission starts only when the operator presses the confirm button in Conductor, after choosing a formation and seeing the budget. That is a same-origin `POST` that needs the operator's session ([SAFETY.md](SAFETY.md) limit 10).
-- The form states where its contents came from ("Prefilled from repo-pulse, item n4") and the task text is editable.
+- **The source is a claim, not a proof**, because any page can build this link. The form says "Prefilled from repo-pulse, item n4" only after Conductor has fetched that item from repo-pulse itself and found that its repository matches `repo`. Otherwise it says "Prefilled by a link from an unconfirmed source". The task text is editable either way.
+- No formation is preselected, so confirming always takes a deliberate choice.
+- The form cannot be shown inside another page (`frame-ancestors 'none'`), so a hostile page cannot dress it up or capture a click on it.
 - **The link cannot choose** a formation, a budget, a model, a base branch or any limit. Parameters with those meanings do not exist, and unknown parameters are ignored. There is no "start now" parameter and there never will be.
 - The task text is shown to the operator as untrusted text. It becomes part of a prompt only as the operator leaves it.
 
@@ -229,7 +231,7 @@ For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<p
 Both sides test against the same fixtures and never against each other's running process:
 
 - **Reads.** Sample responses for each endpoint, including an unreachable server, a version mismatch, an empty list and an item of kind `secret`.
-- **Link.** A table of links with the expected form state: a normal link, an unknown project, over-long text, text containing markup or instructions, an unknown source, extra parameters that must be ignored, and a check that a `GET` creates nothing.
+- **Link.** A table of links with the expected form state: a normal link, an unknown project, over-long text, text containing markup or instructions, an unknown source, a `ref` that does not exist or belongs to another repository, a malformed `ref`, extra parameters that must be ignored, and a check that a `GET` creates nothing.
 - **Marking.** A manifest schema, sample manifests for a three-level tree, and hook payloads paired with the environment a Conductor session would have.
 
 ## Appendix: the same contract from repo-pulse's side
