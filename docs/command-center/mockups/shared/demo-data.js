@@ -216,12 +216,41 @@
     { id: "sweep", name: "Sweep", shape: "1 lead, up to 8 identical workers, no further splits", cap: "$10 · 1 h" }
   ];
 
+  // One project's queue and history (ledger-api). Only the operator writes to the queue; teams can suggest.
+  // Direction B draws these on its project page; directions A and C predate them.
+  var queued = { "ledger-api": 4, "storefront": 1, "docs-site": 2, "tide-charts": 1 };
+  var queueRun = {
+    project: "ledger-api", on: true, started: "13:54", ends: "21:54", away: false,
+    missions: { started: 1, max: 3 }
+  };
+  var queue = [
+    { n: 1, goal: "Remove PaymentsClient and its config once nothing imports it", formation: "Pair", cap: "$5 · 45 min", from: "you", added: "13:50", continues: "Payments migration" },
+    { n: 2, goal: "Fix the flaky retry test in webhooks/retry.test.ts", formation: "Solo", cap: "$3 · 30 min", from: "repo-pulse · flaky test #398", added: "13:51" },
+    { n: 3, goal: "Upgrade Prisma 5 to 6 and fix what breaks", formation: "Lead + specialists", cap: "$10 · 2 h", from: "repo-pulse · 3 dependency updates", added: "11 Dec" },
+    { n: 4, goal: "Write the runbook for ledger reconciliation", formation: "Solo", cap: "$3 · 30 min", from: "you", added: "10 Dec" }
+  ];
+  var suggestions = [
+    { text: "Add an index on ledger_entries.account_id: the export query scans the whole table", from: "Ledger export to CSV", when: "11 Dec" },
+    { text: "Stream exports over 200 MB, which Ledger export to CSV left out", from: "Ledger export to CSV", when: "11 Dec" }
+  ];
+  // ending: complete | gaps | notdone. landed: merged | closed.
+  var history = [
+    { when: "12 Dec 09:10", name: "Idempotency keys for charges", formation: "Lead + specialists", by: "you", ending: "complete", landed: "merged", landedNote: "main, 12 Dec 11:02", files: 14, add: 412, del: 96, spendUsd: 7.2, took: "1 h 12 m" },
+    { when: "11 Dec 22:33", name: "Ledger export to CSV", formation: "Lead + specialists", by: "queue run", ending: "gaps", gaps: 1, note: "Left out: streaming for files over 200 MB. 2 requests denied while you were away", landed: "merged", landedNote: "main, 12 Dec 08:40", files: 9, add: 301, del: 22, spendUsd: 6.1, took: "58 m" },
+    { when: "11 Dec 22:24", name: "Pin Node 22 in CI and the Dockerfile", formation: "Solo", by: "queue run", ending: "complete", landed: "merged", landedNote: "main, 12 Dec 08:31", files: 3, add: 9, del: 9, spendUsd: 0.84, took: "9 m" },
+    { when: "11 Dec 22:00", name: "Request ids on error responses", formation: "Solo", by: "queue run", ending: "complete", landed: "merged", landedNote: "main, 12 Dec 08:29", files: 6, add: 74, del: 12, spendUsd: 1.92, took: "24 m" },
+    { when: "10 Dec 16:05", name: "Replace moment with date-fns", formation: "Pair", by: "you", ending: "notdone", note: "Stopped at its $5 cap with 31 of 58 call sites done", landed: "closed", landedNote: "branch kept", files: 31, add: 188, del: 190, spendUsd: 5.0, took: "44 m" },
+    { when: "9 Dec 11:20", name: "Typed config loader", formation: "Pair", by: "you", ending: "complete", landed: "merged", landedNote: "main, 9 Dec 14:15", files: 5, add: 131, del: 64, spendUsd: 2.35, took: "31 m" }
+  ];
+  var lastRun = { when: "11 Dec, 22:00 to 23:31", goals: 3, complete: 2, gaps: 1, notdone: 0, denied: 2, spendUsd: 8.86, stopped: "queue empty" };
+
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
   function childrenOf(id) { return agents.filter(function (a) { return a.parent === id; }); }
 
   window.DEMO = {
     STATES: STATES, global: global, projects: projects, teams: teams, agents: agents,
     attention: attention, detail: detail, events: events, formations: formations,
+    queued: queued, queueRun: queueRun, queue: queue, suggestions: suggestions, history: history, lastRun: lastRun,
     project: function (id) { return byId(projects, id); },
     team: function (id) { return byId(teams, id); },
     agent: function (id) { return byId(agents, id); },
