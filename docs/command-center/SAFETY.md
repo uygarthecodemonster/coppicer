@@ -41,7 +41,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
 | 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
 | 11 | Queue runs | Off. When on: the operator's queued goals only, 3 missions, 8 h | The operator sets the bounds for each run | The queue runner in the worker |
-| 12 | Usage source | The operator's Claude plan; agents use at most 60% of its window; the API-key source is off | The share is the operator's to set | Session environment, first-message check, usage meter |
+| 12 | Usage source | The operator's Claude plan; agents use at most 60% of its window; the ChatGPT plan for workers once switched on; the API-key source is off | The share is the operator's to set | Session environment, first-message check, usage meter |
 
 "Ceiling" is the highest value the operator can set from the interface. The mockups show a mission whose spend cap the operator raised to $15, and a global live cap raised to 16, so that the meters are visible near their limits.
 
@@ -281,12 +281,15 @@ The consequence for the design: every limit below is built in layers, the shell 
 - Above the agents' share of the plan's window (60%), no new agent starts, so the operator's own use of the same plan is not starved.
 - When the plan refuses a request, the agents on it are paused until the window resets, and then resume. A queue run waits with them and carries on, unless its end time passes first.
 - Paid usage credits on the account are detected and block plan sessions until the operator switches them off or accepts them.
+- The ChatGPT plan is a second source, for workers only, run through the Codex CLI in its own sandbox. It is forced onto the plan sign-in and started without any key in its environment.
 
 **Weakness.**
 
 - The agents' share is read from what the plan reports after each response, so several agents answering at once can pass it before the next one is refused a start.
 - Whether usage credits are on is the account's setting. Conductor can see it and refuse; it cannot switch it off.
 - The check on the first message catches a key Claude Code found by itself. It cannot catch code that an agent runs, which could call any service with any key that code can reach. Limit 9 keeps keys out of the agent's environment; on native Windows that is a rule and not a wall.
+- On the ChatGPT plan, usage past the plan's limit is taken from any credit balance on the account, and Conductor can neither see that balance nor stop it. The source stays off until the operator confirms that there are no credits and that automatic top-up is off.
+- A Codex worker cannot ask for approval. What its sandbox refuses is simply not done, and it reports the piece as blocked.
 - The plan's rules belong to its provider and can change.
 
 ## Nothing starts by itself

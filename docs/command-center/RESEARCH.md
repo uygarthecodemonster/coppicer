@@ -178,6 +178,17 @@ Notes:
 - Hooks carry no parent id, so swarm grouping in repo-pulse needs Conductor to supply the tree itself (see [INTEGRATION.md](INTEGRATION.md)).
 - A parent sees only a child's final message. The report a child writes is therefore the interface; it needs a fixed shape.
 
+### 2.4 OpenAI Codex CLI as a second engine
+
+Read in December 2026, for running some agents on a ChatGPT plan.
+
+- **Runs without a terminal on a plan sign-in.** `codex exec` reuses the saved sign-in. Signing in with an API key is billed at API prices and not against the plan ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [auth](https://learn.chatgpt.com/docs/auth)). The documentation still calls API keys the default for automation.
+- **Keeping a key out.** `forced_login_method = "chatgpt"` makes Codex refuse to run on a key. `CODEX_API_KEY` in the environment otherwise takes precedence over the saved sign-in ([auth](https://learn.chatgpt.com/docs/auth), [source](https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/manager.rs)). `codex login status` reports whether a sign-in exists ([CLI reference](https://learn.chatgpt.com/docs/cli/reference)).
+- **Output.** `--json` gives one event per line with a thread id and token counts for each turn; `codex exec resume` continues a session; `--output-schema` fixes the shape of the final answer ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)). A TypeScript SDK wraps the same CLI ([Codex SDK](https://learn.chatgpt.com/docs/codex-sdk)); that it reuses the plan sign-in is inferred, **unverified**.
+- **Safety.** Sandbox modes `read-only`, `workspace-write`, `danger-full-access`, with a native sandbox on Windows ([Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox)). `codex exec` cannot ask for approval: a request is rejected. A `PreToolUse` hook can deny but not ask, and whether hooks fire in `codex exec` is **unverified** ([hooks](https://learn.chatgpt.com/docs/hooks)). `codex app-server` does send each command for approval over JSON-RPC ([app server](https://learn.chatgpt.com/docs/app-server)).
+- **Limits and credits.** Pro plans have no five-hour limit; weekly limits may apply, and no figures are published ([pricing](https://learn.chatgpt.com/docs/pricing)). After the plan's limit, usage draws on any credit balance on the account automatically; no CLI setting turns that off ([credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-freegopluspro-sora)). What `codex exec` prints at the limit is **unverified**.
+- **Terms.** Nothing addresses automating the CLI on a plan sign-in for personal use. The nearest statement allows it for trusted private automation, one sign-in per machine ([CI/CD auth](https://learn.chatgpt.com/docs/auth/ci-cd-auth)).
+
 ## 3. Game UI and game design
 
 What strategy, colony and factory games do to keep hundreds of units commandable, and the reasons their designers give. The research tool returned digests of pages, so check any wording against the source before quoting it. Nothing citable was found for Opus Magnum or the first Shapez on these themes.

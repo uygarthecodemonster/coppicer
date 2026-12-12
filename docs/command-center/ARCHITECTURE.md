@@ -78,7 +78,7 @@ What this costs, and what we do about it:
 
 - **The SDK moves fast.** Pin the exact version, as the repository already does for models. Upgrades are their own change with the recorded tests run.
 - **It is not a process boundary per agent.** The global kill switch therefore works at the operating-system level (section 7), not through the SDK.
-- **The choice should stay reversible.** All SDK use sits behind one `AgentDriver` interface with three planned implementations: `sdk`, `mock`, and room for `cli` if a process-per-agent model is ever needed.
+- **The choice should stay reversible.** All SDK use sits behind one `AgentDriver` interface with planned implementations `sdk`, `mock` and `codex` (for workers on a ChatGPT plan, below), and room for `cli` if a process-per-agent model is ever needed for Claude.
 
 **Not used: built-in nested subagents and agent teams.** Built-in subagents cannot be given a branch each, have no per-child money cap and no cap on the total count; agent teams do not run in non-interactive sessions. Conductor builds the tree itself and turns the built-in `Agent` tool off for every session, so there is one tree, not two.
 
@@ -87,6 +87,7 @@ What this costs, and what we do about it:
 | Source | What it draws on | State |
 |---|---|---|
 | `claude-plan` | The operator's Claude subscription, through Claude Code's own sign-in on this machine | The default |
+| `chatgpt-plan` | The operator's ChatGPT plan, through the Codex CLI's own sign-in on this machine | Planned, for workers only (below) |
 | `api-key` | A named Anthropic API key, billed by use | Off. It exists only if the operator turns it on in settings and names the key |
 
 - **Conductor never changes source by itself.** A plan that has run out is waited for. There is no fallback to an API key, and none to another plan.
@@ -98,6 +99,13 @@ What this costs, and what we do about it:
   - When the plan refuses a request, every agent on that source is paused, and each resumes by itself when the window resets. This is a wait, not a cap: nothing was raised, so no decision is needed.
   - If the account has paid usage credits switched on, Conductor says so and refuses to start plan sessions until the operator either switches them off in their Claude settings or accepts it. Conductor cannot change that account setting itself.
 - **What "spend" means on a plan.** The SDK's dollar figure is an estimate at API prices and not a bill ([cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)). On a plan nothing is charged by use. The dollar caps still work as a measure of size, labelled "at API prices". The limits that bind are tokens, turns, time and the agents' share of the plan.
+- **The ChatGPT plan, through Codex.** A second driver, `codex`, runs an agent as one `codex exec` process on the operator's ChatGPT plan ([RESEARCH.md](RESEARCH.md) 2.4). It is narrower than a Claude agent on purpose:
+  - **Workers only.** A Codex agent is a leaf: it gets a goal, a worktree and a budget, and returns a report. It has no `conductor` tools, so it cannot spawn, wait for another agent or ask its parent. Leads and specialists stay on Claude.
+  - **No approvals, a sandbox instead.** `codex exec` cannot ask. The agent runs in the `workspace-write` sandbox with the network off and approvals set to never, so anything outside its worktree is refused and not requested. On native Windows this is a real sandbox, which Claude Code does not have there.
+  - **The report is the final answer**, in a shape fixed with `--output-schema`. Conductor checks it like any other report, and a blocked or failed worker is its parent's to repair (section 4).
+  - **Kept off keys the same way.** Conductor writes `forced_login_method = "chatgpt"` into the configuration it starts Codex with, and builds the process environment without `CODEX_API_KEY` or `OPENAI_API_KEY`.
+  - **Its meter is cruder.** Tokens come from each turn's event. There is no dollar estimate and no share-of-window figure, so Codex agents are bounded by tokens, time and a cap on how many run at once. When the plan refuses a request, the source is paused until the time the refusal names.
+  - **One risk Conductor cannot see.** After the plan's limit, Codex draws on any credit balance on the account, and no setting on this machine turns that off. Before the source can be switched on, the operator confirms that the account holds no credits and that automatic top-up is off.
 - **For the operator to confirm.** The SDK documentation restricts products that offer a claude.ai sign-in to other people, and the legal page says an end user may sign in to the unmodified Claude Code binary with their own subscription ([overview](https://code.claude.com/docs/en/agent-sdk/overview), [legal](https://code.claude.com/docs/en/legal-and-compliance)). Neither addresses one person automating their own account on their own machine, which is what this is. A help article says such use draws on the plan's limits, and that a planned move to a separate allowance was paused ([support](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)). These rules have changed before, so Conductor reads the limits from the session's own events and assumes nothing about them.
 
 ## 3. Isolation: one worktree per agent
@@ -381,7 +389,8 @@ Short experiments, each small enough for one sitting. None needs a full agent ru
 6. Whether environment variables set through `env` reach hook commands.
 7. That a session started with the scrubbed environment finds the plan sign-in, reports `apiKeySource` as `none`, and reports it before the first request to the model. Also what it reports when a Console key was saved by an earlier sign-in.
 8. What `rate_limit_event` carries in real use: how often it arrives, what the share used is measured against, and the unit of the reset time.
-9. Path lengths for a real project's dependencies under the worktree layout on Windows.
+9. For the `codex` driver: that `codex exec` on the plan sign-in refuses to start when a key is forced on it, what it prints when the plan's limit is reached, and that the `workspace-write` sandbox on this Windows build stops a write outside the worktree.
+10. Path lengths for a real project's dependencies under the worktree layout on Windows.
 
 ## 10. Migration path
 
@@ -393,7 +402,7 @@ flowchart TD
   P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, plan usage source, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree, repair before report,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
-  P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
+  P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>codex driver for the ChatGPT plan,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 
   P0 -->|operator settles the decisions<br/>listed in README.md| P1
   P1 -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2

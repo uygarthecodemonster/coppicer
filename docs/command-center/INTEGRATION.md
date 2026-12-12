@@ -196,6 +196,7 @@ An agent below the lead takes its approvals and questions to its parent first ([
 - Conductor starts sessions so that the operator's own Claude Code hooks fire, which is how repo-pulse sees them.
 - Loading the operator's settings so that hooks fire must not bring in the operator's allow rules, environment variables or MCP servers. Conductor denies every MCP tool but its own and decides every tool call in its own hook ([SAFETY.md](SAFETY.md) limit 6).
 - Conductor does not install, edit or remove hooks. repo-pulse owns its hooks.
+- A worker that runs on the Codex CLI fires no Claude Code hooks. repo-pulse sees it through the status API and the manifest only.
 - Conductor disables Claude Code's built-in subagents in its sessions. Every node of a Conductor tree is its own session, so repo-pulse will not see nested `agent_id` values inside them.
 
 ## 5. Status: what repo-pulse reads from Conductor
