@@ -156,14 +156,15 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **How.**
 
-- The worker and every agent process belong to one operating-system job. The switch terminates the job. On Windows this is a Job Object set to kill its processes when closed, so the agents also die if the worker crashes.
-- Everything that was running is marked killed. **Nothing resumes by itself**, including after a restart.
+- A small launcher starts the worker inside an operating-system job and holds the job's handle. The worker and every agent process belong to that job. The switch terminates the job. On Windows this is a Job Object set to kill its processes when closed and to forbid breaking away, so the agents also die if the launcher or the worker dies.
+- The switch does not need the worker to respond. The web app writes a stop file, and the launcher watches for it.
+- Everything that was running is marked killed: by the launcher when the job ends, and checked again by the worker when it next starts. **Nothing resumes by itself**, including after a restart.
 - Worktrees and branches are kept for inspection.
-- The switch also works without the web app: a stop file that the worker watches, and a script on disk.
+- The switch also works without the web app: the same stop file, and a script on disk that writes it.
 
 **Softer controls**, for when the operator is unsure rather than alarmed: hold one agent, a subtree, a mission, or everything. A hold stops each session at its next tool call and can be released.
 
-**Weakness.** A process that deliberately detaches from the job would survive. A normal agent session has no reason to, and starting detached processes is not on the allowlist.
+**Weakness.** The job forbids breaking away, so a child process cannot leave it by asking. A process started through another service, such as a scheduled task or a container daemon, would be outside the job. Those commands are not on the allowlist.
 
 ## 8. Everything is traced
 

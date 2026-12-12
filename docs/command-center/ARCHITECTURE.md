@@ -255,7 +255,7 @@ Merging sibling work is the part no other tool documents. The design here leans 
 | Hold one agent, a subtree or a mission | A flag in the database; the `PreToolUse` hook stops the session at its next tool call; `interrupt()` ends the turn. The session is kept and can resume |
 | Recall | A message asking for a final report, then `close()` |
 | Kill one agent | `close()`, then terminate its process by id if it is still alive |
-| **Global kill switch** | Terminate the operating-system job that contains the worker and every agent process. On Windows this is a Job Object with kill-on-close. On restart every task that was running is marked killed and nothing resumes by itself |
+| **Global kill switch** | A launcher owns an operating-system job that contains the worker and every agent process, and terminates it. On Windows this is a Job Object with kill-on-close. On restart every task that was running is marked killed and nothing resumes by itself |
 
 **A verb on a parent applies to its subtree.**
 
@@ -305,7 +305,7 @@ What is new:
 
 Short experiments, each small enough for one sitting. None needs a full agent run.
 
-1. Creating a Windows Job Object around the worker from Node (a small helper, or a launcher script), and confirming every agent process dies with it.
+1. Creating a Windows Job Object around the worker from a launcher, with breakaway forbidden, and confirming that every agent process dies with it, including when the worker has hung.
 2. That a `PreToolUse` hook returning `defer` ends the session cleanly, that the resume after the operator's decision runs exactly the call that was approved and no other, and that a denial reaches the agent with the operator's note.
 3. That the hook fails closed. Hooks are documented to fail open on a crash or a timeout unless told otherwise, so the hook body returns a denial on any error and its timeout is set to block. Test it by making the hook throw, and by making it hang.
 4. Whether a tool handler that returns quickly and a session that is resumed later behave as section 4 assumes, including resume from a restarted worker.
