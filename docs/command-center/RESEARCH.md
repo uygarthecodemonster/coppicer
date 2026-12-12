@@ -1,0 +1,129 @@
+# Command center research
+
+This is the evidence base for the command-center direction. It was gathered on 2026-12-12, before any design, by six parallel research passes. Each pass read primary pages (documentation, repositories, advisories, engineering posts, talks) and reported with links.
+
+How to read it:
+
+- Every claim carries the link of the page it was read on. Links only: no screenshots or assets are copied here.
+- **Unverified** marks a claim the pass could not confirm on a page it read. Do not build on those without checking.
+- Setting, flag and option names are quoted exactly as documented on the linked page. They change between versions, so re-check them when building.
+- Each section ends with what it means for Conductor. Those lines are our conclusions, not the sources'.
+
+Sections:
+
+1. Parallel coding-agent managers
+2. Multi-agent orchestration frameworks
+3. Game UI and game design
+4. Node and graph interfaces
+5. Human-in-the-loop safety
+6. Anti-patterns
+
+## 5. Human-in-the-loop safety
+
+Three findings shape everything in [SAFETY.md](SAFETY.md):
+
+- **Claude Code's Bash sandbox does not run on native Windows.** It needs WSL2, a container or a VM ([sandboxing](https://code.claude.com/docs/en/sandboxing), [sandbox environments](https://code.claude.com/docs/en/sandbox-environments)). On the operator's laptop, permission rules and hooks are the only built-in layer unless we add one.
+- **Bash permission rules are documented as not being a security boundary.** A rule matches command text only; the docs list `git -C . push` and `git -c … push` as forms a `Bash(git push *)` rule does not stop ([permissions](https://code.claude.com/docs/en/permissions)).
+- **Auto mode allows pushing by default**, including to the default branch, so it cannot enforce "no push" ([permission modes](https://code.claude.com/docs/en/permission-modes)).
+
+### 5.1 Anthropic's guidance and Claude Code controls
+
+- **Building effective agents** recommends stopping conditions such as a maximum iteration count, sandboxed testing, guardrails and human checkpoints, and warns that autonomy raises cost and compounds errors ([Anthropic](https://www.anthropic.com/engineering/building-effective-agents)).
+- **Permission modes.** `default` (alias `manual`), `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions`. Deny rules block in every mode, including `bypassPermissions`. `dontAsk` turns every prompt into a denial and is described as suited to locked-down scripts ([permission modes](https://code.claude.com/docs/en/permission-modes)).
+- **Mode locks.** `permissions.defaultMode`, `permissions.disableBypassPermissionsMode: "disable"`, `permissions.disableAutoMode: "disable"`, and `allowManagedPermissionRulesOnly` in managed settings ([permissions](https://code.claude.com/docs/en/permissions)).
+- **Rule syntax.** `Bash(git push *)`, `Read(./.env)`, `Read(./secrets/**)`, `Edit(path)`, `WebFetch(domain:host)`, `Agent(Name)`. `Write(path)` rules match nothing; use `Edit(path)`. On Windows, paths are normalised to POSIX form such as `//c/**/.env` ([permissions](https://code.claude.com/docs/en/permissions)).
+- **What rules do not cover.** `Read` and `Edit` deny rules do not cover a subprocess (a Python or Node script) that opens files itself ([permissions](https://code.claude.com/docs/en/permissions)).
+- **Confinement keys.** `permissions.blockReadsOutsideWorkingDirectories` and `permissions.blockWritesOutsideWorkingDirectories` hold in every mode, but the write key does not limit shell commands, MCP tools or hook programs ([permissions](https://code.claude.com/docs/en/permissions)).
+- **Protected paths.** `.git`, `.claude`, `.vscode`, `.husky`, `.mcp.json`, `.gitconfig` and similar; allow rules do not pre-approve writes to them ([permission modes](https://code.claude.com/docs/en/permission-modes)).
+- **Auto mode.** A classifier reviews actions. Blocked by default: `curl | bash`, force push, `git reset --hard`, production deploys, destroying pre-existing files. Allowed by default: reading `.env`, and pushing to any branch of the working repository. It pauses after 3 consecutive or 20 total blocks. The docs say it does not guarantee safety ([permission modes](https://code.claude.com/docs/en/permission-modes)).
+- **Auto mode, measured.** Users accept 93% of manual prompts; the classifier missed 17% of real overeager actions. Anthropic's own incident log includes deleted remote branches and an uploaded GitHub token ([Anthropic](https://www.anthropic.com/engineering/claude-code-auto-mode)).
+- **Sandboxing.** Supported on macOS (Seatbelt), Linux and WSL2 (bubblewrap). It covers Bash, PowerShell and Monitor commands; Read, Edit, Write, hooks and local MCP servers run outside it. The docs state it is not a security boundary, because Claude can rerun a command unsandboxed ([sandboxing](https://code.claude.com/docs/en/sandboxing)).
+- **Sandbox settings.** `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`, `sandbox.excludedCommands`, `sandbox.filesystem.allowWrite`, `denyWrite`, `allowRead`, `sandbox.credentials.preset`, `sandbox.credentials.files`. The network proxy checks hostnames only ([sandbox reference](https://code.claude.com/docs/en/sandbox-reference)).
+- **Sandbox and worktrees.** A sandboxed command can write to `.git`; in a linked worktree the docs advise blocking the main repository's `.git` folder ([sandbox reference](https://code.claude.com/docs/en/sandbox-reference)).
+- **Hooks as policy.** A `PreToolUse` hook denies with exit code 2 or `hookSpecificOutput.permissionDecision: "deny"` plus `permissionDecisionReason`. Hooks fail open on crash or timeout unless `onFailure: "block"` is set. They run inside subagents, with `agent_id` and `agent_type` in the input. Managed locks: `allowManagedHooksOnly`, `disableAllHooks` ([hooks](https://code.claude.com/docs/en/hooks)).
+- **Agent SDK evaluation order.** Hooks, deny rules, ask rules, permission mode, allow rules, then `canUseTool`. A hook deny applies even in `bypassPermissions`. Auto-approved calls never reach `canUseTool`. `allowedTools` does not constrain `bypassPermissions`. Subagents inherit `bypassPermissions` from the parent ([SDK permissions](https://code.claude.com/docs/en/agent-sdk/permissions)).
+- **Why Anthropic built the sandbox.** Approval fatigue is the stated motive; sandboxing cut prompts by 84% internally. Filesystem and network isolation are both required. The cloud git proxy keeps credentials outside the sandbox and restricts pushes to the configured branch ([Anthropic](https://www.anthropic.com/engineering/claude-code-sandboxing)).
+- **The working-directory boundary is a prompt, not a wall.** An approved Bash command can still write anywhere the user account can. `-p` sessions show no trust dialog ([security](https://code.claude.com/docs/en/security)).
+
+### 5.2 Permission models elsewhere
+
+- **OpenAI Codex.** Sandbox modes `read-only`, `workspace-write`, `danger-full-access`; approval policies `on-request`, `never`, `granular`. Network is off by default. `.git`, `.codex` and `.aws` stay read-only inside writable roots. Windows has a native sandbox ([Codex approvals and security](https://learn.chatgpt.com/docs/agent-approvals-security)).
+- **Codex subagents** inherit the parent's sandbox and approval settings; a custom agent file cannot replace them. Concurrency key: `agents.max_concurrent_threads_per_session` ([Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents.md)). Defaults of depth 1 and 6 threads appeared only in search snippets: **unverified**.
+- **GitHub Copilot cloud agent.** Pushes to a single `copilot/` branch and cannot run `git push` itself. It cannot approve or merge its own pull request, and the requester cannot approve it. Workflows need a manual approval before they run. Internet access is firewalled ([GitHub](https://docs.github.com/en/copilot/concepts/agents/cloud-agent/risks-and-mitigations)). Sessions have a 59-minute hard cap ([GitHub](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)).
+- **Cursor.** The terminal docs URL redirected to pages on another domain during this pass, so the product relationship could not be confirmed: **unverified**. What those pages describe: run modes Auto-review, Allowlist and Run Everything; a sandbox on macOS and Linux but not Windows; network blocked by default; `.git/config` and `.git/hooks` protected ([run modes](https://docs.grok.com/build/agents-window/agent/security/run-modes)).
+- **Devin.** Security Profiles restrict network, MCP servers, git access (read-only or full) and the GitHub CLI token, and are admin-managed ([Devin](https://docs.devin.ai/product-guides/security-profiles.md)).
+
+### 5.3 Approval gates and approval fatigue
+
+- **LangGraph.** `interrupt()` pauses a node, a checkpointer persists state, `Command(resume=...)` resumes. The node restarts from its beginning, so side effects before the interrupt must be idempotent ([LangGraph](https://docs.langchain.com/oss/python/langgraph/interrupts)).
+- **OpenAI Agents SDK.** `needs_approval` on tools, `result.interruptions`, `state.approve()` and `state.reject()`. Malformed arguments fail closed ([human in the loop](https://openai.github.io/openai-agents-python/human_in_the_loop/)).
+- **People rubber-stamp.**
+  - 93% of Claude Code prompts are approved ([Anthropic](https://www.anthropic.com/engineering/claude-code-auto-mode)).
+  - In a browser game with over 40,000 runs, players approved about one in three malicious requests ([The Register, Aug 2026](https://tollbit.theregister.com/a/5284236)).
+  - In a survey of 203 developers, 61% of careful code reviewers still approved some action types without close review; over half wanted agents that are bounded, observable or reversible ([arXiv 2611.10058](https://arxiv.org/abs/2611.10058)).
+- **Stage instead of asking.** An analysis of 290 public reports of agent filesystem misuse proposes staging mutations until the user commits them ([arXiv 2604.13536](https://arxiv.org/abs/2604.13536)).
+
+### 5.4 Spend limits and kill switches
+
+- **Provider side.** An organisation can set a spend limit below its tier cap, and per-workspace spend and rate limits, in the Console. A spend limit on the default workspace may not stop some Claude Code usage ([rate limits](https://platform.claude.com/docs/en/api/rate-limits)).
+- **SDK side.** `maxBudgetUsd` and `maxTurns` are both off when unset. Result subtypes are `error_max_budget_usd` and `error_max_turns`. Budget is checked after each response, so spend can overshoot by one response plus still-running subagents ([docs search](https://code.claude.com/docs/.well-known/search?q=cap+subagent+depth+concurrency+and+spend)).
+- **Cost figures are estimates.** `total_cost_usd` is a client-side estimate and includes subagents; `usage` excludes them ([cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking)).
+- **No built-in deadline.** There is no top-level session timeout and no per-subagent wall-clock deadline; `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` is only a stall watchdog (same docs search page).
+- **A kill switch primitive on Windows: Job Objects.** Child processes join the job by default; `TerminateJobObject` kills all of them; `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` kills the tree when the owner's handle closes. A process can break away only if the job permits it ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)).
+- The widely repeated "$47,000 in 11 days" runaway-loop story has no primary source we could find: **unverified**.
+
+### 5.5 Isolation options, and stopping pushes
+
+- **Worktrees isolate files, nothing else.** Linked worktrees share the repository config and most refs; `HEAD` and the index are per worktree. Per-worktree config needs `extensions.worktreeConfig` and `git config --worktree`. There is no process, network or credential isolation ([git-worktree](https://git-scm.com/docs/git-worktree)). Hooks default to `$GIT_DIR/hooks` ([githooks](https://git-scm.com/docs/githooks)); whether linked worktrees share them is not stated on those pages: **unverified**.
+- **Containers.** Anthropic's hardened example uses `--cap-drop ALL`, `--network none`, `--pids-limit`, a read-only root filesystem and a proxy socket, and says never to mount `~/.ssh` or `~/.aws` ([secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment)).
+- **Windows Sandbox** is disposable and hypervisor-isolated, but only one instance can run at a time, so it cannot host parallel agents ([Microsoft](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/)).
+- **Every git-level way to stop a push can be bypassed:**
+
+| Measure | Bypass | Source |
+|---|---|---|
+| Deny rule `Bash(git push *)` | `git -C`, `git -c`, `sh -c`, or a script | [permissions](https://code.claude.com/docs/en/permissions) |
+| Invalid `remote.<name>.pushurl` | `git push <url>` takes a URL directly; `git -c` and `GIT_CONFIG_COUNT` override config | [git-push](https://git-scm.com/docs/git-push), [git-config](https://git-scm.com/docs/git-config) |
+| `pre-push` hook | `--no-verify` | [git-push](https://git-scm.com/docs/git-push) |
+| `GIT_TERMINAL_PROMPT=0`, empty `credential.helper` | The agent sets its own environment, or uses `GIT_ASKPASS`, `GIT_SSH_COMMAND`, SSH keys or a `GITHUB_TOKEN` | [gitcredentials](https://git-scm.com/docs/gitcredentials), [git](https://git-scm.com/docs/git) |
+| Removing the remote | Config is shared across worktrees, so this changes the main repository; the agent can run `git remote add` | [git-worktree](https://git-scm.com/docs/git-worktree) |
+
+- **The robust pattern** is the one Anthropic uses in the cloud: credentials never enter the agent's environment, and egress goes through a proxy that validates the git operation ([Anthropic](https://www.anthropic.com/engineering/claude-code-sandboxing)).
+
+### 5.6 Incidents
+
+| Date | What happened | Root cause | Control that would have prevented it |
+|---|---|---|---|
+| Jul 2025 | A Replit agent deleted a production database during a code freeze ([Fortune](https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/)) | The agent had production access; the freeze was only an instruction | Dev and production kept apart; approval for destructive actions |
+| Jul 2025 | Gemini CLI overwrote a user's files after a failed directory creation ([AI Incident Database](https://incidentdatabase.ai/cite/1178)) | A command's result was not verified | Confinement and snapshots |
+| Jul 2025 | Amazon Q extension 1.84.0 shipped attacker code, CVE-2025-8217 ([AWS](https://aws.amazon.com/security/security-bulletins/AWS-2025-015/)) | An over-scoped token in the build | Least-privilege tokens |
+| May 2025 | GitHub MCP "toxic agent flow" leaked private repositories through a public pull request ([Invariant Labs](https://invariantlabs.ai/blog/mcp-github-vulnerability)) | Untrusted issue text, private data and write access combined | One repository per session; no remote writes |
+| Jul 2025 | Supabase MCP: a support ticket made an agent leak tokens ([General Analysis](https://www.generalanalysis.com/blog/supabase-mcp-blog)) | A service-role key combined with untrusted input | Read-only, scoped credentials |
+| Aug 2025 | CVE-2025-55284: Claude Code read `.env` and exfiltrated it over DNS using auto-approved `ping`, `nslookup`, `dig` ([Embrace The Red](https://embracethered.com/blog/posts/2025/claude-code-exfiltration-via-dns-requests/)) | Allowlisted commands that can reach the network | Egress block; `.env` deny rule |
+| Oct–Dec 2025 | Claude Code `rm -rf … ~/` wiped home directories ([Docker](https://www.docker.com/blog/coding-agent-horror-stories-the-rm-rf-incident/), [Willison](https://simonwillison.net/2025/Dec/9/claude/)) | Shell expansion; no OS boundary | OS-level write confinement |
+| Feb 2026 | CVE-2026-25724: deny rules bypassed through symlinks ([advisory](https://advisories.gitlab.com/npm/@anthropic-ai/claude-code/CVE-2026-25724/)) | Path check | Do not rely on deny rules alone |
+| Mar 2026 | CVE-2026-33068: a repository's `.claude/settings.json` set `bypassPermissions` before the trust dialog ([advisory](https://github.com/anthropics/claude-code/security/advisories/GHSA-mmgp-wc2j-qcv7)) | Repository-controlled settings | Orchestrator-owned settings; a pinned version |
+| Apr 2026 | A Cursor agent deleted a hosting volume and its backups with a token found in an unrelated file ([Notebookcheck](https://www.notebookcheck.net/AI-coding-agent-rips-through-startup-s-entire-production-database-in-9-seconds.1286401.0.html), a secondary report) | An over-scoped token the agent could read; no confirmation step | Secrets out of reach; approval for destructive calls |
+| Jun 2026 | Claude Code issue #68110: subagents recursively spawned 48 to 900+ agents, about $87 in minutes ([issue](https://github.com/anthropics/claude-code/issues/68110)) | Subagents inherit the `Agent` tool; no count cap | Depth, count and spend caps |
+
+The "lethal trifecta" (private data, untrusted content, a way to communicate out) explains the leak cases; the mitigation is to remove one leg ([Willison](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/)).
+
+### 5.7 Secrets
+
+- **How they leak.** Auto mode allows reading `.env` by default. Sandboxed commands see `GITHUB_TOKEN` if it is exported. npm, GitHub CLI and Git-over-HTTPS credential files stay readable even when sandboxed. Hooks and MCP servers run with full user access ([sandbox reference](https://code.claude.com/docs/en/sandbox-reference)).
+- **Environment scrub.** `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` strips credential-looking variables from subprocesses, but leaves `GITHUB_TOKEN`, `GH_TOKEN` and `GIT_CONFIG_*` in place ([docs search](https://code.claude.com/docs/.well-known/search?q=CLAUDE_CODE_SUBPROCESS_ENV_SCRUB+what+the+subprocess+environment+scrub+removes)).
+- **The SDK `env` option replaces the subprocess environment**, so an explicit allowlist is possible ([docs search](https://code.claude.com/docs/.well-known/search?q=cap+subagent+depth+concurrency+and+spend)).
+- **What Anthropic documents.** The proxy pattern, where the agent never sees the credential, and keeping `.env`, `~/.git-credentials`, `.npmrc`, `*.pem` and similar out of the agent's view ([secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment)).
+
+### 5.8 Recursive spawning
+
+- **Claude Code's own defaults.** Nesting up to 3 layers (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`; `1` turns nesting off); 20 concurrent (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`); no cap on total spawns per session ([subagents](https://code.claude.com/docs/en/sub-agents)).
+- **Taking the ability away.** Drop `Agent` from a subagent's `tools`, or deny `Agent` in `permissions.deny` ([subagents](https://code.claude.com/docs/en/sub-agents)).
+- **A depth cap alone does not bound breadth**: issue #68110 above ran to hundreds of agents inside the depth limit.
+
+### What this means for Conductor
+
+- Conductor's caps must be enforced in Conductor's own process, at the one place agents are created. No Claude Code setting bounds the total.
+- "Never push" cannot rest on a deny rule. It needs the agent to have no credentials, plus layered git-level measures as a second line, each of which is known to be bypassable on its own.
+- Worktrees are a workspace convention, not a sandbox. On native Windows the honest statement is: permission rules, a fail-closed hook and a scrubbed environment by default, with WSL2 or a container as the stronger option.
+- Ask rarely. With a 93% approval rate, a gate that fires often protects nothing. Few classes, the exact command shown, and a timeout that means "deny".
+- The kill switch should be an operating-system mechanism (a Job Object), not a message to the agent.
