@@ -18,7 +18,7 @@ Research and design for turning Conductor into a command center for real coding 
 ## Where it stands
 
 - **Recommended direction:** B, the flight strips, as the frame, with C's tree as a second lens on the team view and A's command card. Reasons and risks are in [mockups/REVIEW.md](mockups/REVIEW.md).
-- **Positioning:** Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can approve a risky action, merge the result or push.
+- **Positioning:** Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can authorise a risky action, merge the result or push.
 - **Name:** "Conductor" is the name of the closest competitor. Five alternatives were checked on npm and GitHub; Fieldmarshal is recommended ([COMPETITORS.md](COMPETITORS.md)).
 
 ## Decisions needed before phase 1

@@ -66,18 +66,19 @@ Nine verbs. Each has a key and a visible button with the key on it ([RESEARCH.md
 | **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
 | **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
 | **Pause** | `P`, `H` | Hold: the unit stops at its next tool call and keeps its session. `P` holds or releases the selection (a unit, a subtree, a team); `H` holds or releases everything | Operator. Conductor holds a team by itself when a cap is reached |
-| **Approve** | `A` / `D` | Decide a gated action: approve once, or deny with a note the agent receives | Operator only |
+| **Approve** | `A` / `D` | Decide a gated action: approve once, approve for the team, or deny with a note that travels back to the agent | The operator, for a lead's request. A parent answers its own children, within what the operator has permitted the team |
 | **Merge** | `M` | Fold a finished child's branch into its parent's branch. At the top, fold the team branch into a local branch of the operator's choice | A parent merges its own children. Only the operator merges the team result |
 | **Recall** | `R` | End a unit gracefully: it writes its report, its branch and worktree are kept | Operator, or a parent recalling its own child |
 | **Kill** | `X` | End the process now. No report. The worktree is kept for inspection | Operator only. A cap never kills: it holds the team or makes the agent Stuck |
 
 Around the verbs: `Space` jumps to the next item that needs the operator, `J` and `K` move through rows, `Enter` opens the selection, and `Shift`+`X` is the global kill switch. The three mockup directions use this one key map.
 
-Three distinctions the interface must keep clear:
+Four distinctions the interface must keep clear:
 
 - **Hold is reversible, recall and kill are not.** Hold is the safe default for "something looks off".
 - **Recall keeps the work, kill keeps only the files.** A recalled unit explains itself.
-- **Approve and merge-to-a-real-branch belong to the operator alone.** No agent can do either, whatever its rank.
+- **The operator answers leads; everyone else answers to their parent.** An agent below the lead takes its approvals and its questions to the agent above it. No agent can permit what the operator has not permitted to its team ([SAFETY.md](SAFETY.md) limit 6).
+- **Merging into a real branch belongs to the operator alone.** No agent can do it, whatever its rank.
 
 Selection works as in a strategy game: click one, drag or shift-click several, double-click to take every agent in the same state, number keys to save and recall a selection. A verb applies to the whole selection. Verbs that do not apply are shown disabled, not hidden, so the command card never rearranges itself.
 
@@ -89,7 +90,7 @@ This is what the operator does most. It must work with one hand on the keyboard.
 
 1. **Glance.** The "Needs you" counter says how many decisions are waiting. If it is zero, there is nothing to do.
 2. **Jump.** `Space` goes to the top of the queue, which is ranked by urgency. Games jump to the newest alert ([RESEARCH.md](RESEARCH.md) 3.4); ranking is a deliberate change, because here the oldest approval is the one costing the most.
-3. **Read the packet.** For an approval: the exact command, where it runs, what it reaches, what cannot be undone. For a failure: what failed, how often, the last lines. For a review: what changed and what was checked.
+3. **Read the packet.** For an approval: which agent needs it, what the agents above it recommend, the exact command, where it runs, what it reaches, what cannot be undone. For a failure: what failed, how often, the last lines. For a review: what changed and what was checked.
 4. **Decide.** One key: approve, deny with a note, hold, recall, open the diff.
 5. **Next.** `Space` again. When the counter is gone, look away.
 
@@ -134,9 +135,9 @@ Thirteen states, the same words and icons everywhere. Five need the operator; ei
 
 | State | Needs the operator | Meaning | The action |
 |---|---|---|---|
-| Needs approval | Yes | A gated action is waiting | Approve or deny |
-| Failed | Yes | The agent exited with an error | Read why; respawn it, recall it, or finish by hand |
-| Stuck | Yes | It stopped and waits for an answer: the same failure repeated, no progress for too long, or its own budget ran out | Reply, raise its cap, or recall |
+| Needs approval | Yes, through the lead | A gated action is waiting | Approve or deny |
+| Failed | Yes, through the lead | The agent exited with an error | Read why; respawn it, recall it, or finish by hand |
+| Stuck | Yes, through the lead | It stopped and waits for an answer: the same failure repeated, no progress for too long, or its own budget ran out | Reply, raise its cap, or recall |
 | Ready to review | Yes | The lead reported, the checks passed, and the team's result is waiting | Review and merge |
 | Paused at budget | Yes | A mission cap was reached and the whole team is held | Raise the cap or recall |
 | Working | No | Its session is running | Nothing |
@@ -148,7 +149,9 @@ Thirteen states, the same words and icons everywhere. Five need the operator; ei
 | Stopped | No | Recalled or killed | Nothing; its worktree is kept |
 | Idle | No | A project with no team | Optional: send a team |
 
-Ready to review and Paused at budget describe a team; Idle describes a project; the rest describe one agent. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+Ready to review and Paused at budget describe a team; Idle describes a project; the rest describe one agent.
+
+**Through the lead.** Below the lead, an agent that needs approval, is stuck or has failed goes to its parent first, and the parent answers it or passes it up. It needs the operator, carries colour and enters the queue only when the lead brings it, or when it is the lead's own. The rule and its limits are in [SAFETY.md](SAFETY.md) limit 6. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
 
 What each state holds:
 
@@ -168,19 +171,20 @@ What each state holds:
 | Stopped | `stopped` | Task `CANCELLED`, with recalled or killed as its cause | No | No |
 | Idle | `idle` | No mission | Not applicable | Not applicable |
 
-The rule behind the slot column: **an agent holds a live slot while it is running or waiting for an answer from the operator.**
+The rule behind the slot column: **an agent holds a live slot while it is running or waiting for an answer to something it asked**, an approval or a reply when it is stuck.
 
-- Waiting for other agents never holds a slot. If it did, a lead and four specialists waiting on their workers would use five of six slots, and a tree could starve itself.
-- Waiting for the operator does hold one, on purpose. A team with unanswered questions stops growing, so the number of agents cannot run far ahead of the operator's attention ([RESEARCH.md](RESEARCH.md) 6.1).
+- Waiting for other agents' work never holds a slot. If it did, a lead and four specialists waiting on their workers would use five of six slots, and a tree could starve itself.
+- Waiting for an answer does hold one, on purpose, whoever has to give it. A team with unanswered questions stops growing, so the number of agents cannot run far ahead of the operator's attention ([RESEARCH.md](RESEARCH.md) 6.1).
 - A failed agent gives its slot back, because nothing will resume it. A held agent gives its slot back and queues for one when released.
 
 In the mockups' team, four working agents, one waiting for approval and one stuck hold the six slots, which is why `webhooks` is queued.
 
-The mockups were drawn with ten of these states. Waiting on its team, Held and Stopped were added after review and are not in them yet.
+The mockups were drawn with ten of these states. Waiting on its team, Held and Stopped were added after review and are not in them yet. They also show the earlier approval rule, in which a worker's request goes straight to the operator.
 
 ### How they surface
 
 - **One queue, ranked by the action required.** Approvals first, because an agent is blocked and the clock is running. Then failed and stuck. Then reviews. Then budget holds. Within a rank, oldest first. Each entry shows how long it has waited.
+- **The operator hears only from leads.** A request from deeper in the tree appears once, under its lead, naming the agent that needs it.
 - **State by exception.** The eight states that need nothing are grey. Only the five states that need the operator carry colour, always with an icon and a word ([RESEARCH.md](RESEARCH.md) 6.2).
 - **Conditions and events are kept apart.** "3 agents queued for a slot" is a standing condition: one line, which clears itself. "refunds wants to run a migration" is an event that needs a decision ([RESEARCH.md](RESEARCH.md) 3.4).
 - **Only two things interrupt.** A browser notification fires for a new approval request and for a mission reaching a cap. Everything else waits in the queue.

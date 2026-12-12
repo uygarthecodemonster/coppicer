@@ -40,7 +40,7 @@ What Conductor should not try to match: cloud VMs, phone apps, team collaboratio
 
 ## Positioning
 
-> Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can approve a risky action, merge the result or push.
+> Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can authorise a risky action, merge the result or push.
 
 Shorter, for a README line: **Command teams of coding agents across your projects. They split the work; you keep the keys.**
 

@@ -135,6 +135,7 @@ Agents get a small set of tools from an in-process MCP server named `conductor`.
 | `check_workers` | The state of the caller's own children |
 | `wait_for_workers` | The caller has nothing left to do until a child reports. Conductor parks the session and resumes it with the reports |
 | `wait_for_work` | The caller needs another agent's work first, and names that agent. Conductor parks the caller as Blocked and resumes it when that work is available |
+| `answer_request` | Answer a child's request for approval or help: refuse with a note, approve under a permission the team holds, or pass it up with a recommendation |
 | `merge_worker` | Merge a finished child's branch into the caller's branch, in the caller's worktree |
 | `recall_worker` | End one of the caller's own children |
 | `report_result` | The caller's own final report. Required to finish |
@@ -195,6 +196,16 @@ sequenceDiagram
 - A conflict from that merge is the caller's to resolve, like any other.
 - Conductor refuses a wait that would close a circle of agents waiting on each other, and says so.
 - If the awaited agent fails or is stopped, the waiting agent is resumed and told, so it can report instead of waiting forever.
+
+**Requests go up the tree.** The operator answers only a team's lead; every other agent asks its parent ([SAFETY.md](SAFETY.md) limit 6).
+
+1. The hook catches a gated call. If one of the team's recorded permissions covers it, the call is allowed and traced with that permission.
+2. Otherwise the session is parked and an `ApprovalRequest` is written, addressed to the agent's parent. A lead's own request is addressed to the operator.
+3. The parent receives the packet as its next message, and is resumed for it if it was waiting. It answers with `answer_request`. Conductor refuses an approval that no recorded permission covers.
+4. Passing up re-addresses the same request to the next level and adds the recommendation. From the lead it enters the operator's queue.
+5. The answer is written to the request and the asking session is resumed with it. When the operator chooses "approve for the team", a command permission is recorded as well.
+
+A parent that has failed or been stopped is skipped. A stuck or failed child reaches its parent the same way.
 
 **Parking** matters for cost and for the live-slot cap. A parent waiting on children would otherwise hold a slot and could burn tokens polling. A parked session is resumed with its children's reports as the next message.
 
@@ -282,7 +293,7 @@ The current app is a mission runner with traces, approvals, artifacts and cost a
 | `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, a source ref (for repo-pulse), held-at. The existing `source` field gains the value `REPO_PULSE`. Statuses add `HELD` and `REVIEW` |
 | `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for. `maxAttempts` is 1 for coding agents: the existing default of 3 would rerun a failed agent without anyone deciding to |
 | `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
-| `ApprovalRequest` | The approval gate | The existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time and the status `EXPIRED` |
+| `ApprovalRequest` | The approval gate | The existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time and the status `EXPIRED`. Add who the request is addressed to (an agent or the operator), the agent it started from, and the recommendations added on the way up |
 | `Artifact` | Evidence: the report, check output, diff summary | No change |
 | `UsageCharge` | Actual usage per model call | No change |
 | `Agent` registry | Holds the one new agent | **One new file**, `coding-agent.agent.ts`, as the repository rule requires |
@@ -295,6 +306,7 @@ What is new:
 
 - A **`Project`** model: owner and name, path, default branch, setup command, check command, include list, port range, enabled.
 - A **`Formation`** model: the saved team shapes.
+- A **`Permission`** model: what the operator has permitted a team (a command pattern or a class of action), when, and for which mission. It ends with the mission.
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
 - **Admission** and the budget meter.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
@@ -322,7 +334,7 @@ Each phase is a set of small branches off `main`, and leaves `main` green. Each 
 flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
   P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
-  P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>merge_worker, outline view"]
+  P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks"]
   P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 

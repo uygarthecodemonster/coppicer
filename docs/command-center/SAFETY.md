@@ -35,7 +35,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 3 | Turns per agent | 80 | 200 | Conductor's count, SDK cap |
 | 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
 | 5 | Remotes | Never | Not configurable | No credentials, transport disabled, command denial, tripwire |
-| 6 | Approval | Five classes ask; unanswered for 15 min means deny | Classes can be added, not removed | Fail-closed hook |
+| 6 | Approval | Five classes ask. Agents below the lead ask their parent; only a lead asks the operator. Unanswered by the operator for 15 min means deny | Classes can be added, not removed | Fail-closed hook, recorded permissions |
 | 7 | Kill switch | Always available | Not configurable | Operating-system job |
 | 8 | Trace | Every tool call and decision | Not configurable | Hook and worker |
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
@@ -126,7 +126,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 ## 6. Risky actions need the operator's approval
 
-**Rule.** Actions in the classes below wait for the operator. An unanswered request is denied after 15 minutes and the agent is told.
+**Rule.** Actions in the classes below wait for a decision. The operator is asked only by the lead of a team. Agents below the lead ask their parent, and every approval traces back to a permission the operator gave. A request the operator has not answered in 15 minutes is denied, and the agent is told.
 
 | Runs without asking | Asks | Never allowed |
 |---|---|---|
@@ -140,11 +140,28 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in a browser game with over 40,000 runs, players approved about one in three malicious requests. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
 
-**What the operator sees** (the approval packet in the mockups): the exact command, the directory it runs in, the rule that caught it, the class of risk, what it reaches and does not reach, whether it can be undone, the agent's stated reason, and how long it has waited. The agent's reason is shown as the agent's claim, below the facts.
+**The chain of command.** The operator decided that they answer only the agent at the top of a tree, and that every agent below it gets its approvals and answers from above.
 
-**Choices.** Approve once; deny with a note the agent receives; hold the agent. Where a safer way to do the same thing is known (in the mockups, a scratch database in place of the shared one), it is offered as a fourth choice, and it is a denial with that note already written. There is no "always allow" in the first version. Approval never widens: approving a command for one agent approves that one call.
+- **A request goes up one level at a time.** A worker's gated action goes to its specialist, a specialist's to the lead, the lead's to the operator. The packet is the same at every level, and no agent can rewrite it on the way.
+- **A parent can refuse, or pass it up.** It refuses with a note when the action is not needed or a safer way exists; it knows the plan, which the operator does not. Otherwise it passes the request up with a one-line recommendation of its own.
+- **A parent can approve only what the operator has already permitted to the team.** No agent can give what it does not hold. Without this rule a lead could avoid asking for its own risky action by handing it to a child and approving it there, and the operator's gate on leads would mean nothing.
+- **Permissions come from the operator, go to the lead, and cover the lead's whole team.** There are two kinds:
+  - *A command permission*: this command pattern, in this project, until the mission ends. Conductor matches it itself, so no agent's judgment is involved. The operator gives one by choosing "approve for the team" on a request.
+  - *A class permission*: the lead decides each request in one of the five classes by itself. The operator gives it when assigning the goal, or later. None is given by default.
+- **A class permission removes the operator's gate for that class in that mission, for the lead as well as its team.** There is no way to let a lead approve something for a child and still have to ask for itself.
+- **Nothing in the "never allowed" column can be permitted**, by anyone, in any way.
+- **No permission outlives its mission**, and none carries over to another mission or project.
+- **Questions take the same route.** A stuck or failed agent is its parent's to deal with first: reply, hand it more of the parent's own budget, recall it, or pass it up. The operator hears of it when the lead brings it, or when the lead itself is stuck.
+- **The operator can still step in anywhere.** Opening any agent shows its pending request, and the operator can answer it directly.
+- **Time limits.** If a parent has not answered within five minutes of its own running time, the request is passed up for it. A request that reaches the operator is denied after 15 minutes, and the answer travels back down.
 
-**How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
+**What this buys, and what it costs.** The operator is asked once for each kind of thing a team needs, not once for each agent. That matters, because a gate that fires often is approved without reading. The cost is that a model now stands between a request and the operator. A lead can refuse something the operator would have allowed. With a class permission a lead can allow something the operator would have refused, including because text it read steered it. So class permissions are off by default, every decision a lead makes is traced with its reason, and the stronger isolation mode matters most for a team that holds one.
+
+**What the operator sees** (the approval packet in the mockups): which agent needs it and which lead is asking, the exact command, the directory it runs in, the rule that caught it, the class of risk, what it reaches and does not reach, whether it can be undone, the agent's stated reason, what each agent above it recommended, and how long it has waited. The agents' reasons are shown as their claims, below the facts.
+
+**Choices**, for a request that reaches the operator. Approve once; approve for the team until the mission ends, which records a command permission; deny with a note that travels back down to the agent; hold the agent. Where a safer way to do the same thing is known (in the mockups, a scratch database in place of the shared one), it is offered as a further choice, and it is a denial with that note already written. There is no "always allow": no permission outlives its mission.
+
+**How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Before anyone is asked, the hook checks the team's recorded permissions. A lead or a specialist answers through one of Conductor's tools, and Conductor refuses an approval that no recorded permission covers. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
 
 **While waiting,** the agent spends nothing and keeps its live slot, so a team with unanswered questions does not keep growing. Which states hold a slot is defined in [CONCEPT.md](CONCEPT.md) section 5.
 
@@ -200,7 +217,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 ## 10. Only the operator can command Conductor
 
-**Rule.** Every request that changes anything (starting a mission, answering an approval, raising a cap, releasing a hold, merging, changing a setting) is accepted only from the operator's own signed-in browser session. An agent cannot approve its own request.
+**Rule.** Every request that changes anything (starting a mission, answering an approval, raising a cap, releasing a hold, merging, changing a setting) is accepted only from the operator's own signed-in browser session. An agent cannot approve its own request. A lead's answer to its team is not a request to this interface: it is a tool call, which Conductor checks against the permissions the operator recorded (limit 6).
 
 **Why.** Limits 6 and 7 mean nothing if the thing they wait for can be forged. So the web app must check who is calling: its routes for creating missions and deciding approvals must accept nothing merely because it reached the port. Two callers matter:
 
