@@ -254,6 +254,13 @@ Merging sibling work is the part no other tool documents. The design here leans 
 | Kill one agent | `close()`, then terminate its process by id if it is still alive |
 | **Global kill switch** | Terminate the operating-system job that contains the worker and every agent process. On Windows this is a Job Object with kill-on-close. On restart every task that was running is marked killed and nothing resumes by itself |
 
+**A verb on a parent applies to its subtree.**
+
+- Hold, recall and kill of an agent apply to every agent below it. Children are stopped first, deepest first, so no agent is left running with nobody to report to.
+- An agent cannot report while it has live children. `report_result` is refused and names the children still running; the agent must merge or recall them first.
+- When an agent fails, its children are held, not stopped. Their work may be worth keeping, and the operator decides.
+- A stopped child's unspent budget returns to its nearest living ancestor, or to the mission.
+
 ## 8. Reuse: mapping the existing schema
 
 The current app is a mission runner with traces, approvals, artifacts and cost accounting. Most of it is what a command center needs.
