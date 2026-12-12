@@ -152,7 +152,7 @@ spawn_worker({
 1. The kill switch is off and the mission is not held.
 2. Depth: the child's level does not exceed the cap.
 3. Count: the mission's total agents is below the cap.
-4. Budget: the parent's remaining money and time cover what is asked; the amount is reserved from the parent.
+4. Budget: the parent's remaining money covers what is asked, and that amount is reserved from the parent. The minutes asked for are no more than the mission has left.
 5. The name is unique among siblings; the model is on the allowed list.
 6. The child's permissions are the parent's or narrower, never wider.
 7. Declared files overlap with a live sibling's: allowed, with a warning returned to the parent.
@@ -192,7 +192,7 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 |---|---|---|
 | Spend | US dollars (estimated) | Admission reserves it; the SDK's `maxBudgetUsd` per agent; Conductor's own meter on every usage update |
 | Tokens | Tokens | Conductor's meter |
-| Time | Wall-clock minutes | Timers in the worker; a deadline per agent and per mission |
+| Time | Minutes | Timers in the worker: one deadline for the mission, a running-time cap for each agent |
 | Depth | Levels | Admission |
 | Total agents | Count | Admission |
 | Live agents | Count | The dispatcher: beyond the cap, agents queue |
@@ -200,9 +200,9 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 
 **Inheritance.** A budget flows down and never grows:
 
-- A child's money and time come out of its parent's remainder at spawn. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
+- A child's money comes out of its parent's remainder at spawn. `parent remaining = parent cap − parent's own spend − caps of live children − actual spend of finished children`.
 - What a child does not spend returns to its parent when it reports.
-- A child's deadline is never later than its parent's.
+- **Time is not divided**, because children run in parallel: four thirty-minute children do not cost their parent two hours. The mission has one deadline in wall-clock time, which stops only while the mission is held. Each agent also has a cap on its own running time, which counts only while its session is working, not while it waits for the operator, for other agents or for a slot. A spawned agent gets 30 minutes unless its parent asks for more, and never more than the mission has left. The lead has the mission's time.
 - A child's level is its parent's plus one. At the depth cap, `may_spawn` is false and the spawn tool is not offered.
 
 So the whole tree stays inside the mission's cap by construction, and no agent can spend what its parent could not.

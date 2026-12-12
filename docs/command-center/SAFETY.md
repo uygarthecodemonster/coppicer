@@ -30,7 +30,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 2 | Live agents | 6 per mission, 8 in total | 16 in total | Dispatcher |
 | 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, SDK cap, Conductor's meter |
 | 3 | Spend per day | $25 | Set in the settings file only | Conductor's meter |
-| 3 | Time | 2 h per mission, 30 min per agent | 8 h per mission | Timers in the worker |
+| 3 | Time | 2 h per mission; 30 min of running time per spawned agent | 8 h per mission | Timers in the worker |
 | 3 | Turns per agent | 80 | 200 | SDK cap |
 | 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
 | 5 | Remotes | Never | Not configurable | No credentials, transport disabled, command denial, tripwire |
@@ -75,7 +75,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | Mission spend | $10 | Enough for a lead and specialists on a contained task; small enough that a mistake is cheap |
 | Daily spend | $25 | Two or three missions |
 | Mission time | 2 h | No built-in session deadline exists, so one is imposed |
-| Agent time | 30 min | A worker that needs longer was given too large a task |
+| Agent time | 30 min of running time for a spawned agent | A worker that needs longer was given too large a task. A parent can ask for more, up to what the mission has left. The lead has the mission's time |
 | Agent turns | 80 | A second brake on loops, independent of cost |
 
 **How.**
@@ -84,6 +84,8 @@ The consequence for the design: every limit below is built in layers, the shell 
 - Each session also carries the SDK's own money and turn caps as a second line.
 - Conductor meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
 - Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
+- The mission's deadline is wall-clock time and stops only while the mission is held. An agent's cap counts its running time: waiting for the operator, for other agents or for a slot does not use it up, so a slow answer never times an agent out.
+- Time is not handed down the way money is. Children run in parallel, so their minutes are not subtracted from their parent's.
 - A held mission never resumes by itself. Only the operator raises a cap.
 
 **A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes with no file change and no checklist progress, holds the agent as Stuck. A loop is stopped before it reaches the money cap.
