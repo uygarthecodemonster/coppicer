@@ -11,7 +11,7 @@
     stuck: { label: "Stuck", short: "STUCK", icon: "rotate-ccw", needsYou: true },
     review: { label: "Ready to review", short: "REVIEW", icon: "git-pull-request", needsYou: true },
     capped: { label: "Paused at budget", short: "CAPPED", icon: "circle-pause", needsYou: true },
-    blocked: { label: "Blocked on a sibling", short: "BLOCKED", icon: "lock", needsYou: false },
+    blocked: { label: "Blocked on an agent", short: "BLOCKED", icon: "lock", needsYou: false },
     working: { label: "Working", short: "WORKING", icon: "activity", needsYou: false },
     queued: { label: "Queued for a slot", short: "QUEUED", icon: "circle-dashed", needsYou: false },
     done: { label: "Done", short: "DONE", icon: "check", needsYou: false },
@@ -91,15 +91,15 @@
       teamBranch: "conductor/m-7f3a/team"
     },
     { id: "m-2c81", project: "storefront", name: "Checkout a11y sweep", formation: "Lead + specialists", goal: "Fix keyboard and screen-reader issues in the checkout flow.", started: "14:05", elapsed: "27 m", budget: { spend: { used: 2.15, cap: 10, unit: "$" }, agents: { used: 4, cap: 12, unit: "agents" } }, counts: { working: 3, done: 1 } },
-    { id: "m-91be", project: "field-notes", name: "Flaky test hunt", formation: "Pair", goal: "Find and fix the three flakiest tests on develop.", started: "13:40", elapsed: "52 m", budget: { spend: { used: 1.38, cap: 10, unit: "$" }, agents: { used: 3, cap: 12, unit: "agents" } }, counts: { working: 2, failed: 1 } },
-    { id: "m-55d0", project: "docs-site", name: "Broken links", formation: "Solo + checker", goal: "Repair every broken internal link reported by the link check.", started: "12:48", elapsed: "finished 13:31", budget: { spend: { used: 0.94, cap: 5, unit: "$" }, agents: { used: 2, cap: 12, unit: "agents" } }, counts: { done: 2 } },
+    { id: "m-91be", project: "field-notes", name: "Flaky test hunt", formation: "Lead + specialists", goal: "Find and fix the three flakiest tests on develop.", started: "13:40", elapsed: "52 m", budget: { spend: { used: 1.38, cap: 10, unit: "$" }, agents: { used: 3, cap: 12, unit: "agents" } }, counts: { working: 2, failed: 1 } },
+    { id: "m-55d0", project: "docs-site", name: "Broken links", formation: "Pair", goal: "Repair every broken internal link reported by the link check.", started: "12:48", elapsed: "finished 13:31", budget: { spend: { used: 0.94, cap: 5, unit: "$" }, agents: { used: 2, cap: 12, unit: "agents" } }, counts: { done: 2 } },
     { id: "m-0e47", project: "pixel-forge", name: "Shader cache", formation: "Lead + specialists", goal: "Add an on-disk cache for compiled shaders.", started: "11:20", elapsed: "paused 12:44", budget: { spend: { used: 5.0, cap: 5, unit: "$" }, agents: { used: 3, cap: 12, unit: "agents" } }, counts: { capped: 3 } }
   ];
 
   // The live tree for m-7f3a: three levels (lead, specialists, sub-workers). parent = null for the lead.
   // progress = the agent's own checklist (done of total), never an invented percentage.
   var agents = [
-    { id: "lead", parent: null, depth: 1, name: "lead", role: "Lead", state: "working", goal: "Plan the migration, split it, integrate the results.", model: "claude-opus-5-5", progress: [3, 6], now: "Waiting on adapter and tests; reviewing schema result", spendUsd: 1.74, tokensK: 890, elapsed: "38 m", turns: 52, files: 0, add: 0, del: 0, branch: "conductor/m-7f3a/team" },
+    { id: "lead", parent: null, depth: 1, name: "lead", role: "Lead", state: "working", goal: "Plan the migration, split it, integrate the results.", model: "claude-opus-5-5", progress: [3, 6], now: "Waiting on adapter and tests; reviewing schema result", spendUsd: 1.76, tokensK: 890, elapsed: "38 m", turns: 52, files: 0, add: 0, del: 0, branch: "conductor/m-7f3a/team" },
     { id: "schema", parent: "lead", depth: 2, name: "schema", role: "Specialist", state: "done", goal: "Add ledger_v2 tables and a backfill script.", model: "claude-sonnet-5-5", progress: [5, 5], now: "Merged into the team branch at 14:09", spendUsd: 0.61, tokensK: 402, elapsed: "13 m", turns: 34, files: 4, add: 186, del: 12, branch: "conductor/m-7f3a/schema" },
     { id: "adapter", parent: "lead", depth: 2, name: "adapter", role: "Specialist", state: "working", goal: "Replace PaymentsClient with LedgerClient across the service layer.", model: "claude-sonnet-5-5", progress: [2, 5], now: "Split into charges, refunds, webhooks; integrating charges", spendUsd: 0.98, tokensK: 644, elapsed: "29 m", turns: 47, files: 3, add: 74, del: 51, branch: "conductor/m-7f3a/adapter" },
     { id: "adapter-charges", parent: "adapter", depth: 3, name: "charges", role: "Worker", state: "working", goal: "Port the charge and capture paths to LedgerClient.", model: "claude-sonnet-5-5", progress: [7, 11], now: "Editing src/payments/capture.ts", spendUsd: 0.79, tokensK: 498, elapsed: "17 m", turns: 39, files: 7, add: 241, del: 163, branch: "conductor/m-7f3a/adapter-charges" },
@@ -114,8 +114,8 @@
   // What needs the operator, most urgent first. This is the one list that must never be empty of meaning.
   var attention = [
     { id: "at-1", kind: "approval", project: "ledger-api", team: "m-7f3a", agent: "adapter-refunds", title: "refunds wants to run a database migration", detail: "pnpm prisma migrate dev --name ledger_v2_refunds", age: "3 m" },
-    { id: "at-2", kind: "stuck", project: "ledger-api", team: "m-7f3a", agent: "docs", title: "docs stopped: same lint error three times", detail: "markdownlint MD013 in docs/runbook.md", age: "9 m" },
     { id: "at-3", kind: "failed", project: "field-notes", team: "m-91be", agent: "retry-harness", title: "retry-harness exited: build broken in its worktree", detail: "metro bundler: cannot resolve ./fixtures/slow", age: "21 m" },
+    { id: "at-2", kind: "stuck", project: "ledger-api", team: "m-7f3a", agent: "docs", title: "docs stopped: same lint error three times", detail: "markdownlint MD013 in docs/runbook.md", age: "9 m" },
     { id: "at-4", kind: "review", project: "docs-site", team: "m-55d0", agent: null, title: "Broken links is ready to review", detail: "12 files, +88 −41, link check passing", age: "1 h" },
     { id: "at-5", kind: "capped", project: "pixel-forge", team: "m-0e47", agent: null, title: "Shader cache paused at its $5.00 cap", detail: "3 agents held; raise the cap or recall the team", age: "1 h 48 m" }
   ];
@@ -156,7 +156,7 @@
       options: [
         { key: "A", label: "Approve once", tone: "primary" },
         { key: "D", label: "Deny with a note", tone: "plain" },
-        { key: "S", label: "Use a scratch database instead", tone: "plain" },
+        { key: "T", label: "Use a scratch database instead", tone: "plain" },
         { key: "P", label: "Pause agent", tone: "plain" }
       ]
     },
@@ -180,7 +180,7 @@
     ],
     budget: {
       spend: { used: 0.87, cap: 1.5, unit: "$" },
-      time: { used: 14, cap: 25, unit: "min" },
+      time: { used: 11, cap: 25, unit: "min" },
       turns: { used: 41, cap: 80, unit: "turns" },
       children: { used: 0, cap: 0, unit: "children" }
     }
@@ -201,7 +201,7 @@
   var formations = [
     { id: "solo", name: "Solo", shape: "1 agent, no children", cap: "$3 · 30 min" },
     { id: "pair", name: "Pair", shape: "Worker + reviewer", cap: "$5 · 45 min" },
-    { id: "lead", name: "Lead + specialists", shape: "1 lead, up to 4 specialists, each may split once", cap: "$10 · 2 h" },
+    { id: "lead", name: "Lead + specialists", shape: "1 lead, up to 4 specialists, up to 3 workers each", cap: "$10 · 2 h" },
     { id: "sweep", name: "Sweep", shape: "1 lead, up to 8 identical workers, no further splits", cap: "$10 · 1 h" }
   ];
 

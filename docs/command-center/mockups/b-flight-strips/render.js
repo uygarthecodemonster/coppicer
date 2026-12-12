@@ -268,7 +268,7 @@
   var THEN = [
     ["A", "Approve once", "The command runs once in the worktree. refunds goes on to “Run the refund tests”. The rule still asks next time."],
     ["D", "Deny with a note", "refunds receives your note as the refusal and must find another way or report back to adapter."],
-    ["S", "Scratch database", "Conductor creates ledger_dev_refunds for this agent only and points it there. ledger_dev is untouched."],
+    ["T", "Scratch database", "Conductor creates ledger_dev_refunds for this agent only and points it there. ledger_dev is untouched."],
     ["P", "Pause agent", "refunds stops at this call and keeps its worktree. The request stays open; the 14:44 deadline is suspended."]
   ];
   var TRACE_ICON = { ask: "hand", edit: "file-diff", run: "terminal", read: "eye", note: "file-text", spawn: "split" };
@@ -328,7 +328,7 @@
       '<section><div class="hd"><h2>Trace</h2><span class="r"><span class="mono">' + esc(d.session) + '</span> · ' + key("L") + ' full log</span></div><ul class="tr">' +
       d.trace.map(function (e) { return '<li class="' + e.kind + '"><span class="t">' + e.t + "</span>" + ic(TRACE_ICON[e.kind], 13) + '<span>' + esc(e.text) + "</span></li>"; }).join("") + "</ul></section>" +
       "</aside></main>" +
-      keysbar([["A", "approve once"], ["D", "deny with a note"], ["S", "scratch database"], ["P", "pause agent"], ["V", "view diff"], ["[ ]", "previous, next agent"], ["Space", "next alert"], ["H", "hold all"], ["Esc", "back to team"]]);
+      keysbar([["A", "approve once"], ["D", "deny with a note"], ["T", "scratch database"], ["P", "pause agent"], ["V", "view diff"], ["[ ]", "previous, next agent"], ["Space", "next alert"], ["H", "hold all"], ["Esc", "back to team"]]);
   }
 
   document.body.innerHTML = (view === "project" ? project : view === "agent" ? agent : overview)();
