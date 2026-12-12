@@ -160,7 +160,7 @@ spawn_worker({
 3. Count: the mission's total agents is below the cap, and the parent has not used up its own allowance of children.
 4. Budget: the parent's remaining money covers what is asked, and that amount is reserved from the parent. The minutes asked for are no more than the mission has left.
 5. The name is valid and the slug it produces is unused in the mission; the model is on the allowed list.
-6. The child's permissions are the parent's or narrower, never wider.
+6. The child runs under the project's permission rules, as its parent does. There is one set of rules for each project in the first version, and the tool has no parameter that could widen them.
 7. Declared files overlap with a live sibling's: allowed, with a warning returned to the parent.
 
 A refusal is specific, for example: "Refused: this team is at its agent cap (12 of 12). Finish or recall a worker first." The parent can then act on it.

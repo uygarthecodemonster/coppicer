@@ -13,10 +13,10 @@ One rule comes before the rest: **the game is in the structure and the controls,
 | **Plot** | The place one agent works | A git worktree on its own branch |
 | **Unit** | One agent | One Claude Code session, in one worktree, with one goal |
 | **Team** | The tree of units working on one goal | One mission and every agent it spawned |
-| **Formation** | A saved team shape | A template: roles, how far it may split, budgets, permission profile |
+| **Formation** | A saved team shape | A template: roles, how far it may split, budgets |
 | **Resources** | Budgets | Money, tokens, time, live slots, total agents, depth |
 | **Orders** | A goal given to a team or a unit | The prompt, plus the budget it may spend |
-| **Report** | What a unit hands back | A fixed-shape result: summary, branch, checks run, open questions |
+| **Report** | What a unit hands back | A fixed-shape result: summary, status, checks run, open questions |
 | **Intel** | What is failing, stale or open | Read-only signals from repo-pulse |
 
 Unit ranks follow depth in the tree, because depth is what limits a unit:
@@ -88,7 +88,7 @@ Selection works as in a strategy game: click one, drag or shift-click several, d
 This is what the operator does most. It must work with one hand on the keyboard.
 
 1. **Glance.** The "Needs you" counter says how many decisions are waiting. If it is zero, there is nothing to do.
-2. **Jump.** `Space` goes to the most urgent item ([RESEARCH.md](RESEARCH.md) 3.4).
+2. **Jump.** `Space` goes to the top of the queue, which is ranked by urgency. Games jump to the newest alert ([RESEARCH.md](RESEARCH.md) 3.4); ranking is a deliberate change, because here the oldest approval is the one costing the most.
 3. **Read the packet.** For an approval: the exact command, where it runs, what it reaches, what cannot be undone. For a failure: what failed, how often, the last lines. For a review: what changed and what was checked.
 4. **Decide.** One key: approve, deny with a note, hold, recall, open the diff.
 5. **Next.** `Space` again. When the counter is gone, look away.
@@ -122,7 +122,7 @@ A project with one team opens straight on that team, so levels 2 and 3 are one s
 
 Rules across levels:
 
-- **State bubbles up.** A project shows the most urgent state among its agents. A collapsed subtree shows counts by state and is never collapsed while it holds something waiting or failed ([RESEARCH.md](RESEARCH.md) 4.1).
+- **State bubbles up.** A project shows the most urgent state among its agents. A collapsed subtree shows counts by state and is never collapsed while it holds something waiting or failed ([RESEARCH.md](RESEARCH.md) 4.3).
 - **The outline is always available.** Whatever the main view draws, the same tree can be read as indented rows, because rows are better for finding what needs attention ([RESEARCH.md](RESEARCH.md) 4.4).
 - **Zooming never loses the selection.**
 

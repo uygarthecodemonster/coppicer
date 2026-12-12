@@ -243,7 +243,7 @@ What strategy, colony and factory games do to keep hundreds of units commandable
 | Game pattern | In Conductor |
 |---|---|
 | Idle-worker button with a count | A "Needs you" counter that cycles through waiting agents and disappears at zero |
-| Space jumps to the last alert | One key walks the attention queue, newest first |
+| Space jumps to the last alert | One key walks the attention queue |
 | Control groups | Saved selections of teams on number keys; double-press focuses the view |
 | Type select and Tab subgroups | Select all agents in one state or role, then command them together |
 | Supply cap | Agent-count and spend caps always visible as used and remaining |
