@@ -4,7 +4,7 @@
 
 repo-pulse watches; Conductor acts. This document is the whole agreement between them. It is deliberately small.
 
-What was checked: on 2026-12-12 the repo-pulse repository (`../repo-pulse`, read only, at commit `6eee056`) contains its design research and mockup data, and no server, API or hooks yet. So nothing here describes existing behaviour. Field names on the repo-pulse side follow its mockup data where that exists (`needs`, `repos`, `agents`) and are otherwise proposals for repo-pulse to accept or rename. Section 8 lists what must be settled when repo-pulse defines its API.
+What was checked: on 2026-12-12 the repo-pulse repository (`../repo-pulse`, read only) was at commit `bd1784c`, with uncommitted changes to its mockup data, so its own design phase is still moving. It contains design research, a design direction and static mockups with synthetic data, and no server, API or hooks yet. So nothing here describes existing behaviour. Field names on the repo-pulse side follow its mockup data where that exists (`needs`, `repos`, `agents`) and are otherwise proposals for repo-pulse to accept or rename. Section 8 lists what must be settled when repo-pulse defines its API.
 
 ## 1. Principles
 
