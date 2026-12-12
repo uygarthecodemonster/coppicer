@@ -38,6 +38,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 7 | Kill switch | Always available | Not configurable | Operating-system job |
 | 8 | Trace | Every tool call and decision | Not configurable | Hook and worker |
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
+| 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
 
 "Ceiling" is the highest value the operator can set from the interface. The mockups show a team whose caps the operator raised (a $15 mission, 16 live agents), so that the meters are visible near their limits.
 
@@ -190,10 +191,29 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **Weakness.** A script the agent runs can open files directly, past file-tool rules. Commands that can reach the network include ordinary-looking ones (a DNS lookup was used to exfiltrate an env file in CVE-2025-55284), which is why the allowlist is short and specific instead of a list of things to block.
 
+## 10. Only the operator can command Conductor
+
+**Rule.** Every request that changes anything (starting a mission, answering an approval, raising a cap, releasing a hold, merging, changing a setting) is accepted only from the operator's own signed-in browser session. An agent cannot approve its own request.
+
+**Why.** Limits 6 and 7 mean nothing if the thing they wait for can be forged. So the web app must check who is calling: its routes for creating missions and deciding approvals must accept nothing merely because it reached the port. Two callers matter:
+
+- **An agent's own commands.** An allowlisted test or build command runs the project's code, which can send a request to `127.0.0.1` and approve the request its own agent is waiting on.
+- **Any web page.** A page in the operator's browser can send a simple cross-site request to a local address without asking.
+
+**How, in layers.**
+
+1. **Loopback only.** The web app listens on `127.0.0.1`, not on every interface.
+2. **Host and origin are checked** on every request. A request whose `Host` is not Conductor's own address, or whose `Origin` is another site, is refused. This stops other pages and DNS rebinding.
+3. **An operator session.** On first start Conductor prints a one-time pairing code in the terminal it was started from. Entering it in the browser sets a session cookie (HTTP-only, same-site strict). Conductor stores only a hash. Every changing request needs the session; reads of content need it too.
+4. **Nothing of the session is in an agent's reach by design.** It is not in the environment, not in a file Conductor writes, and not in any prompt.
+5. **Decisions are traced with their origin.** An approval or a cap change records the session that made it, so a decision that did not come from the interface stands out.
+
+**Weakness.** This closes the cheap paths, not every path. On native Windows a shell command runs with the operator's account rights, so code an agent runs could in principle read the browser's cookie store or write to Conductor's database file directly. Both are denied to file tools and are in the never-allowed set for shell commands, but that is a rule about commands, not a wall. The stronger isolation mode, where the agent's processes cannot reach the database, the browser profile or the loopback port, is what makes this limit robust.
+
 ## Nothing starts by itself
 
 A coding mission starts only when the operator confirms it in Conductor. A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions in the first version.
 
 ## Checking that the limits hold
 
-Each limit gets recorded tests before any live run, as `AGENTS.md` requires for new work: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.
+Each limit gets recorded tests before any live run, as `AGENTS.md` requires for new work: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill, and a changing request refused for a missing session, a foreign origin and a foreign host. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.

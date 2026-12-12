@@ -264,6 +264,7 @@ What is new:
 - A **`Formation`** model: the saved team shapes.
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `conductor` tool server.
 - **Admission** and the budget meter.
+- **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
 - **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
 - **Web routes**: the all-projects view, a project view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
 
@@ -286,7 +287,7 @@ Each phase is a set of small branches off `main`, and leaves `main` green. Each 
 ```mermaid
 flowchart TD
   P0["Phase 0: design<br/>(this branch)"]
-  P1["Phase 1: one agent, one worktree<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
+  P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks"]
   P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
@@ -299,7 +300,7 @@ flowchart TD
 
 | Phase | Adds | Proof before moving on |
 |---|---|---|
-| 1 | One agent in one worktree, with the full safety set | Recorded tests of the driver path: a normal run, a denied action, a budget stop, a kill, a restart. One minimal live run, proposed with a cost estimate and run only if approved |
+| 1 | One agent in one worktree, with the full safety set | Recorded tests of the driver path: a normal run, a denied action, a budget stop, a kill, a restart. Tests that the local API refuses a changing request without the operator's session. One minimal live run, proposed with a cost estimate and run only if approved |
 | 2 | Spawning, inheritance, merging | Recorded tests of a three-level tree, including a refused spawn at each cap, a merge conflict, and a child failing while siblings continue |
 | 3 | The interface chosen from the mockups, and the repo-pulse contract | The mockup checklist applied to the real screens; contract tests on both sides |
 | 4 | A stronger isolation mode and the lenses that were deferred | A review of real approvals: how many fired, how many were denied |

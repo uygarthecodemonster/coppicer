@@ -85,12 +85,12 @@ http://127.0.0.1:3000/missions/new?repo=northwind%2Fledger-api&task=Fix%20the%20
 **What the link does: it fills in a form, and nothing else.**
 
 - Opening the link is a `GET` that renders the form. It creates no mission, no draft, no worktree and no database row.
-- A mission starts only when the operator presses the confirm button in Conductor, after choosing a formation and seeing the budget. That is a same-origin `POST` protected by a token.
+- A mission starts only when the operator presses the confirm button in Conductor, after choosing a formation and seeing the budget. That is a same-origin `POST` that needs the operator's session ([SAFETY.md](SAFETY.md) limit 10).
 - The form states where its contents came from ("Prefilled from repo-pulse, item n4") and the task text is editable.
 - **The link cannot choose** a formation, a budget, a model, a base branch or any limit. Parameters with those meanings do not exist, and unknown parameters are ignored. There is no "start now" parameter and there never will be.
 - The task text is shown to the operator as untrusted text. It becomes part of a prompt only as the operator leaves it.
 
-Why this is strict: any web page can make a browser open a `127.0.0.1` address. If a `GET` could start work, a hostile page could send agents into the operator's repositories. With a form-only `GET` and a token-protected `POST`, it cannot. Conductor also binds to the loopback address only and rejects requests whose `Host` is not its own.
+Why this is strict: any web page can make a browser open a `127.0.0.1` address. If a `GET` could start work, a hostile page could send agents into the operator's repositories. With a form-only `GET` and a `POST` that needs the operator's session, it cannot. Conductor will also bind to the loopback address only and refuse requests whose `Host` or `Origin` is not its own. The current app does none of this yet; it is the first item of phase 1 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Keeping the URL small is also a privacy rule: URLs end up in browser history. The link carries a short task and an id; details are fetched by `ref`.
 
@@ -209,7 +209,7 @@ For anything in "Your turn", repo-pulse links to Conductor: `http://127.0.0.1:<p
 
 - repo-pulse starting, stopping, approving or steering agents.
 - Conductor writing anything into repo-pulse.
-- A shared database, shared tokens or any authentication between the two (both are loopback-only and run as the operator).
+- A shared database, shared tokens or any authentication between the two. Both are loopback-only and run as the operator; Conductor's own operator session ([SAFETY.md](SAFETY.md) limit 10) is not shared with repo-pulse, which only ever opens a form.
 - Agents reading repo-pulse through MCP.
 - Anything on another machine.
 
