@@ -179,7 +179,7 @@ The rule behind the slot column: **an agent holds a live slot while it is runnin
 
 In the mockups' team, four working agents, one waiting for approval and one stuck hold the six slots, which is why `webhooks` is queued.
 
-The mockups were drawn with ten of these states. Waiting on its team, Held and Stopped were added after review and are not in them yet. They also show the earlier approval rule, in which a worker's request goes straight to the operator.
+The mockups were drawn with ten of these states. Waiting on its team, Held and Stopped were added after review and are not in them yet. Directions A and C also show the earlier approval rule, in which a worker's request goes straight to the operator. Direction B was redrawn to show a request arriving through the lead.
 
 ### How they surface
 

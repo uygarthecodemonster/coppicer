@@ -10,7 +10,7 @@ Three visual directions show the same three views from the same data, so they ca
 | `b-flight-strips/` | Dense rows on a quiet field, colour only for what needs the operator, an outline with a time lane |
 | `c-living-tree/` | The tree as a drawing that grows left to right, at three levels of detail |
 
-Each has `overview.html` (all projects), `project.html` (one project with its live team tree) and `agent.html` (one agent with its approval request). Add `?theme=light` or `?theme=dark` to the address, or use the toggle on the page.
+Each has `overview.html` (all projects), `project.html` (one project with its live team tree) and `agent.html` (one agent with its approval request). Direction B shows that request arriving through the team's lead, which is the rule in [SAFETY.md](../SAFETY.md) limit 6. A and C were drawn before that rule and show the worker asking the operator directly. Add `?theme=light` or `?theme=dark` to the address, or use the toggle on the page.
 
 The critique against the research, and the recommendation, are in [REVIEW.md](REVIEW.md). The screenshots it refers to are in `screenshots/`.
 

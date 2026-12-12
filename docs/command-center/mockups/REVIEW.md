@@ -198,7 +198,7 @@ These fail in every direction and go into the first build, whichever direction i
 7. A first-run state: no projects, no teams, no keys learned (question 28).
 8. A test with more data: twenty projects, a twelve-agent mission, three missions at once.
 9. The states added after the mockups were drawn: Waiting on its team, Held and Stopped ([CONCEPT.md](../CONCEPT.md) section 5). The mockups show ten of the thirteen.
-10. The approval chain. The mockups show a worker asking the operator directly. Under the rule adopted afterwards ([SAFETY.md](../SAFETY.md) limit 6), the request arrives from the lead, names the worker, carries what each agent above it recommended, and offers "approve for the team" among the answers.
+10. The approval chain. A and C show a worker asking the operator directly. Under the rule adopted afterwards ([SAFETY.md](../SAFETY.md) limit 6), the request arrives from the lead, names the worker, carries what each agent above it recommended, and offers "approve for the team" among the answers. B was redrawn to show this after the scoring: its queue says which lead is asking, its outline says who passed a request up, and its approval view puts each answer beside what it does. The scores above were not redone for the redrawn views.
 11. A project with several teams. The mockups' project has one, so the project level of the four zoom levels is not drawn.
 
 ## What could make this wrong
