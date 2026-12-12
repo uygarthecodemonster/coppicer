@@ -103,4 +103,4 @@ Names that were considered and rejected because the same idea is already in use 
 
 ### If the name changes
 
-Renaming is cheap now and expensive later. The cost today is the `@conductor/*` package scope, the UI strings, the installer scripts and the environment-variable prefix in the repo-pulse contract. The contract is not built yet, so its prefix should be decided together with the name, before repo-pulse implements it. This is one of the open questions for the operator.
+Renaming is cheap now and expensive later. The cost today is the `@conductor/*` package scope, the UI strings, the installer scripts and the environment-variable prefix in the repo-pulse contract. The contract is not built yet, so its prefix should be decided together with the name, before repo-pulse implements it. This is the first of the decisions listed in [README.md](README.md).

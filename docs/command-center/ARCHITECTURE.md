@@ -326,7 +326,7 @@ flowchart TD
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>repo-pulse read, deep link, swarm marks"]
   P4["Phase 4: hardening<br/>stronger isolation mode,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 
-  P0 -->|operator picks direction,<br/>name and open questions| P1
+  P0 -->|operator settles the decisions<br/>listed in README.md| P1
   P1 -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2
   P2 -->|a three-level mock tree and<br/>one approved small live tree| P3
   P3 -->|operator runs it daily| P4

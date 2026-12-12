@@ -1,0 +1,42 @@
+# Command center: phase 0
+
+Research and design for turning Conductor into a command center for real coding agents across the operator's projects. Nothing here is built, and no application code was changed.
+
+## The documents
+
+| Document | What it answers |
+|---|---|
+| [RESEARCH.md](RESEARCH.md) | What exists, what works and what fails: six topics, every claim with a link |
+| [COMPETITORS.md](COMPETITORS.md) | How nine tools compare, what to do differently, the positioning, the name clash |
+| [CONCEPT.md](CONCEPT.md) | The game: metaphor, verbs and keys, the loop, four zoom levels, the state table |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; what is reused; the migration path |
+| [SAFETY.md](SAFETY.md) | Ten limits, each with its default, its reason, its mechanism and its weakness |
+| [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: three reads, one link, three markers |
+| [mockups/](mockups/README.md) | Three visual directions as static pages, with [screenshots](mockups/screenshots/) |
+| [mockups/REVIEW.md](mockups/REVIEW.md) | The directions scored against the research, and the recommendation |
+
+## Where it stands
+
+- **Recommended direction:** B, the flight strips, as the frame, with C's tree as a second lens on the team view and A's command card. Reasons and risks are in [mockups/REVIEW.md](mockups/REVIEW.md).
+- **Positioning:** Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can approve a risky action, merge the result or push.
+- **Name:** "Conductor" is the name of the closest competitor. Five alternatives were checked on npm and GitHub; Fieldmarshal is recommended ([COMPETITORS.md](COMPETITORS.md)).
+
+## Decisions needed before phase 1
+
+The five that change the most:
+
+1. **The name.** Keep "Conductor" or rename. It sets the package scope and the environment-variable prefix in the repo-pulse contract, so it should be settled before repo-pulse builds its side.
+2. **How agents sign in, and what "spend" means.** An API key gives billed, capped dollars. A Claude plan login may not be permitted for this use and makes the dollar figure notional, so the token cap becomes the real one ([ARCHITECTURE.md](ARCHITECTURE.md) section 2).
+3. **Isolation on this Windows laptop.** Native Windows has no command sandbox, so an allowed shell command runs with the operator's full account rights and several limits are rules, not walls. The alternative is to require WSL2 or a container from the first agent, at the cost of setup ([SAFETY.md](SAFETY.md), "What cannot be promised").
+4. **How work lands, and the default caps.** As designed, the result is a local branch with an evidence packet, and the operator merges and pushes by hand. The defaults are $10 a mission, $25 a day, 12 agents, depth 3. Both are choices about how much the operator wants to do personally.
+5. **The interface.** Whether to accept the recommended direction, which lens the team view opens on (outline or tree), and whether to try a clickable version with demo data before any agent is wired up.
+
+Smaller points to settle are listed where they arise: eight experiments in [ARCHITECTURE.md](ARCHITECTURE.md) section 9, and six contract questions in [INTEGRATION.md](INTEGRATION.md) section 8.
+
+## What was and was not checked
+
+- The documents were reviewed once by an independent reader, who was given the files and not the author's conclusions. Its findings were fixed in commits that begin with `fix(`.
+- The mockups were scored by reading screenshots. No one has used them, and nothing in them is wired.
+- Names were checked on npm and GitHub only. Trademarks and domains were not.
+- External links were read during the research. They were not re-checked afterwards.
+- `pnpm build` and `pnpm test` were not run, because no application code changed.
