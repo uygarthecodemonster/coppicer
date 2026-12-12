@@ -205,7 +205,7 @@ Six caps per mission, plus a turn cap per agent. Defaults are in [SAFETY.md](SAF
 - **Time is not divided**, because children run in parallel: four thirty-minute children do not cost their parent two hours. The mission has one deadline in wall-clock time, which stops only while the mission is held. Each agent also has a cap on its own running time, which counts only while its session is working, not while it waits for the operator, for other agents or for a slot. A spawned agent gets 30 minutes unless its parent asks for more, and never more than the mission has left. The lead has the mission's time.
 - A child's level is its parent's plus one. At the depth cap, `may_spawn` is false and the spawn tool is not offered.
 
-So the whole tree stays inside the mission's cap by construction, and no agent can spend what its parent could not.
+So the caps handed out never add up to more than the mission's cap, and no agent is given what its parent did not have. Actual spend can still pass a cap by a small amount, as described below.
 
 **What happens at a cap**
 
@@ -217,7 +217,7 @@ So the whole tree stays inside the mission's cap by construction, and no agent c
 | Depth or total agents | The spawn is refused with the reason |
 | Live agents | The new agent queues |
 
-**Estimates and overshoot.** The SDK's cost figure is a client-side estimate checked after each response, so an agent can overshoot its slice by one response. Conductor therefore treats its own meter as the authority, labels spend as estimated in the interface, and holds the mission at the cap even when individual agents have room left.
+**Estimates and overshoot.** The SDK's cost figure is a client-side estimate checked after each response. An agent can therefore pass its slice by one response, and a mission can pass its cap by one response for each agent that is live at that moment (six by default). Conductor treats its own meter as the authority, labels spend as estimated in the interface, and holds the mission at the cap even when individual agents have room left.
 
 ## 6. Results: how work flows back up
 

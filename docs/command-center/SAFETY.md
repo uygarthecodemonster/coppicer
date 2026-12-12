@@ -17,7 +17,7 @@ Stated first, because a safety document that hides its gaps is worse than none.
 - **A git worktree is not a sandbox.** It separates files in a folder. It does not separate processes, the network, credentials, the local database or the shared `.git` folder.
 - **On native Windows, Claude Code has no built-in command sandbox.** It exists on macOS, Linux and WSL2. On the operator's laptop, a shell command that is allowed to run does so with the operator's full account rights.
 - **Text rules on shell commands are not a boundary.** The Claude Code documentation says so, and lists ways around a `git push` rule.
-- **Cost figures are estimates**, checked after each response. A cap can be overshot by one response.
+- **Cost figures are estimates**, checked after each response. A cap can be overshot by one response for each live agent.
 
 The consequence for the design: every limit below is built in layers, the shell is treated as the dangerous tool it is (few commands run without asking), and a stronger isolation mode (WSL2 with the sandbox on, or a container that mounts only the worktree, with no network and no credentials) is planned for unattended use. Until that exists, Conductor should not be left running large teams unwatched.
 
@@ -80,7 +80,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **How.**
 
-- A child's budget is reserved from its parent's remainder at spawn, so the tree cannot exceed the mission cap by construction.
+- A child's budget is reserved from its parent's remainder at spawn, so the caps handed out never add up to more than the mission's cap.
 - Each session also carries the SDK's own money and turn caps as a second line.
 - Conductor meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
 - Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
@@ -90,7 +90,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes with no file change and no checklist progress, holds the agent as Stuck. A loop is stopped before it reaches the money cap.
 
-**Weakness.** Spend is an estimate and can overshoot by one response. The interface labels it as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Conductor.
+**Weakness.** Spend is an estimate, and it is checked after each response. A mission can therefore pass its cap by one response for each agent that was live at that moment: up to six by default. The interface labels spend as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Conductor.
 
 ## 4. Agents work only in their own worktree
 
