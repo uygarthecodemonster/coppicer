@@ -254,6 +254,74 @@ What strategy, colony and factory games do to keep hundreds of units commandable
 | Overlays | One-key lenses over the same tree: state, spend, age, files touched |
 | Pause with queued orders | A global hold; orders given while held run on release |
 
+## 4. Node and graph interfaces
+
+What makes a live, growing tree readable, and which layout suits it. Pages were read through a summarising tool plus four papers read directly.
+
+### 4.1 What makes a growing tree readable
+
+- **Stable positions.** Preserving the viewer's mental map means keeping orthogonal ordering (left of, above) and proximity; it matters most for diagrams that do not fit one screen ([Domrös and von Hanxleden](https://rtsys.informatik.uni-kiel.de/~biblio/downloads/papers/diagrams24b.pdf)). Online graph drawing aims for a layout that is good now and consistent with what came before ([Frishman and Tal](https://www.ee.technion.ac.il/~ayellet/Ps/OnlineGD.pdf)).
+- **One growth direction.** Blender puts inputs left and outputs right ([Blender manual](https://projects.blender.org/blender/blender-manual/raw/branch/main/manual/interface/controls/nodes/parts.rst)). SpaceTree matches orientation to meaning ([SpaceTree](https://obj.umiacs.umd.edu/spacetree/2002-05.pdf)).
+- **Straight, aligned edges.** A widely used Unreal style guide says to align wires, not nodes ([Allar](https://github.com/Allar/ue5-style-guide)). Git graph tools keep each branch in a fixed straight lane because it is easier to follow ([Vigier](https://pvigier.github.io/2019/05/06/commit-graph-drawing-algorithms.html)).
+- **Grouping with breadcrumbs.** Unreal comment boxes move nodes together and their labels scale with zoom ([Epic](https://dev.epicgames.com/documentation/en-us/unreal-engine/comments-in-unreal-engine)); Blender node groups and ComfyUI subgraphs hide complexity behind a breadcrumb or navigation bar ([Blender manual](https://projects.blender.org/blender/blender-manual/raw/branch/main/manual/interface/controls/nodes/groups.rst), [ComfyUI](https://docs.comfy.org/interface/features/subgraph)).
+- **Collapse with a summary.** SpaceTree replaces a branch that does not fit with an icon whose shape encodes its depth and size ([SpaceTree](https://obj.umiacs.umd.edu/spacetree/2002-05.pdf)). Temporal folds repeated events into one line with a count ([Temporal](https://temporal.io/blog/the-dark-magic-of-workflow-exploration)). Honeycomb shows a dependent count per parent span ([Honeycomb](https://docs.honeycomb.io/reference/honeycomb-ui/query/trace-waterfall)).
+- **Colour means state, with a second signal.** Temporal uses colour plus line style (solid, dashed) for failed, retrying, pending and completed ([Temporal](https://temporal.io/blog/the-dark-magic-of-workflow-exploration)); GitHub Actions puts a status icon beside each job ([GitHub](https://docs.github.com/en/actions/how-tos/monitor-workflows/use-the-visualization-graph)).
+- **Level of detail by zoom.** Semantic zoom changes an object's appearance as well as its size: dot, box, labelled box, full text ([Pad++](https://www.cs.umd.edu/projects/hcil/pad++/papers/jvlc-96-pad/zoom-6.html)).
+- **Animated transitions with stable keys.** Object constancy lets a viewer track an element through a change ([Bostock](https://bost.ocks.org/mike/constancy/)); experiments found animated transitions can improve perception of changes ([Heer and Robertson](https://idl.uw.edu/papers/animated-transitions)). FLIP animates layout changes cheaply ([Lewis](https://aerotwist.com/blog/flip-your-animations/)).
+
+### 4.2 What goes wrong at scale
+
+- **Spaghetti.** Unreal users describe large graphs as unreadable tangles and warn that collapsed nodes hide flow while debugging ([forum](https://forums.unrealengine.com/t/spaghetti-what-can-we-do-about-it-messy-blueprints/13336)).
+- **Hairballs.** Obsidian users say the global graph cannot be acted on and becomes crowded ([forum](https://forum.obsidian.md/t/whats-the-point-of-the-graph-view-how-are-you-using-it/71316)).
+- **Slow canvases.** n8n users report slowness from about 50 nodes ([forum](https://community.n8n.io/t/ui-very-slow-with-more-than-100-nodes/8236)); React Flow warns that shadows, gradients and animations hurt at high node counts ([React Flow](https://reactflow.dev/learn/advanced-use/performance)).
+- **Big cards and wasted space.** Plain node-link trees leave the root side empty and can fill a screen before 100 nodes ([SpaceTree](https://obj.umiacs.umd.edu/spacetree/2002-05.pdf)). Mind-map users complain about oversized automatic spacing ([Miro](https://community.miro.com/ideas/more-compact-mind-map-adjustable-spacing-buffer-6805)).
+- **Layout jumps.** Users of automatic layout report everything being rearranged after one added edge ([reaflow](https://github.com/reaviz/reaflow/discussions/239)).
+
+### 4.3 Layout algorithm and library
+
+| Algorithm or library | Variable node size | Stability when growing | Notes |
+|---|---|---|---|
+| `d3.tree` (Reingold-Tilford, Buchheim) | No | Deterministic | One node size for all ([d3](https://d3js.org/d3-hierarchy/tree)) |
+| `d3-flextree` (van der Ploeg) | Yes | Deterministic | Compact with varied node heights ([paper](https://ir.cwi.nl/pub/21856), [library](https://github.com/Klortho/d3-flextree)); licence WTFPL |
+| dagre | Yes | None documented | For the day the structure stops being a tree ([wiki](https://github.com/dagrejs/dagre/wiki)) |
+| elkjs layered | Yes | Model-order and interactive options | Large, asynchronous, complex ([ELK](https://eclipse.dev/elk/reference/options/org-eclipse-elk-interactive.html)) |
+| d3-force | Yes | Poor | Iterative; produces the hairball |
+
+- Tidy-tree rules give predictability: no crossings, parents centred over children, identical subtrees drawn identically ([Mill](https://llimllib.github.io/pymag-trees/)).
+- React Flow is a renderer with no built-in layout, MIT ([repo](https://github.com/xyflow/xyflow)). tldraw suits free-form canvases and needs a licence key in production ([tldraw](https://tldraw.dev/community/license)).
+
+How to keep it stable (design inference from the above):
+
+- Order children by spawn time and never re-sort. A new child is always the last sibling, so only later subtrees move, in one direction.
+- Draw left to right with siblings stacked downward. Depth never moves a node sideways, and growth pushes content down like a list.
+- Reserve placeholder slots when the planned child count is known.
+- Key every node by agent id; animate moves; fade new nodes in at their final position.
+- Keep the selected node fixed on screen by adjusting the camera after each relayout.
+- Collapse finished subtrees to a count, but never one that holds a waiting or failed node.
+
+### 4.4 When a node-link canvas is the wrong tool
+
+- **"What is running, what needs me" is a search over attributes, not a structure question.** Airflow makes its grid the primary interface for task states and keeps the graph for dependencies ([Airflow](https://airflow.apache.org/docs/apache-airflow/3.0.6/ui.html)).
+- **Indented outlines hold up.** In a controlled comparison, a file-explorer tree performed very well and no tree visualisation clearly beat it ([Kobsa](https://ics.uci.edu/~kobsa/papers/2004-InfoVis-kobsa.pdf)). An eye-tracking study found indented lists better for finding and graphs better for understanding relationships ([Fu, Noy and Storey](https://www.semantic-web-journal.net/content/eye-tracking-user-experience-evaluation-ontology-visualization-techniques-1)). Rows append, so nothing jumps.
+- **Timelines answer "how long" and "stuck".** Temporal's timeline updates live and shows pending work at a glance ([Temporal](https://temporal.io/blog/the-dark-magic-of-workflow-exploration)).
+- **Icicles suit cost per subtree**; treemaps did clearly worst in one comparison ([Woodburn et al.](https://ar5iv.labs.arxiv.org/html/1908.01277)).
+- **Node-link is right for topology and steering**: who spawned whom, where to prune ([SpaceTree](https://obj.umiacs.umd.edu/spacetree/2002-05.pdf)).
+
+### 4.5 Free-form versus automatic layout
+
+- Manual placement gives control but is a burden; on a tree that grows by itself, the user cannot keep up ([Domrös and von Hanxleden](https://rtsys.informatik.uni-kiel.de/~biblio/downloads/papers/diagrams24b.pdf)).
+- Automatic layout is effortless, but a naive relayout breaks the mental map.
+- The middle path: automatic layout with stable ordering, plus limited overrides (collapse, focus, fit).
+
+### What this means for Conductor
+
+- Two synchronised views of one tree: an outline with state, for "what needs me", and a node-link tree, for structure and steering. Neither replaces the other.
+- A left-to-right tidy tree with variable node sizes, children in spawn order, never re-sorted.
+- No dragging of nodes in the first version.
+- Small nodes. Long text belongs in a side panel.
+- Colour for state only, backed by an icon and line style.
+- A timeline view is the natural third lens, later.
+
 ## 5. Human-in-the-loop safety
 
 Three findings shape everything in [SAFETY.md](SAFETY.md):
