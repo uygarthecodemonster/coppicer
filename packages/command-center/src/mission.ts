@@ -79,12 +79,12 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps, check: null };
   }
 
-  // "Done" is accepted only if the project's check agrees. A check held for the operator leaves the lead's word
-  // standing, and the account says it was not checked.
+  // "Done" is accepted only if the project's check passes. "Complete" means Conductor's checks passed (section 4), so a
+  // check that was held, stopped or never ran leaves the mission not completed, with the account saying why.
   const check = outcome.state === "done" && request.check
     ? await runCheck({ worktree: lead.path, baseCommit: lead.baseCommit, ...request.check, signal: request.signal })
     : null;
-  const checkFailed = check !== null && check.state !== "passed" && check.state !== "held";
+  const checkFailed = check !== null && check.state !== "passed";
   const ending: MissionEnding = outcome.state !== "done" || checkFailed ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
   const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
   const onBranch = commits === 0
@@ -97,7 +97,7 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     : `Conductor checked that the work is committed on the branch. ${check.summary}`;
   // The lead's own words are used only when the run ended the way the lead said. Otherwise the reason is Conductor's.
   const how = checkFailed
-    ? `The lead reported done, but the check did not agree. ${check.summary}`
+    ? `The lead reported done, ${checkWords(check)} ${check.summary}`
     : outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}: ${outcome.report.summary}` : outcome.reason;
   const account = ending === "complete"
     ? `Complete. The lead reported done with nothing left out. ${onBranch} ${verified}`
@@ -106,4 +106,19 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
       : `Not completed. ${how} ${onBranch}${left}`;
 
   return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps, check };
+}
+
+/** How the lead's "done" and the check's result relate, for a check that did not pass. */
+function checkWords(check: CheckResult): string {
+  switch (check.state) {
+    case "failed":
+      return "but the check did not agree.";
+    case "held":
+      return "but the work is not checked yet.";
+    case "timed_out":
+    case "stopped":
+      return "but the check did not finish, so the work is not checked.";
+    default:
+      return "but the check could not run, so the work is not checked.";
+  }
 }

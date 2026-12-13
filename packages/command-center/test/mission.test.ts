@@ -180,7 +180,7 @@ describe("the project's check at the end of a mission", () => {
     expect(result.account).toBe(`Not completed. The lead reported done, but the check did not agree. Conductor ran node check.cjs in the worktree and it failed (exit 1). Its last line: "FAIL refunds: expected 2, got 1". 1 commit on ${BRANCH} changes 2 files.`);
   });
 
-  it("holds the check when the lead changed what defines it, and says the work is not checked", async () => {
+  it("holds the check when the lead changed what defines it, and does not call the work complete", async () => {
     const check = withCheck("console.log('ok');\n");
     const result = await mission([
       ...work.slice(0, 2),
@@ -188,9 +188,16 @@ describe("the project's check at the end of a mission", () => {
       { do: "commit", message: "refunds: add the adapter" },
       done,
     ], { check });
-    expect(result.ending).toBe("complete");
+    expect(result.ending).toBe("not_completed");
     expect(result.check).toMatchObject({ state: "held", changedDefinitions: ["package.json"] });
-    expect(result.account).toContain("Conductor did not run node check.cjs: the agent changed package.json, which decides what it does, so it waits for your approval.");
+    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Conductor did not run node check.cjs: the agent changed package.json, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
+  });
+
+  it("says the work is not checked, not that the check disagreed, when the check did not finish", async () => {
+    const check = { ...withCheck("setTimeout(() => {}, 60000);\n"), timeoutMs: 1_500 };
+    const result = await mission([...work, done], { check });
+    expect(result.ending).toBe("not_completed");
+    expect(result.account).toMatch(/^Not completed\. The lead reported done, but the check did not finish, so the work is not checked\. node check\.cjs did not finish within 2 seconds and was stopped/);
   });
 
   it("does not run the check when the lead did not report done", async () => {
