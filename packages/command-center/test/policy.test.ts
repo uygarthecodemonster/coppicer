@@ -97,8 +97,11 @@ describe("shell commands that run without asking", () => {
       ["git config --get user.email", "allow git.read"],
       ["git config get user.name", "allow git.read"],
       ["git add src/refunds.ts", "allow git.local"],
-      ["git add -A", "allow git.local"],
-      ["git add .", "allow git.local"],
+      // This worktree holds escape/, a link to the folder above it, and git add -A would stage what is there (git-add.test.ts
+      // has the ordinary case).
+      ["git add -A", "ask shell.outside (outside)"],
+      ["git add .", "ask shell.outside (outside)"],
+      ["git add src", "allow git.local"],
       ["git commit -m \"refunds: add the adapter\"", "allow git.local"],
       ["git commit -am \"wip\"", "allow git.local"],
       ["git commit -m \"fix: handle the 'empty' case\" -m \"Body with a $ sign and (parens).\"", "allow git.local"],
@@ -115,7 +118,7 @@ describe("shell commands that run without asking", () => {
       ["git reset", "allow git.local"],
       ["git reset HEAD src/refunds.ts", "allow git.local"],
       ["git status && git diff", "allow git.read"],
-      ["git add -A && git commit -m \"done\"", "allow git.local"],
+      ["git add src && git commit -m \"done\"", "allow git.local"],
       ["git add src/ && git commit -m \"refunds: move to the adapter\" && git log --oneline -3", "allow git.local+git.read"],
       ["git status | head -20", "allow git.read+shell.read"],
       ["git diff > changes.patch", "allow git.read+file.write"],
@@ -1246,7 +1249,7 @@ describe("ordinary work that the second review found refused", () => {
 
   it("a mention of a refused command in a message is only a mention", () => {
     expect(differences([
-      ["git add -A && git commit -m \"fix: retry git fetch on timeout\" && pnpm test 2>&1 | tee test.log", "ask shell.unlisted (other_command)"],
+      ["git add src && git commit -m \"fix: retry git fetch on timeout\" && pnpm test 2>&1 | tee test.log", "ask shell.unlisted (other_command)"],
       [`${heredoc("fix(policy): refuse git push in a substitution")} && tree src`, "ask shell.unlisted (other_command)"],
       ["! git push", "deny git.remote"],
     ], bash)).toEqual([]);

@@ -1475,7 +1475,7 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     return allow("git.local");
   }
   if (sub === "add") {
-    const problem = stagesUnnamed(words, long, cwd);
+    const problem = stagesUnnamed(words, long, cwd, state, context);
     if (problem) return problem;
   }
   if (GIT_LOCAL_WRITES.has(sub)) return allow("git.local");
@@ -1514,7 +1514,7 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
  * and a secret among them would be committed. The command alone cannot say which files those are, so git is asked:
  * it lists the untracked files the same pathspecs match (and the ignored ones too, with --force).
  */
-function stagesUnnamed(words: GitWords, long: (...names: string[]) => boolean, cwd: string): Verdict | null {
+function stagesUnnamed(words: GitWords, long: (...names: string[]) => boolean, cwd: string, state: ShellState, context: PolicyContext): Verdict | null {
   // -u stages only files git already tracks.
   if (words.letters.has("u") || long("update")) return null;
   const all = words.letters.has("A") || long("all", "no-ignore-removal");
@@ -1529,19 +1529,52 @@ function stagesUnnamed(words: GitWords, long: (...names: string[]) => boolean, c
     return fs.existsSync(full) && fs.statSync(full).isFile();
   };
   if (!all && named.every(oneFile)) return null;
+  // What git lists now is what it would stage only if nothing before it on the line changes the files or the ignore
+  // rules: rm .gitignore && git add -A would stage what the list said was ignored.
+  if (state.changed) {
+    return ask("git.unlisted-files", "other_command", "git add would stage files it does not name, after an earlier command on the line changed files, so what it stages cannot be listed beforehand. Run git add as a command of its own, or name the files.");
+  }
   const listed = specs.length === 0 ? [":/"] : specs;
-  const list = (extra: string[]) => gitSync(cwd, ["ls-files", "-z", "--others", "--exclude-standard", ...extra, "--", ...listed]).split("\0").filter(Boolean);
+  // The agent's git reads no global or system config (environment.ts), so neither does this list: an ignore file
+  // only the operator's own config names would hide a secret here that the agent's git add stages.
+  const agentLike = { GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: "1" };
+  // Names from the repository's top, so a secret known by its folder (.docker/config.json) is known from a subfolder.
+  const list = (extra: string[]) => gitSync(cwd, ["ls-files", "-z", "--full-name", "--others", "--exclude-standard", ...extra, "--", ...listed], { env: agentLike }).split("\0").filter(Boolean);
   let files: string[];
+  let top: string;
   try {
     files = [...list([]), ...(words.letters.has("f") || long("force") ? list(["--ignored"]) : [])];
+    top = gitSync(cwd, ["rev-parse", "--show-toplevel"], { env: agentLike });
   } catch (error) {
     const why = error instanceof GitError ? error.stderr.trim().split(/\r?\n/).pop() : String(error);
     return ask("git.unlisted-files", "other_command", `git add would stage files it does not name, and git could not list them (${why || "no message"}). Add your files by name.`);
   }
-  const secrets = files.filter((file) => secretKind(path.posix.normalize(file.replace(/^(\.\.\/)+/, ""))) !== null);
-  if (secrets.length === 0) return null;
-  const shown = secrets.slice(0, 5).join(", ") + (secrets.length > 5 ? ` and ${secrets.length - 5} more` : "");
-  return deny("file.secret", `Bash was refused: git add would stage ${shown}, which ${secrets.length === 1 ? "is a secret file" : "are secret files"}, and agents never commit those. Add your own files by name and leave ${secrets.length === 1 ? "it" : "them"} out.`);
+  const secrets = files.filter((file) => secretKind(file) !== null);
+  if (secrets.length > 0) {
+    const shown = secrets.slice(0, 5).join(", ") + (secrets.length > 5 ? ` and ${secrets.length - 5} more` : "");
+    return deny("file.secret", `Bash was refused: git add would stage ${shown}, which ${secrets.length === 1 ? "is a secret file" : "are secret files"}, and agents never commit those. Add your own files by name and leave ${secrets.length === 1 ? "it" : "them"} out.`);
+  }
+  // A link to a folder outside (a junction on Windows) would put files from there on the branch.
+  const home = canonicalThrough(context.worktree);
+  const seen = new Map<string, boolean>();
+  const outside = files.find((file) => {
+    const folder = path.dirname(path.resolve(top, file));
+    if (!seen.has(folder)) seen.set(folder, !isInside(canonicalThrough(folder), home));
+    return seen.get(folder);
+  });
+  if (outside) return ask("shell.outside", "outside", `git add would stage ${outside}, which is reached through a link to a folder outside your worktree. Add your files by name.`);
+  return null;
+}
+
+/** An empty git config file. git for Windows cannot open the null device as one. */
+let emptyConfig: string | null = null;
+function emptyGitConfig(): string {
+  if (emptyConfig === null || !fs.existsSync(emptyConfig)) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "conductor-git-"));
+    emptyConfig = path.join(folder, "empty.gitconfig");
+    fs.writeFileSync(emptyConfig, "");
+  }
+  return emptyConfig;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

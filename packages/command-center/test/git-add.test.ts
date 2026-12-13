@@ -42,4 +42,52 @@ describe("git add, by what git would really stage", () => {
     const verdict = decide({ id: "t", name: "Bash", input: { command: "git add -A" } }, { worktree: folder, allowedCommands: [] });
     expect(shown(verdict)).toBe("ask git.unlisted-files");
   });
+
+  it("reads what the agent's git would stage, as the review found it: no operator ignore file, names from the top, the line before it, links", () => {
+    const { repoPath } = fresh();
+    const local = { worktree: repoPath, allowedCommands: [] };
+    const add = (command: string, cwd?: string) => shown(decide({ id: "t", name: "Bash", input: { command }, ...(cwd ? { cwd } : {}) }, local));
+    commit(repoPath, ".gitignore", ".env\n", "ignore env");
+
+    // An ignore file named only in the operator's own git config does not hide a secret from the agent's git add.
+    const excludes = path.join(path.dirname(repoPath), "global-excludes");
+    fs.writeFileSync(excludes, "*.pem\n");
+    const globalConfig = process.env.GIT_CONFIG_GLOBAL!;
+    const before = fs.readFileSync(globalConfig, "utf8");
+    fs.writeFileSync(globalConfig, `[core]\n\texcludesFile = ${excludes.replace(/\\/g, "/")}\n`);
+    fs.writeFileSync(path.join(repoPath, "deploy.pem"), "key\n");
+    try {
+      expect(add("git add -A")).toBe("deny file.secret");
+    } finally {
+      fs.writeFileSync(globalConfig, before);
+      fs.rmSync(path.join(repoPath, "deploy.pem"));
+    }
+
+    // From a subfolder, a secret known by its folder is still known; an ordinary file with a secret-like name elsewhere is not one.
+    fs.mkdirSync(path.join(repoPath, ".docker"));
+    fs.writeFileSync(path.join(repoPath, ".docker", "config.json"), "{}\n");
+    expect(add("git add .", path.join(repoPath, ".docker"))).toBe("deny file.secret");
+    expect(add("cd .docker && git add .")).toBe("deny file.secret");
+    fs.rmSync(path.join(repoPath, ".docker"), { recursive: true });
+    fs.mkdirSync(path.join(repoPath, "src", "locales"), { recursive: true });
+    fs.writeFileSync(path.join(repoPath, "src", "locales", "auth.json"), "{}\n");
+    expect(add("git add .", path.join(repoPath, "src", "locales"))).toBe("allow git.local");
+
+    // A command before it on the line may change what is ignored, so the list made now would be wrong.
+    expect(add("rm .gitignore && git add -A")).toBe("ask git.unlisted-files");
+    expect(add("echo '!.env' >> .gitignore && git add -A")).toBe("ask git.unlisted-files");
+    expect(add("git status && git add -A")).toBe("allow git.read+git.local");
+
+    // Files reached through a link to a folder outside the worktree.
+    const elsewhere = path.join(path.dirname(repoPath), "elsewhere");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, "notes.txt"), "x\n");
+    let linked = true;
+    try {
+      fs.symlinkSync(elsewhere, path.join(repoPath, "escape"), "junction");
+    } catch {
+      linked = false;
+    }
+    if (linked) expect(add("git add -A")).toBe("ask shell.outside");
+  });
 });
