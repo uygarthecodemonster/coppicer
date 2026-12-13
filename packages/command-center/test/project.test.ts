@@ -57,6 +57,33 @@ describe("project settings", () => {
     expect(await fields(settings(repoPath, { include: [".env.example", "fixtures/seed.sql", "config/app.local.yaml"] }))).toEqual([]);
   });
 
+  it("refuses what the review found getting through: a worktree, a branch in another case, odd characters, folders and hidden names", async () => {
+    const { repoPath } = fresh();
+    run(repoPath, "branch", "dev");
+    const linked = path.join(path.dirname(repoPath), "linked-worktree");
+    run(repoPath, "worktree", "add", "--quiet", linked, "dev");
+    const [worktree] = await checkProjectSettings(settings(linked, { defaultBranch: "dev", include: [] }));
+    expect(worktree.field).toBe("path");
+    expect(worktree.problem).toContain("is a worktree of the repository at");
+
+    const [upper] = await checkProjectSettings(settings(repoPath, { defaultBranch: "MAIN", include: [] }));
+    expect(upper).toEqual({ field: "defaultBranch", problem: 'The repository has no local branch "MAIN". Did you mean main? Branch names are exact.' });
+
+    for (const checkCommand of ["pnpm test\u0000rm -rf .", "pnpm test\u001b[2J", "pnpm test\u2028rm"]) {
+      expect(await fields(settings(repoPath, { checkCommand, include: [] })), JSON.stringify(checkCommand)).toEqual(["checkCommand"]);
+    }
+    expect(await fields(settings(repoPath, { checkCommand: "pnpm test\t--run", include: [] }))).toEqual([]);
+
+    fs.mkdirSync(path.join(repoPath, "config"));
+    for (const entry of [".", "./", "config", "config/", "*", "config/*.json", "config/.env::$DATA", "config/ENV~1"]) {
+      expect(await fields(settings(repoPath, { include: [entry] })), entry).toEqual(["include"]);
+    }
+    for (const repo of ["acme/..", "acme/.", "acme-/ledger", "a--b/ledger", "-acme/ledger"]) {
+      expect(await fields(settings(repoPath, { repo, include: [] })), repo).toEqual(["repo"]);
+    }
+    expect(await fields(settings(repoPath, { repo: "acme-labs/ledger.api", include: [] }))).toEqual([]);
+  });
+
   it("lists every problem at once", async () => {
     expect(await fields(settings("nowhere", { repo: "x", checkCommand: "", ports: { from: 1, to: 2 }, include: [".env"] }))).toEqual(["repo", "path", "checkCommand", "include", "ports"]);
   });
