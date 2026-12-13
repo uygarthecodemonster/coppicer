@@ -19,6 +19,8 @@ import { git } from "./git.js";
  */
 
 export type CheckRequest = {
+  /** What the command is for, in its messages: the project's check (the default) or its setup command. */
+  purpose?: "check" | "setup";
   worktree: string;
   /** The commit the mission started from: what the definitions are compared with. */
   baseCommit: string;
@@ -27,6 +29,14 @@ export type CheckRequest = {
   env: Record<string, string>;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Files Conductor itself copied into the worktree just before, from the operator's checkout: not the agent's changes. */
+  preparedFiles?: string[];
+  /**
+   * True when every ignored file in the worktree was put there by Conductor's preparation (a new worktree, or one
+   * whose ignored files were cleared before it was prepared again). Then ignored files are not compared: what the
+   * setup command produced is not the agent's.
+   */
+  ignoredByConductor?: boolean;
 };
 
 export type CheckState = "passed" | "failed" | "timed_out" | "held" | "stopped" | "not_started";
@@ -113,6 +123,7 @@ function scriptFiles(worktree: string, tracked: string[]): string[] {
 
 export async function runCheck(request: CheckRequest): Promise<CheckResult> {
   const started = Date.now();
+  const purpose = request.purpose ?? "check";
   const result = (state: CheckState, summary: string, extra: Partial<CheckResult> = {}): CheckResult => ({
     state, command: request.command, exitCode: null, output: "", durationMs: Date.now() - started, changedDefinitions: [], summary, ...extra,
   });
@@ -126,8 +137,10 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
       ...names(await git(request.worktree, ["diff", "--name-only", "-z", "--no-renames", request.baseCommit])),
       ...names(await git(request.worktree, ["ls-files", "-z", "--others", "--exclude-standard"])),
       // Ignored files as well, folders the project ignores whole (node_modules) as one entry.
-      ...names(await git(request.worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).filter((name) => !name.endsWith("/")),
+      ...(request.ignoredByConductor ? [] : names(await git(request.worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).filter((name) => !name.endsWith("/"))),
     ];
+    const prepared = new Set((request.preparedFiles ?? []).map((file) => file.toLowerCase()));
+    changed = changed.filter((file) => !prepared.has(file.toLowerCase()));
     tracked = names(await git(request.worktree, ["ls-files", "-z"]));
   } catch (error) {
     return result("not_started", `Conductor did not run ${request.command}: it could not compare the worktree with the mission's start (${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}).`);
@@ -153,7 +166,7 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
         detached: process.platform !== "win32",
       });
     } catch (error) {
-      resolve(result("not_started", `Conductor could not start the check: ${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}.`));
+      resolve(result("not_started", `Conductor could not start the ${purpose}: ${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}.`));
       return;
     }
     const keep = (chunk: string) => {
@@ -198,7 +211,7 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
     };
     const conclude = () => {
       const left = lingering ? " Something it started was still running and holding its output; Conductor stopped waiting for it." : "";
-      if (why === "timed_out") finish(result("timed_out", `${request.command} did not finish within ${Math.round(request.timeoutMs / 1000)} seconds and was stopped, so the work is not checked.${left}`, { output, exitCode }));
+      if (why === "timed_out") finish(result("timed_out", `${request.command} did not finish within ${Math.round(request.timeoutMs / 1000)} seconds and was stopped, so ${purpose === "check" ? "the work is not checked" : "the worktree is not set up"}.${left}`, { output, exitCode }));
       else if (why === "stopped") finish(result("stopped", `${request.command} was stopped with the mission.${left}`, { output, exitCode }));
       else if (exitCode === 0) finish(result("passed", `Conductor ran ${request.command} in the worktree and it passed.${left}`, { output, exitCode }));
       else finish(result("failed", `Conductor ran ${request.command} in the worktree and it failed (exit ${exitCode ?? "unknown"}). ${lastLine(output, exitCode)}${left}`, { output, exitCode }));
