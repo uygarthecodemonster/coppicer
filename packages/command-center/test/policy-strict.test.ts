@@ -149,6 +149,44 @@ describe("the strict shell check", () => {
     ])).toEqual([]);
   });
 
+  it("reads patterns and option values the way the programs do, as the review found them", () => {
+    fs.writeFileSync(path.join(worktree, "auth.json"), "{}\n");
+    expect(decisions([
+      // A pattern where a value or grep's search text goes is still a pattern the shell expands.
+      ["grep --color x ?uth.json docs/notes.md", "ask shell.unrecognised"],
+      ["grep --color '' *", "ask shell.unrecognised"],
+      ["grep -A * -e ''", "ask shell.unrecognised"],
+      ["git status --porcelain *", "ask shell.unrecognised"],
+      // --color takes its value only after =, so the next word is what grep searches for.
+      ["grep --color TODO src/refunds.ts", "allow"],
+      ["grep --color=auto TODO src/refunds.ts", "allow"],
+      // The file -p shows patches for must be one the command names, not the value of an option.
+      ["git log -p --grep src/refunds.ts", "ask shell.unrecognised"],
+      ["git log -p --author src/refunds.ts", "ask shell.unrecognised"],
+      ["git log -p -- src/refunds.ts", "allow"],
+      ["git diff --stat src", "allow"],
+    ])).toEqual([]);
+    fs.rmSync(path.join(worktree, "auth.json"));
+  });
+
+  it("lets the read-only git and the separators the review found asking run", () => {
+    expect(decisions([
+      ["echo \"---\"", "allow"],
+      ["head -20 src/refunds.ts; echo ---; head -20 src/refunds.test.ts", "allow"],
+      ["git log -S \"roundHalf\" --oneline", "allow"],
+      ["git log -i --grep refund --oneline", "allow"],
+      ["git diff -M50% --stat", "allow"],
+      ["git diff --stat=200", "allow"],
+      ["git diff --ignore-cr-at-eol", "allow"],
+      ["git blame -w src/refunds.ts", "allow"],
+      ["git commit -s -m \"fix: x\"", "allow"],
+      ["git rev-list --count HEAD", "allow"],
+      ["git merge-base main HEAD", "allow"],
+      ["git ls-tree -r HEAD --name-only", "allow"],
+      ["git shortlog -sn", "allow"],
+    ])).toEqual([]);
+  });
+
   it("can be turned off, for the rules' own reading", () => {
     const interpreted = { ...context, shell: "interpreted" as const };
     expect(shown(decide({ id: "t", name: "Bash", input: { command: "grep -rn refund src" } }, interpreted))).toBe("allow shell.read");

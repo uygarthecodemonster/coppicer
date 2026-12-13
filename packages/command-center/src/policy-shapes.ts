@@ -21,6 +21,11 @@ type Shape = {
   long?: string[];
   /** Long options that take a value, after = or as the next word. */
   longValues?: string[];
+  /**
+   * Long options whose value is optional, so it is theirs only after =: grep --color x reads x as the pattern, and
+   * git diff --stat src takes src as a path. Given alone they take nothing.
+   */
+  optional?: string[];
   /** Whether a number may stand for an option: head -20, git log -5. */
   numeric?: boolean;
   /** What the words that are not options may be. */
@@ -41,7 +46,7 @@ const READERS: Record<string, Shape> = {
   cut: { values: "dfc", operands: "paths" },
   tr: { flags: "ds", operands: "text", least: 1, most: 2 },
   // Not -r or -R: a search through folders reaches files the command does not name. The Grep tool does that instead.
-  grep: { flags: "nivclLwxoEFHhsq", values: "ABCem", longValues: ["--color", "--colour"], operands: "pattern-then-paths" },
+  grep: { flags: "nivclLwxoEFHhsq", values: "ABCem", optional: ["--color", "--colour"], operands: "pattern-then-paths" },
   ls: { flags: "laAhtr1SFdR", operands: "paths" },
   diff: { flags: "uqw", values: "U", operands: "paths", least: 2, most: 2 },
   echo: { flags: "neE", operands: "text" },
@@ -65,25 +70,31 @@ const CHANGERS: Record<string, Shape> = {
 
 /** git's commands, each with its own shape. The other rules still decide what they may name and do. */
 const GIT: Record<string, Shape> = {
-  status: { flags: "sbvz", values: "u", long: ["--short", "--branch", "--long", "--no-renames", "--ignored", "--show-stash", "--ahead-behind", "--no-ahead-behind"], longValues: ["--porcelain", "--untracked-files"], operands: "paths" },
+  status: { flags: "sbvz", values: "u", long: ["--short", "--branch", "--long", "--no-renames", "--ignored", "--show-stash", "--ahead-behind", "--no-ahead-behind"], optional: ["--porcelain", "--untracked-files"], operands: "paths" },
   diff: {
-    flags: "wbRz", values: "U", numeric: false,
-    long: ["--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--cached", "--staged", "--no-color", "--check", "--no-renames", "--minimal", "--patience", "--histogram", "--ignore-all-space", "--ignore-space-change", "--summary", "--raw", "--exit-code", "--quiet", "--compact-summary", "--dirstat"],
-    longValues: ["--color", "--word-diff", "--diff-filter", "--unified", "--stat-width"],
+    flags: "wbRzM", values: "U",
+    long: ["--shortstat", "--numstat", "--name-only", "--name-status", "--cached", "--staged", "--no-color", "--check", "--no-renames", "--minimal", "--patience", "--histogram", "--ignore-all-space", "--ignore-space-change", "--ignore-cr-at-eol", "--ignore-blank-lines", "--no-ext-diff", "--summary", "--raw", "--exit-code", "--quiet", "--compact-summary"],
+    optional: ["--stat", "--dirstat", "--color", "--word-diff", "--diff-filter", "--unified", "--stat-width", "--find-renames"],
     operands: "paths",
   },
   log: {
-    flags: "p", values: "n", numeric: true,
-    long: ["--oneline", "--stat", "--graph", "--decorate", "--all", "--reverse", "--no-merges", "--merges", "--first-parent", "--name-only", "--name-status", "--shortstat", "--abbrev-commit", "--no-color", "--patch", "--follow", "--no-decorate"],
-    longValues: ["--format", "--pretty", "--max-count", "--since", "--until", "--after", "--before", "--author", "--grep", "--date", "--skip"],
+    flags: "piEM", values: "nSG", numeric: true,
+    long: ["--oneline", "--graph", "--all", "--reverse", "--no-merges", "--merges", "--first-parent", "--name-only", "--name-status", "--shortstat", "--abbrev-commit", "--no-color", "--patch", "--follow", "--no-decorate", "--pickaxe-regex", "--regexp-ignore-case", "--extended-regexp"],
+    longValues: ["--max-count", "--since", "--until", "--after", "--before", "--author", "--committer", "--grep", "--skip"],
+    optional: ["--format", "--pretty", "--date", "--stat", "--decorate"],
     operands: "paths",
   },
-  show: { flags: "s", long: ["--stat", "--name-only", "--name-status", "--oneline", "--no-patch", "--shortstat", "--no-color"], longValues: ["--format", "--pretty"], operands: "paths" },
-  blame: { values: "L", operands: "paths", least: 1, most: 2 },
+  show: { flags: "swM", long: ["--name-only", "--name-status", "--oneline", "--no-patch", "--shortstat", "--no-color"], optional: ["--format", "--pretty", "--stat"], operands: "paths" },
+  blame: { flags: "w", values: "L", operands: "paths", least: 1, most: 2 },
   add: { flags: "uvnA", long: ["--update", "--verbose", "--dry-run", "--all"], operands: "paths" },
-  commit: { flags: "aqv", values: "m", long: ["--all", "--quiet", "--verbose"], longValues: ["--message"], operands: "none" },
+  commit: { flags: "aqvs", values: "m", long: ["--all", "--quiet", "--verbose", "--signoff"], longValues: ["--message"], operands: "none" },
   branch: { flags: "arvl", long: ["--show-current", "--list", "--all", "--remotes", "--merged", "--no-merged", "--verbose"], longValues: ["--contains"], operands: "text", most: 1 },
-  "rev-parse": { flags: "q", long: ["--show-toplevel", "--abbrev-ref", "--verify", "--is-inside-work-tree", "--show-prefix", "--show-cdup", "--symbolic-full-name"], longValues: ["--short"], operands: "text" },
+  "rev-parse": { flags: "q", long: ["--show-toplevel", "--abbrev-ref", "--verify", "--is-inside-work-tree", "--show-prefix", "--show-cdup", "--symbolic-full-name"], optional: ["--short"], operands: "text" },
+  "rev-list": { long: ["--count"], operands: "text", least: 1 },
+  "merge-base": { operands: "text", least: 2, most: 2 },
+  describe: { long: ["--tags", "--always"], optional: ["--abbrev"], operands: "text", most: 1 },
+  "ls-tree": { flags: "r", long: ["--name-only"], operands: "text", least: 1 },
+  shortlog: { flags: "sne", operands: "text" },
   "ls-files": { flags: "comdz", long: ["--others", "--cached", "--modified", "--deleted", "--exclude-standard", "--full-name"], operands: "paths" },
   mv: { flags: "vn", operands: "paths", least: 2, most: 2 },
   rm: { flags: "rq", long: ["--cached", "--quiet"], operands: "paths", least: 1 },
@@ -146,7 +157,7 @@ export function recognise(simple: SimpleCommand, projectWords: number | null, is
   if (program === "git") return recogniseGit(args, shown, isPath);
   const shape = READERS[program] ?? CHANGERS[program];
   if (!shape) return no(program, insteadOf(program));
-  const problem = fits(shape, args, false);
+  const { problem } = fits(shape, args, false);
   if (problem) return no(`${program} ${problem}`, insteadOf(program));
   // Removing the worktree's own top folder is never what an agent means.
   if (program === "rm" && args.some((word) => /^\.\/?$|^\.\.(\/|$)/.test(word.text))) return no(shown, "Name what to delete inside your worktree.");
@@ -161,9 +172,8 @@ function recogniseGit(args: Word[], shown: string, isPath: (word: Word) => boole
   const shape = GIT[sub];
   if (!shape) return no(`git ${sub}`, insteadOf("git"));
   const rest = args.slice(index + 1);
-  const problem = fits(shape, rest, true);
+  const { problem, operands } = fits(shape, rest, true);
   if (problem) return no(`git ${sub} ${problem}`, insteadOf("git"));
-  const operands = rest.filter((word) => !word.text.startsWith("-"));
   // Patch output reads whole files out of history; it is shown for files the command names, not for everything.
   if (sub === "log" && rest.some((word) => word.text === "-p" || word.text === "--patch") && !operands.some(isPath)) return no(`git log -p`, "Show patches only for files you name: git log -p -- src/file.ts.");
   if (sub === "stash" && operands[0]?.text !== "list") return no(`git stash ${operands[0]?.text ?? ""}`.trim(), "Commit your work instead of stashing it.");
@@ -172,19 +182,27 @@ function recogniseGit(args: Word[], shown: string, isPath: (word: Word) => boole
   return yes;
 }
 
-/** What is wrong with `args` for `shape`, in a few words, or null when they fit. */
-function fits(shape: Shape, args: Word[], git: boolean): string | null {
+/**
+ * What is wrong with `args` for `shape`, in a few words, or null when they fit; and the words it read as operands,
+ * not counting the values of options.
+ */
+function fits(shape: Shape, args: Word[], git: boolean): { problem: string | null; operands: Word[] } {
   const operands: Word[] = [];
+  const fail = (problem: string) => ({ problem, operands });
+  // A pattern anywhere: as an operand, as an option's value, or where grep takes what to search for.
+  const pattern = args.find((word) => word.glob);
+  if (pattern) return fail(`${pattern.text} (a pattern)`);
+  // echo -- done and echo --- print their words; only the options echo knows are options to it.
+  const textOnly = !git && shape.operands === "text";
   let afterDashes = false;
   let patternGiven = false;
   for (let at = 0; at < args.length; at += 1) {
     const word = args[at];
     const text = word.text;
-    if (afterDashes || !text.startsWith("-") || text === "-") {
+    if (afterDashes || !text.startsWith("-") || text === "-" || (textOnly && !new RegExp(`^-[${shape.flags ?? ""}]+$`).test(text))) {
       operands.push(word);
       continue;
     }
-    if (word.glob) return `${text} (a pattern)`;
     if (text === "--") {
       afterDashes = true;
       continue;
@@ -192,13 +210,16 @@ function fits(shape: Shape, args: Word[], git: boolean): string | null {
     if (text.startsWith("--")) {
       const [name, value] = [text.split("=")[0], text.includes("=") ? text.slice(text.indexOf("=") + 1) : null];
       if (shape.long?.includes(name) && value === null) continue;
+      if (shape.optional?.includes(name)) continue;
       if (shape.longValues?.includes(name)) {
         if (value === null) at += 1;
         continue;
       }
-      return `${text} (an option not on its list)`;
+      return fail(`${text} (an option not on its list)`);
     }
     if (shape.numeric && /^-\d+$/.test(text)) continue;
+    // git's rename detection with a threshold: -M, -M50%.
+    if (git && /^-M\d*%?$/.test(text) && shape.flags?.includes("M")) continue;
     // Short options: letters together, a value letter taking the rest of the word or the next one.
     for (let letter = 1; letter < text.length; letter += 1) {
       const char = text[letter];
@@ -208,30 +229,28 @@ function fits(shape: Shape, args: Word[], git: boolean): string | null {
         if (letter === text.length - 1) at += 1;
         break;
       }
-      return `-${char} (an option not on its list)`;
+      return fail(`-${char} (an option not on its list)`);
     }
   }
-  if (shape.operands === "none" && operands.length > 0) return `${operands[0].text} (it takes no such word here)`;
+  if (shape.operands === "none" && operands.length > 0) return fail(`${operands[0].text} (it takes no such word here)`);
   let files = operands;
   if (shape.operands === "pattern-then-paths" && !patternGiven) {
-    if (operands.length === 0) return "with nothing to search for";
+    if (operands.length === 0) return fail("with nothing to search for");
     files = operands.slice(1);
   }
   if (shape.operands !== "text" && shape.operands !== "none") {
     for (const word of files) {
       // git reads a name starting with a colon by its own rules (:/x is from the top, :(icase) changes matching).
-      if (git && word.text.startsWith(":")) return `${word.text} (git's own pathspec magic)`;
+      if (git && word.text.startsWith(":")) return fail(`${word.text} (git's own pathspec magic)`);
       // A revision and a file in it, as git show HEAD:src/a.ts takes them.
       if (git && /^[\w.@/^~-]+:[\w./-]+$/.test(word.text) && !word.glob) continue;
-      if (!plainPath(word) && word.text !== "-") return `${word.text} (${word.glob ? "a pattern" : "not a plain file name"})`;
+      if (!plainPath(word) && word.text !== "-") return fail(`${word.text} (not a plain file name)`);
     }
-  } else if (operands.some((word) => word.glob)) {
-    return `${operands.find((word) => word.glob)!.text} (a pattern)`;
   }
   const count = operands.length;
-  if (shape.least !== undefined && count < shape.least) return `with ${count === 0 ? "nothing" : "too little"} to work on`;
-  if (shape.most !== undefined && count > shape.most) return `with more than ${shape.most} ${shape.most === 1 ? "word" : "words"} to work on`;
-  return null;
+  if (shape.least !== undefined && count < shape.least) return fail(`with ${count === 0 ? "nothing" : "too little"} to work on`);
+  if (shape.most !== undefined && count > shape.most) return fail(`with more than ${shape.most} ${shape.most === 1 ? "word" : "words"} to work on`);
+  return { problem: null, operands };
 }
 
 /** What to do instead, for a program or form that is not recognised. */
