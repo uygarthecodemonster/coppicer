@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { git } from "./git.js";
 
@@ -10,6 +11,11 @@ import { git } from "./git.js";
  * tests are the agent's work and are what is being checked. What defines the command is another matter: if an agent
  * changed the manifest, a lockfile, the workspace files or a file the command names, `pnpm test` may no longer mean
  * what the operator registered. Then the check is held for the operator instead of run (section 3).
+ *
+ * What counts as defining: the manifests and lockfiles of the usual tools, the config files of the usual test runners,
+ * any file a manifest's scripts name, and any file the command names. Files the project ignores count too: an ignored
+ * `.npmrc` changes what `npm test` does as much as a committed one. Installed dependencies (`node_modules`) are not
+ * compared; that is preparation's job, which installs them from the lockfile.
  */
 
 export type CheckRequest = {
@@ -38,21 +44,65 @@ export type CheckResult = {
   summary: string;
 };
 
-/** Names of files that decide what a project's commands do. */
+/** Names of files that decide what a project's commands do, in lower case: file systems that ignore case read `.NPMRC`. */
 const DEFINITIONS = new Set([
   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb",
-  ".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", "turbo.json", "nx.json", "lerna.json",
-  "Makefile", "makefile", "GNUmakefile", "justfile", "Justfile", "Taskfile.yml", "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "noxfile.py",
-  "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "build.gradle", "build.gradle.kts", "settings.gradle", "pom.xml",
+  ".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", "turbo.json", "nx.json", "lerna.json", "deno.json", "deno.jsonc",
+  "makefile", "gnumakefile", "justfile", "taskfile.yml", "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "noxfile.py", "pytest.ini", "conftest.py",
+  "cargo.toml", "cargo.lock", "go.mod", "go.sum", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pom.xml",
 ]);
+
+/** Config files of test runners and the tools they load, by the start of their name, in lower case. */
+const CONFIG_PREFIXES = [
+  "vitest.config.", "vitest.workspace.", "vite.config.", "jest.config.", "playwright.config.", "cypress.config.", "karma.conf.",
+  ".mocharc", "babel.config.", ".babelrc", "tsconfig", "jsconfig", ".swcrc",
+];
+
+const definesByName = (file: string): boolean => {
+  const name = path.posix.basename(file).toLowerCase();
+  return DEFINITIONS.has(name) || CONFIG_PREFIXES.some((prefix) => name.startsWith(prefix));
+};
+
+/** Paths a command or a script names, relative to `folder` and in lower case: words with a slash or a dot, and option values. */
+function namedPaths(text: string, folder: string): string[] {
+  return text
+    .split(/[\s;&|()<>"'`]+/)
+    .map((word) => word.replace(/^-[^=]*=/, ""))
+    .filter((word) => !word.startsWith("-") && !/^[a-z][a-z0-9+.-]*:\/\//i.test(word) && (word.includes("/") || word.includes(".") || word.includes("\\")))
+    .map((word) => path.posix.normalize(path.posix.join(folder, word.replace(/\\/g, "/").replace(/^\.\//, ""))).toLowerCase())
+    .filter((file) => file !== "." && !file.startsWith("../"));
+}
 
 /** The most of the command's output kept: its end, where the failure is. */
 const KEPT_OUTPUT = 64 * 1024;
 
-/** The files among `changed` that define what the command does: by name, or because the command names them. */
-export function definingFiles(changed: string[], command: string): string[] {
-  const named = new Set(command.split(/\s+/).map((word) => word.replace(/^["']|["']$/g, "").replace(/\\/g, "/").replace(/^\.\//, "")).filter((word) => word.includes("/") || word.includes(".")));
-  return changed.filter((file) => DEFINITIONS.has(path.posix.basename(file)) || named.has(file));
+/**
+ * The files among `changed` that define what the command does: by name, because the command names them, or because a
+ * script names them (`scriptFiles`, from the manifests).
+ */
+export function definingFiles(changed: string[], command: string, scriptFiles: string[] = []): string[] {
+  const named = new Set([...namedPaths(command, ""), ...scriptFiles.map((file) => file.toLowerCase())]);
+  return changed.filter((file) => definesByName(file) || named.has(file.toLowerCase()));
+}
+
+/**
+ * The files every `package.json` in the worktree names in its scripts, relative to the worktree. Read from disk, which
+ * is only right once no manifest has changed since the start: runCheck asks only then.
+ */
+function scriptFiles(worktree: string, tracked: string[]): string[] {
+  const files: string[] = [];
+  for (const manifest of tracked.filter((file) => path.posix.basename(file).toLowerCase() === "package.json" && !file.split("/").includes("node_modules"))) {
+    let scripts: unknown;
+    try {
+      scripts = (JSON.parse(fs.readFileSync(path.join(worktree, manifest), "utf8")) as { scripts?: unknown }).scripts;
+    } catch {
+      continue;
+    }
+    if (typeof scripts !== "object" || scripts === null) continue;
+    const folder = path.posix.dirname(manifest) === "." ? "" : path.posix.dirname(manifest);
+    for (const script of Object.values(scripts)) if (typeof script === "string") files.push(...namedPaths(script, folder));
+  }
+  return files;
 }
 
 export async function runCheck(request: CheckRequest): Promise<CheckResult> {
@@ -62,16 +112,22 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
   });
 
   let changed: string[];
+  let tracked: string[];
   try {
-    const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
+    // NUL-separated, so git does not quote names with other than plain letters in them.
+    const names = (text: string) => text.split("\0").filter(Boolean);
     changed = [
-      ...lines(await git(request.worktree, ["diff", "--name-only", "--no-renames", request.baseCommit])),
-      ...lines(await git(request.worktree, ["ls-files", "--others", "--exclude-standard"])),
+      ...names(await git(request.worktree, ["diff", "--name-only", "-z", "--no-renames", request.baseCommit])),
+      ...names(await git(request.worktree, ["ls-files", "-z", "--others", "--exclude-standard"])),
+      // Ignored files as well, folders the project ignores whole (node_modules) as one entry.
+      ...names(await git(request.worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).filter((name) => !name.endsWith("/")),
     ];
+    tracked = names(await git(request.worktree, ["ls-files", "-z"]));
   } catch (error) {
     return result("not_started", `Conductor did not run ${request.command}: it could not compare the worktree with the mission's start (${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}).`);
   }
-  const changedDefinitions = definingFiles(changed, request.command);
+  let changedDefinitions = definingFiles(changed, request.command);
+  if (changedDefinitions.length === 0) changedDefinitions = definingFiles(changed, request.command, scriptFiles(request.worktree, tracked));
   if (changedDefinitions.length > 0) {
     return result("held", `Conductor did not run ${request.command}: the agent changed ${changedDefinitions.join(", ")}, which ${changedDefinitions.length === 1 ? "decides" : "decide"} what it does, so it waits for your approval.`, { changedDefinitions });
   }

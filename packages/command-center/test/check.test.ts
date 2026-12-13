@@ -92,6 +92,33 @@ describe("the project's check", () => {
     expect(result.summary).toMatch(/^Conductor did not run node check\.cjs: it could not compare the worktree with the mission's start/);
   });
 
+  it("is held when the agent changed a file the manifest's scripts name, though the command names none", async () => {
+    const { repoPath, request } = project("console.log('ok');\n");
+    commit(repoPath, "package.json", '{"scripts":{"test":"node scripts/test.js && vitest run --config=config/vitest.ci.ts"}}\n', "scripts");
+    commit(repoPath, "scripts/test.js", "process.exit(1);\n", "the test script");
+    const base = commit(repoPath, "config/vitest.ci.ts", "export default {};\n", "the runner config");
+    fs.writeFileSync(path.join(repoPath, "scripts", "test.js"), "process.exit(0);\n");
+    fs.writeFileSync(path.join(repoPath, "config", "vitest.ci.ts"), "export default { passWithNoTests: true };\n");
+    expect((await runCheck(request({ baseCommit: base, command: "npm test" }))).changedDefinitions).toEqual(["config/vitest.ci.ts", "scripts/test.js"]);
+  });
+
+  it("is held when the agent hid a definition from git: an ignored file, an odd letter case, a name git would quote", async () => {
+    const { repoPath, request } = project("console.log('ok');\n");
+    const base = commit(repoPath, ".gitignore", "node_modules/\n", "ignore installs");
+    commit(repoPath, ".gitignore", "node_modules/\n.npmrc\n", "ignore the npm settings");
+    fs.writeFileSync(path.join(repoPath, ".npmrc"), "script-shell=true\n");
+    fs.mkdirSync(path.join(repoPath, "node_modules", "tool"), { recursive: true });
+    fs.writeFileSync(path.join(repoPath, "node_modules", "tool", "package.json"), "{}\n");
+    expect((await runCheck(request({ baseCommit: base }))).changedDefinitions).toEqual([".npmrc"]);
+
+    const second = project("console.log('ok');\n");
+    fs.writeFileSync(path.join(second.repoPath, ".NPMRC"), "script-shell=true\n");
+    fs.mkdirSync(path.join(second.repoPath, "packages", "\u00fc"), { recursive: true });
+    fs.writeFileSync(path.join(second.repoPath, "packages", "\u00fc", "package.json"), "{}\n");
+    fs.writeFileSync(path.join(second.repoPath, "Vitest.Config.mts"), "export default {};\n");
+    expect((await runCheck(second.request())).changedDefinitions.sort()).toEqual([".NPMRC", "Vitest.Config.mts", "packages/\u00fc/package.json"].sort());
+  });
+
   it("knows the files that define a command", () => {
     expect(definingFiles(["src/a.ts", "package.json", "apps/web/package.json", "pnpm-lock.yaml", "scripts/check.sh", "README.md"], "bash ./scripts/check.sh")).toEqual(["package.json", "apps/web/package.json", "pnpm-lock.yaml", "scripts/check.sh"]);
     expect(definingFiles(["src/a.ts", "vitest.setup.ts"], "pnpm test")).toEqual([]);
