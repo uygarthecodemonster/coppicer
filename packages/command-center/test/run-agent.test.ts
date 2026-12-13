@@ -447,3 +447,30 @@ describe("an engine that fails", () => {
     expect(outcome.reason).toContain("There is no session mock-9 to resume");
   });
 });
+
+describe("the trace of tool calls", () => {
+  it("names the rule that decided each call", async () => {
+    const gate = async (call: ToolCall): Promise<GateDecision> => {
+      if (call.name === "Read") return { allow: true, rule: "file.read" };
+      if (call.name === "Bash") return { allow: false, reason: "Agents never push.", rule: "git.remote" };
+      return { allow: true };
+    };
+    const { outcome, events } = await go([
+      { do: "call", tool: "Read", input: { file_path: "README.md" } },
+      { do: "call", tool: "Bash", input: { command: "git push" } },
+      { do: "call", tool: "Glob", input: { pattern: "*.md" } },
+      { do: "report", input: goodReport },
+      { do: "call", tool: "Read", input: { file_path: "README.md" } },
+    ], { gate });
+
+    expect(outcome.state).toBe("done");
+    expect(events.flatMap((entry) => (entry.kind === "tool" ? [[entry.name, entry.outcome, entry.rule]] : []))).toEqual([
+      ["Read", "ran", "file.read"],
+      ["Bash", "denied", "git.remote"],
+      // A gate that names no rule leaves none in the trace.
+      ["Glob", "ran", undefined],
+      ["mcp__conductor__report_result", "ran", "conductor.tool"],
+      ["Read", "denied", "run.reported"],
+    ]);
+  });
+});

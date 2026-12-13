@@ -7,7 +7,7 @@ import type { Report } from "./report.js";
 export type TraceEvent = { at: number; agent: string } & (
   | { kind: "session_started"; sessionId: string; resumed: boolean; credential: string }
   | { kind: "said"; text: string }
-  | { kind: "tool"; name: string; input: Record<string, unknown>; outcome: "ran" | "denied" | "failed"; detail: string }
+  | { kind: "tool"; name: string; input: Record<string, unknown>; outcome: "ran" | "denied" | "failed"; detail: string; /** The rule that decided on the call. */ rule?: string }
   | { kind: "usage"; turns: number; inputTokens: number; outputTokens: number; costUsd: number }
   | { kind: "report_refused"; problems: string[] }
   | { kind: "reported"; report: Report }

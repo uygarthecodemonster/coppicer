@@ -136,11 +136,18 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
     return { ok: true, text: "Report recorded. End your turn now." };
   };
 
+  /** The rule that decided each call, kept until the engine says how the call went, so the trace can name it. */
+  const rules = new Map<string, string>();
   const gate = async (call: ToolCall): Promise<GateDecision> => {
+    const decision = await decideCall(call);
+    if (typeof decision.rule === "string" && decision.rule !== "") rules.set(call.id, decision.rule);
+    return decision;
+  };
+  const decideCall = async (call: ToolCall): Promise<GateDecision> => {
     const before = halted();
-    if (before) return { allow: false, reason: before };
-    if (report) return { allow: false, reason: "You have reported, so this session is over. Do not call more tools." };
-    if (call.name.startsWith(CONDUCTOR_TOOL_PREFIX)) return { allow: true };
+    if (before) return { allow: false, reason: before, rule: "run.halted" };
+    if (report) return { allow: false, reason: "You have reported, so this session is over. Do not call more tools.", rule: "run.reported" };
+    if (call.name.startsWith(CONDUCTOR_TOOL_PREFIX)) return { allow: true, rule: "conductor.tool" };
     let decision: GateDecision | null;
     try {
       // The check may take long (an approval, later). A stop or a cap does not wait for it.
@@ -149,12 +156,13 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
       decision = await Promise.race([deciding, released.then(() => null)]);
     } catch (error) {
       // The check that decides must not fail open.
-      return { allow: false, reason: `The call was refused because the check that decides on it failed (${error instanceof Error ? error.message : String(error)}).` };
+      return { allow: false, rule: "gate.failed", reason: `The call was refused because the check that decides on it failed (${error instanceof Error ? error.message : String(error)}).` };
     }
     const since = halted();
-    if (since) return { allow: false, reason: since };
+    if (since) return { allow: false, reason: since, rule: "run.halted" };
     if (decision?.allow === true) return decision;
-    return { allow: false, reason: decision && typeof decision.reason === "string" && decision.reason !== "" ? decision.reason : "The call was refused: the check that decides on it gave no answer." };
+    if (decision && typeof decision.reason === "string" && decision.reason !== "") return { allow: false, reason: decision.reason, rule: typeof decision.rule === "string" ? decision.rule : undefined };
+    return { allow: false, rule: "gate.failed", reason: "The call was refused: the check that decides on it gave no answer." };
   };
 
   while (true) {
@@ -201,7 +209,9 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
         } else if (event.type === "text") {
           record({ kind: "said", text: event.text });
         } else if (event.type === "tool") {
-          record({ kind: "tool", name: event.call.name, input: event.call.input, outcome: event.outcome, detail: event.detail });
+          const rule = rules.get(event.call.id);
+          rules.delete(event.call.id);
+          record({ kind: "tool", name: event.call.name, input: event.call.input, outcome: event.outcome, detail: event.detail, ...(rule ? { rule } : {}) });
         } else if (event.type === "turn") {
           usage.turns += 1;
           usage.inputTokens += event.inputTokens;

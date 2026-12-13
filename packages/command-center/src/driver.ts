@@ -13,8 +13,11 @@ export const CONDUCTOR_TOOL_PREFIX = "mcp__conductor__";
 
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
 
-/** A refusal carries the reason the agent is shown, so it can do something else. */
-export type GateDecision = { allow: true } | { allow: false; reason: string };
+/**
+ * A refusal carries the reason the agent is shown, so it can do something else. `rule` names the rule that
+ * decided, for the trace.
+ */
+export type GateDecision = { allow: true; rule?: string } | { allow: false; reason: string; rule?: string };
 
 /** What one of Conductor's own tools answers the agent. */
 export type ToolAnswer = { ok: boolean; text: string };
