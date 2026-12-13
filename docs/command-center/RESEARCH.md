@@ -118,7 +118,7 @@ Nine tools that run several coding agents at once. Several were renamed or wound
 - Use worktree plus branch per agent, as everyone does, and solve the known pain up front: a setup step per worktree, a port per agent, an explicit include list for ignored files.
 - The open ground is the tree: recursive teams on the operator's own machine, with status, spend and merging handled at tree level.
 - Merging sibling work is unsolved elsewhere, so it needs a deliberate design, not an afterthought (see [ARCHITECTURE.md](ARCHITECTURE.md)).
-- The existing SQLite record is an advantage: nothing is lost when a session or a vendor disappears.
+- A local SQLite record is an advantage: nothing is lost when a session or a vendor disappears.
 
 ## 2. Multi-agent orchestration frameworks
 
@@ -497,7 +497,7 @@ What dense professional tools do instead:
 | Forced tutorials | Tutorials did not improve task performance and are often skipped ([NN/g](https://www.nngroup.com/articles/mobile-app-onboarding/)) | Can a newcomer act on the first screen? | Hints in context |
 | Spectacle without keyboard speed | Accelerators let experts pass the efficiency plateau ([NN/g](https://www.nngroup.com/articles/ui-accelerators/)); issuing commands is part of the per-agent interaction time ([Olsen and Wood](https://hci.rwth-aachen.de/materials/conferences/CHI2004/1p231.pdf)) | Can next-needs-me, approve, deny, open diff and stop each be done with one key, shown inline? | Single-key triage |
 
-A caution from this repository's own history: the current app's floor view draws agents as office employees. Its notes insist every motion comes from real state, which is the right rule, but the characters themselves carry no information a row would not. The command center keeps the rule and drops the characters.
+A caution from an earlier project of the same author: its floor view drew agents as office employees. Its notes insist every motion comes from real state, which is the right rule, but the characters themselves carry no information a row would not. The command center keeps the rule and drops the characters.
 
 ### 6.4 Mockup critique checklist
 

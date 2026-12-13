@@ -96,7 +96,7 @@ http://127.0.0.1:3000/missions/new?repo=northwind%2Fledger-api&task=Fix%20the%20
 - **The link cannot choose** a formation, a budget, a model, a base branch or any limit. Parameters with those meanings do not exist, and unknown parameters are ignored. There is no "start now" parameter and there never will be.
 - The task text is shown to the operator as untrusted text. It becomes part of a prompt only as the operator leaves it.
 
-Why this is strict: any web page can make a browser open a `127.0.0.1` address. If a `GET` could start work, a hostile page could send agents into the operator's repositories. With a form-only `GET` and a `POST` that needs the operator's session, it cannot. Coppicer will also bind to the loopback address only and refuse requests whose `Host` or `Origin` is not its own. The current app does none of this yet; it is the first item of phase 1 in [ARCHITECTURE.md](ARCHITECTURE.md).
+Why this is strict: any web page can make a browser open a `127.0.0.1` address. If a `GET` could start work, a hostile page could send agents into the operator's repositories. With a form-only `GET` and a `POST` that needs the operator's session, it cannot. Coppicer will also bind to the loopback address only and refuse requests whose `Host` or `Origin` is not its own. None of this is built yet; it is the first item of phase 1 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Keeping the URL small is also a privacy rule: URLs end up in browser history. The link carries a short task and an id; details are fetched by `ref`.
 

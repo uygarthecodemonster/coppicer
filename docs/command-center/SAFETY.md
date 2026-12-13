@@ -218,7 +218,7 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 | Budget and state changes | Before and after, and the cause |
 | Limit changes, holds, the kill switch | When and what |
 
-**How.** Rows in the existing `Step`, `ApprovalRequest` and `UsageCharge` tables, in a database outside every worktree. Agents have no tool that writes them, and the database file is denied to their file tools. A shell command is not contained, which is the weakness named under limit 10. Full transcripts stay in Claude Code's own session files and are linked from the trace.
+**How.** Rows in the `Step`, `ApprovalRequest` and `UsageCharge` tables, in a database outside every worktree. Agents have no tool that writes them, and the database file is denied to their file tools. A shell command is not contained, which is the weakness named under limit 10. Full transcripts stay in Claude Code's own session files and are linked from the trace.
 
 **Retention.** Kept until the operator deletes it. The trace is local and is not sent anywhere.
 
@@ -319,4 +319,4 @@ A coding mission starts only when the operator confirms it in Coppicer, or when 
 
 ## Checking that the limits hold
 
-Each limit gets recorded tests before any live run, as `AGENTS.md` requires for new work: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill, and a changing request refused for a missing session, a foreign origin and a foreign host. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.
+Each limit gets recorded tests before any live run: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill, and a changing request refused for a missing session, a foreign origin and a foreign host. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.

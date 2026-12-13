@@ -1,6 +1,6 @@
 # Architecture
 
-How real coding agents run under Coppicer, how they are isolated, how they spawn, how budgets hold, how results come back, and how the current app gets there. Evidence is in [RESEARCH.md](RESEARCH.md) sections 1, 2 and 5. Limits and their defaults are in [SAFETY.md](SAFETY.md).
+How real coding agents run under Coppicer, how they are isolated, how they spawn, how budgets hold, how results come back, and the order it is built in. Evidence is in [RESEARCH.md](RESEARCH.md) sections 1, 2 and 5. Limits and their defaults are in [SAFETY.md](SAFETY.md).
 
 Nothing here is built. Flag and option names are as documented on 2026-12-12 and must be re-checked against the pinned SDK version when building. Points that need a short experiment before they can be relied on are collected in section 9.
 
@@ -41,10 +41,10 @@ flowchart LR
   S1 & S2 & S3 -. hooks .-> RP
 ```
 
-Three properties carry over from the current app and are kept on purpose:
+Three properties are kept on purpose:
 
 - **The database is the record and the queue.** Everything that happens is a row. The worker polls; the web app reads and streams. An agent that asks for something (a child, an approval) writes a row and waits for the answer to appear.
-- **One worker owns execution.** The existing worker lease means exactly one process starts and stops agents, so caps are checked in one place.
+- **One worker owns execution.** A worker lease means exactly one process starts and stops agents, so caps are checked in one place.
 - **Mock mode needs no keys.** A mock driver replays recorded session events, so the whole tree can be exercised in tests and in the UI without a model.
 
 ## 2. How agents run: Agent SDK or `claude -p`
@@ -65,7 +65,7 @@ Both are the same engine: the SDK bundles the Claude Code binary and runs it as 
 | Kill one agent | Via the SDK, then by process id | One OS process per agent |
 | Language | TypeScript, as the rest of the repository | Any |
 
-**Decision: the TypeScript Agent SDK, one `query()` per agent, inside the existing worker.**
+**Decision: the TypeScript Agent SDK, one `query()` per agent, inside the worker.**
 
 Reasons:
 
@@ -371,36 +371,35 @@ Merging sibling work is the part no other tool documents. The design here leans 
 
 No order from the operator bypasses admission, the approval gate or a cap.
 
-## 8. Reuse: mapping the existing schema
+## 8. Data model
 
-The current app is a mission runner with traces, approvals, artifacts and cost accounting. Most of it is what a command center needs.
+Coppicer keeps its record in a local SQLite database outside every worktree. The database is the record and the queue: everything that happens is a row.
 
-| Existing | Role in the command center | Change |
-|---|---|---|
-| `Mission` | One team's goal | Add: kind (coding), project, formation, base ref, team branch, caps, a source ref (for repo-pulse), held-at. The existing `source` field gains the value `REPO_PULSE`. Statuses add `HELD` and `REVIEW` |
-| `Task` | **One agent in the tree** | Add: parent task, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time. Statuses add `PARKED`, `STUCK` and `HELD`; a recalled or killed agent is `CANCELLED` with its cause. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. The existing `dependsOn` field records what a blocked agent waits for. `maxAttempts` is 1 for coding agents: the existing default of 3 would rerun a failed agent without anyone deciding to |
-| `Step` | The trace: one row per tool call, result, model call, log line | No schema change. Payloads are truncated and point to the session transcript for the full text |
-| `ApprovalRequest` | The approval gate | The existing `context` field carries the packet (tool, command, working directory, rule, risk class). Add an expiry time and the status `EXPIRED`. Add who the request is addressed to (an agent or the operator), the agent it started from, and the recommendations added on the way up |
-| `Artifact` | Evidence: the report, check output, diff summary | No change |
-| `UsageCharge` | Actual usage per model call | No change |
-| `Agent` registry | Holds the one new agent | **One new file**, `coding-agent.agent.ts`, as the repository rule requires |
-| `RuntimeSetting` | The limits the operator can change within their ceilings; kill-switch state | New keys only. The ceilings and the daily spend cap come from a settings file read at start ([SAFETY.md](SAFETY.md)) |
-| Worker lease, durable polling queue, SSE stream | Unchanged | The stream gains tree events |
-| `requestApproval` and the approval checkpoint | The same pause-and-resume idea | Reused for tool approvals, with one change. Today a rejection cancels the whole mission. For a coding agent a denial returns to that agent with the operator's note, and the mission carries on |
-| Planner, DAG | Not used for coding missions: the lead agent plans | Untouched |
+| Model | Holds |
+|---|---|
+| `Mission` | One team's goal: project, formation, base ref, team branch, caps, where it came from (the operator, a queue, or a repo-pulse item and its ref), held-at, status. Statuses include `HELD` and `REVIEW` |
+| `Task` | **One agent in the tree**: parent, level, name, worktree path, branch, base commit, session id, caps, allowance of children, last-progress time, what a blocked agent waits for. Statuses include `PARKED`, `STUCK`, `HELD`, and `CANCELLED` with its cause for a recalled or killed agent. The mapping from each state to its status is the second table in [CONCEPT.md](CONCEPT.md) section 5. A failed coding agent is never rerun without someone deciding to |
+| `Step` | The trace: one row per tool call, result, model call and log line. Payloads are truncated and point to the session transcript for the full text |
+| `ApprovalRequest` | The approval gate: the packet (tool, command, working directory, rule, risk class), an expiry time and the status `EXPIRED`, who the request is addressed to (an agent or the operator), the agent it started from, and the recommendations added on the way up. A denial returns to that agent with the operator's note, and the mission carries on |
+| `Artifact` | Evidence: the report, check output, diff summary |
+| `UsageCharge` | Usage per model call |
+| `Project` | Owner and name, path, default branch, setup command, check command, include list, port range, enabled |
+| `Formation` | The saved team shapes |
+| `QueueItem` | A goal waiting in a project's queue, with its formation, caps, position, where it came from, and whether it continues the item before it. When it starts it points at its mission. The history needs no model of its own: it is the project's missions, plus the gaps and suggested follow-ups from each lead's report |
+| `Permission` | What the operator has permitted a team (a command pattern or a class of action), when, and for which mission. It ends with the mission |
+| `QueueRun` | A queue run: the project, the bounds the operator set, when it started, and why it stopped |
+| Settings | The limits the operator can change within their ceilings, and the kill-switch state. The ceilings and the daily spend cap come from a settings file read at start ([SAFETY.md](SAFETY.md)) |
 
-What is new:
+The tree's budget reservations are the caps stored on `Task` rows, so no separate ledger is needed.
 
-- A **`Project`** model: owner and name, path, default branch, setup command, check command, include list, port range, enabled.
-- A **`Formation`** model: the saved team shapes.
-- A **`QueueItem`** model: a goal waiting in a project's queue, with its formation, caps, position, where it came from, and whether it continues the item before it. When it starts it points at its mission. The history needs no model of its own: it is the project's missions, which are already kept, plus the gaps and suggested follow-ups from each lead's report.
-- A **`Permission`** model: what the operator has permitted a team (a command pattern or a class of action), when, and for which mission. It ends with the mission.
-- **A queue runner** in the worker, with a **`QueueRun`** model: the project, the bounds the operator set, when it started, and why it stopped. It starts the next `QueueItem` as an ordinary mission through the same admission as any other, with `Mission.source` set to `QUEUE` ([SAFETY.md](SAFETY.md) limit 11).
+Beside the models:
+
+- **A queue runner** in the worker. It starts the next `QueueItem` as an ordinary mission through the same admission as any other ([SAFETY.md](SAFETY.md) limit 11).
 - **The `AgentDriver`** with its `sdk` and `mock` implementations, and the `coppicer` tool server.
 - **Admission** and the budget meter.
 - **Usage sources**: a setting for the default source and for each role, a meter for each source fed by the sessions' own limit events, and the check that stops a plan session that found an API key.
 - **An operator session on the web app.** Before any agent runs, the app binds to the loopback address, checks `Host` and `Origin`, and requires the operator's session on every request that changes something ([SAFETY.md](SAFETY.md) limit 10).
-- **Runtime task creation in the dispatcher.** Today tasks come only from a plan. The tree needs tasks created while the mission runs. This is the one change to the core, made once; after it, the rule "adding an agent is one file" still holds.
+- **Tasks created while the mission runs**, by the dispatcher, as agents spawn children.
 - **A read-only status API and its MCP tools**, for repo-pulse to poll ([INTEGRATION.md](INTEGRATION.md) section 5): missions, trees, budgets and what is waiting, with no content and no request that changes anything.
 - **Web routes**: the all-projects view, a project view with its queue and history, a team view, an agent view, and `/missions/new` for the deep link in [INTEGRATION.md](INTEGRATION.md).
 
@@ -419,14 +418,14 @@ Short experiments, each small enough for one sitting. None needs a full agent ru
 9. For the `codex` driver: that `codex exec` on the plan sign-in refuses to start when a key is forced on it, what it prints when the plan's limit is reached, and that the `workspace-write` sandbox on this Windows build stops a write outside the worktree.
 10. Path lengths for a real project's dependencies under the worktree layout on Windows.
 
-## 10. Migration path
+## 10. Build plan
 
-Each phase is a set of small branches off `main`, and leaves `main` green. Each ends with something the operator can use.
+Each phase is built in small commits and keeps `main` green. Each ends with something the operator can use.
 
 ```mermaid
 flowchart TD
-  P0["Phase 0: design<br/>(this branch)"]
-  P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model, coding-agent file,<br/>mock and sdk drivers, plan usage source, trace,<br/>approval gate, per-agent budget, kill switch"]
+  P0["Phase 0: design<br/>(done)"]
+  P1["Phase 1: one agent, one worktree<br/>operator session on the local API,<br/>Project model,<br/>mock and sdk drivers, plan usage source, trace,<br/>approval gate, per-agent budget, kill switch"]
   P2["Phase 2: the tree<br/>spawn_worker and admission,<br/>budget inheritance, parking,<br/>requests up the tree, repair before report,<br/>merge_worker, outline view"]
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
   P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>codex driver for the ChatGPT plan,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
@@ -460,4 +459,4 @@ Phase 1 comes first because every limit in [SAFETY.md](SAFETY.md) can be built a
 
 Its real holes are fixed and the rest recorded in SAFETY.md before any real mission runs, including the minimal live run of phase 1's proof.
 
-The verification rules in `AGENTS.md` apply throughout: recorded end-to-end tests with realistic, messy output; every rejection says what to fix; one bad agent never fails the mission; an independent review before merging; no live run without approval and an estimate.
+These verification rules apply throughout: recorded end-to-end tests with realistic, messy output; every rejection says what to fix; one bad agent never fails the mission; an independent review before merging; no live run without approval and an estimate.

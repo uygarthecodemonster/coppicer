@@ -9,7 +9,7 @@ Research and design for Coppicer, a command center for real coding agents across
 | [RESEARCH.md](RESEARCH.md) | What exists, what works and what fails: six topics, every claim with a link |
 | [COMPETITORS.md](COMPETITORS.md) | How nine tools compare, what to do differently, the positioning, the name and why it changed |
 | [CONCEPT.md](CONCEPT.md) | The game: metaphor, verbs and keys, the loop, four zoom levels, the state table |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; what is reused; the migration path |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How agents run, spawn, stay inside budgets and merge; the data model; the build plan |
 | [SAFETY.md](SAFETY.md) | Twelve limits, each with its default, its reason, its mechanism and its weakness |
 | [INTEGRATION.md](INTEGRATION.md) | The contract with repo-pulse: what each reads from the other, one link, three markers |
 | [mockups/](mockups/README.md) | Three visual directions as static pages, with [screenshots](mockups/screenshots/) |

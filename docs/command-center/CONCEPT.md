@@ -210,7 +210,7 @@ The mockups were drawn with ten of these states. Waiting on its team, Held and S
 
 ## 6. Where the metaphor must not get in the way
 
-The current app already taught this lesson: its floor view draws agents as office employees. The rule behind it, that every motion comes from real state, is right. The characters added nothing a row would not show. The command center keeps the rule and stops there.
+An earlier project of the same author already taught this lesson: its floor view drew agents as office employees. The rule behind it, that every motion comes from real state, is right. The characters added nothing a row would not show. The command center keeps the rule and stops there.
 
 | Rule | Reason |
 |---|---|
