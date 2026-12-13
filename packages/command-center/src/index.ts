@@ -10,3 +10,4 @@ export { decide, policyGate, type AskRequest, type PolicyContext, type RiskClass
 export { runMission, type MissionEnding, type MissionRequest, type MissionResult } from "./mission.js";
 export { EnvironmentError, agentEnvironment, agentGitConfig, type AgentEnvironmentOptions } from "./environment.js";
 export { checkProjectSettings, type ProjectProblem, type ProjectSettings } from "./project.js";
+export { definingFiles, runCheck, type CheckRequest, type CheckResult, type CheckState } from "./check.js";
