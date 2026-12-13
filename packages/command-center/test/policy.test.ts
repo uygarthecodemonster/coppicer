@@ -1317,8 +1317,9 @@ describe("ways through that the third review found", () => {
       ["if false; then cd src; fi; rm ../../outside.txt", "deny file.outside"],
       ["(cd src); rm ../../outside.txt", "deny file.outside"],
       ["cd src & rm ../../outside.txt", "deny file.outside"],
-      ["cd src; while true; do rm -f x; cd ..; done", "deny shell.malformed"],
-      ["cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a; git push", "deny shell.malformed"],
+      // Where a loop leaves the shell cannot be followed, so what comes after it asks; past too many places too.
+      ["cd src; while true; do rm -f x; cd ..; done", "ask shell.unreadable (other_command)"],
+      ["cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a; git push", "deny git.remote"],
       ["cd ..; rm outside.txt", "deny file.outside"],
       ["!\tcat .env", "deny file.secret"],
       ["cd -- src && ls", "allow shell.cd+shell.read"],
@@ -1408,6 +1409,41 @@ describe("ways through that the third review found", () => {
       ["git log -- '*.yaml'", "allow git.read"],
       ["git diff -- 'k8s/*.yaml'", "allow git.read"],
       ["git add 'k8s/*.yaml'", "allow git.local"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("where the shell is, as the fourth review found it", () => {
+  it("follows && and || the way bash does, so a chain of cd and back is ordinary work", () => {
+    expect(differences([
+      ["cd src && ls && cd .. && cd docs && ls && cd .. && git status", "allow shell.cd+shell.read+git.read"],
+      ["cd apps && cd web && ls && cd .. && cd .. && cd src && cd .. && cd docs && cd .. && cd src && ls", "allow shell.cd+shell.read"],
+      ["mkdir -p build && cd build && ls && cd ..", "allow shell.files+shell.cd+shell.read"],
+      // The rm would run only if cd src failed, and the rules' reading of that is not trusted with a refusal.
+      ["cd src || rm -rf ../../../../..", "deny file.outside"],
+    ], bash)).toEqual([]);
+  });
+
+  it("does not take a cd for done when it may fail", () => {
+    expect(differences([
+      // An earlier command moved the folder, the cd's own redirection cannot be opened: the shell may stay where it was.
+      ["mv docs notes; cd docs; rm ../x.txt", "deny file.outside"],
+      ["rm -rf docs; cd docs; rm ../x.txt", "deny file.outside"],
+      ["cd docs 2>nodir/err.txt; rm ../x.txt", "deny file.outside"],
+      ["cd docs </missing.txt; rm ../x.txt", "deny file.outside"],
+      ["cd docs; rm ../x.txt", "allow shell.cd+shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("asks for everything after a move it cannot follow, instead of guessing", () => {
+    expect(differences([
+      ["for f in src/*.ts; do wc -l \"$f\"; done; cd src && ls", "ask shell.unreadable (other_command)"],
+      ["for d in src docs; do (cd \"$d\" && pnpm test); done", "ask shell.unreadable (other_command)"],
+      ["until pnpm test; do sleep 1; done; cd src && ls", "ask shell.unreadable (other_command)"],
+      ["cd -P apps/.. && ls", "ask shell.unreadable (other_command)"],
+      ["cd -P src && ls", "allow shell.cd+shell.read"],
+      ["pushd docs; ls", "ask shell.unreadable (other_command)"],
+      ["pushd docs; rm ../x.txt", "deny file.outside"],
     ], bash)).toEqual([]);
   });
 });

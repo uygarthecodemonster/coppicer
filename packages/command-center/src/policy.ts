@@ -4,7 +4,7 @@ import path from "node:path";
 import { CONDUCTOR_TOOL_PREFIX, type GateDecision, type ToolCall } from "./driver.js";
 import { canonicalThrough, isInside, samePath } from "./paths.js";
 import { inspectPath, protectedKind, secretKind, secretPattern, type Use } from "./policy-paths.js";
-import { parseShell, type Redirect, type SimpleCommand, type Word } from "./shell.js";
+import { parseShell, type Connector, type Redirect, type SimpleCommand, type Word } from "./shell.js";
 
 /**
  * The rules that decide every tool call (docs/command-center/SAFETY.md limits 4, 5, 6 and 9). Three answers:
@@ -36,7 +36,23 @@ export type PolicyContext = {
  * Where a command of a list runs. A cd that may not have happened (after && or ||, or into a folder an earlier
  * command was to create) leaves two places the next command may run in; it is judged from each.
  */
-type ShellState = { cwd: string; made: Set<string>; maybe: boolean };
+type ShellState = {
+  cwd: string;
+  made: Set<string>;
+  /** Set by a cd that may fail: the shell is then in the new folder or still in the old one. */
+  maybe: boolean;
+  /** Set by a cd whose effect cannot be known (in a loop, through a link, pushd): every later command asks. */
+  lost: boolean;
+  /** Whether an earlier command of the list may have changed files, so a folder that is there now may be gone. */
+  changed: boolean;
+  /** What is known of how the command ended: a cd that certainly worked, one that certainly failed, or neither. */
+  ended: Status;
+};
+/** How the last command ended in one of the places a list may be in: && and || decide by it whether the next runs. */
+type Status = "ok" | "failed" | "unknown";
+type Place = { cwd: string; status: Status; lost: boolean };
+/** Read-only results: after only these, a folder that exists is still there. */
+const READ_ONLY_RULES = /^(shell\.(read|cd|assignment)|git\.read|file\.read)$/;
 /** How many places a list may leave open before it is too tangled to judge. */
 const MOST_PLACES = 8;
 
@@ -393,23 +409,39 @@ function decideShell(command: string, cwd: string, context: PolicyContext): Verd
   if (command.trim() === "") return deny("shell.malformed", "Bash was refused: the command is empty.");
   const parsed = parseShell(command);
   const made = new Set<string>();
-  let places = [cwd];
+  let places: Place[] = [{ cwd, status: "ok", lost: false }];
+  let changed = false;
   const verdicts: Verdict[] = [];
   const asked: SimpleCommand[] = [];
+  const lostAsk = ask("shell.unreadable", "other_command", "An earlier cd in the command moves the shell in a way that cannot be followed (in a loop, through a link, with pushd or too often), so where this runs is not known. Use one plain cd per command.");
   for (const simple of parsed.commands) {
-    if (places.length > MOST_PLACES) {
-      return deny("shell.malformed", "Bash was refused: the command changes folder too many times, in ways that may or may not happen, to know where its commands run. Use one cd per command.");
+    // Too many places to follow: keep the folders, forget how the commands there ended, and ask for what comes next.
+    if (places.length > MOST_PLACES) places = unique(places.map((place) => ({ cwd: place.cwd, status: "unknown", lost: true })));
+    const ran: Verdict[] = [];
+    const next: Place[] = [];
+    for (const place of places) {
+      const runs = simple.conditional ? "maybe" : whetherRuns(simple.after, place.status);
+      const state: ShellState = { cwd: place.cwd, made, maybe: false, lost: place.lost, changed, ended: "unknown" };
+      let verdict = decideSimple(simple, state, context);
+      if (runs === "skip") {
+        // It does not run here as far as the rules can tell. That rests on the rules' reading, so a refusal still counts.
+        if (verdict.decision === "deny") ran.push(verdict);
+        next.push(place);
+        continue;
+      }
+      if (place.lost || state.lost) verdict = worst([verdict, lostAsk]);
+      ran.push(verdict);
+      if (state.maybe) next.push({ cwd: state.cwd, status: "ok", lost: state.lost }, { cwd: place.cwd, status: "failed", lost: place.lost });
+      else next.push({ cwd: state.cwd, status: state.ended, lost: state.lost });
+      // It may not run at all: then the place stays, with what that says about the command before it.
+      if (runs === "maybe") next.push({ ...place, status: simple.conditional ? place.status : simple.after === "&&" ? "failed" : "ok" });
     }
-    const results = places.map((from) => {
-      const state: ShellState = { cwd: from, made, maybe: false };
-      return { verdict: decideSimple(simple, state, context), state, from };
-    });
-    const verdict = worst(results.map((result) => result.verdict));
+    places = unique(next);
+    if (ran.length === 0) continue;
+    const verdict = worst(ran);
     verdicts.push(verdict);
     if (verdict.decision === "ask") asked.push(simple);
-    // After && or || a command may not run at all, so the folder it would leave behind is one place among two.
-    const uncertain = simple.after === "&&" || simple.after === "||";
-    places = [...new Set(results.flatMap((result) => (uncertain || result.state.maybe ? [result.from, result.state.cwd] : [result.state.cwd])))];
+    if (verdict.rule.split("+").some((rule) => !READ_ONLY_RULES.test(rule))) changed = true;
   }
   const refused = verdicts.find((verdict) => verdict.decision === "deny");
   if (refused) return refused;
@@ -433,6 +465,19 @@ function decideShell(command: string, cwd: string, context: PolicyContext): Verd
   }
   if (verdicts.length === 0) return deny("shell.malformed", "Bash was refused: the command holds nothing to run.");
   return allow([...new Set(verdicts.flatMap((verdict) => verdict.rule.split("+")))].join("+"));
+}
+
+/** Whether a command joined by `after` runs, given how the command before it ended. */
+function whetherRuns(after: Connector, status: Status): "sure" | "maybe" | "skip" {
+  if (after === "&&") return status === "failed" ? "skip" : status === "ok" ? "sure" : "maybe";
+  if (after === "||") return status === "ok" ? "skip" : status === "failed" ? "sure" : "maybe";
+  return "sure";
+}
+
+function unique(places: Place[]): Place[] {
+  const seen = new Map<string, Place>();
+  for (const place of places) seen.set(`${place.cwd}\0${place.status}\0${place.lost}`, place);
+  return [...seen.values()];
 }
 
 function decideSimple(simple: SimpleCommand, state: ShellState, context: PolicyContext): Verdict {
@@ -471,6 +516,11 @@ function decideSimple(simple: SimpleCommand, state: ShellState, context: PolicyC
   let verdict: Verdict;
   if (name === "git") verdict = decideGit(args, state, context);
   else if (name === "cd") verdict = program === "cd" ? changeFolder(simple, args, state, context) : unlisted(program, context);
+  else if (name === "pushd" || name === "popd") {
+    // They move the shell by a stack the rules do not keep.
+    state.lost = true;
+    verdict = ask("shell.unreadable", "other_command", `${name} moves the shell by a stack of folders the rules do not follow. Use a plain cd.`);
+  }
   else if (name === "find") verdict = decideFind(args, state, context);
   else if (spec) verdict = decideListed(name, spec, args, state, context);
   else if (NETWORK.has(name)) verdict = ask("network.command", "network", `${name} reaches the network.`);
@@ -733,7 +783,11 @@ function redirected(redirect: Redirect, state: ShellState, context: PolicyContex
 const shown = (word: Word) => JSON.stringify(word.text);
 
 function changeFolder(simple: SimpleCommand, args: Word[], state: ShellState, context: PolicyContext): Verdict {
-  const unknown = (why: string) => ask("shell.unlisted", "other_command", `${why}, so where the commands after it run cannot be known.`);
+  // A cd that fails leaves the shell where it was, and && after it does not run.
+  const unknown = (why: string) => {
+    state.ended = "failed";
+    return ask("shell.unlisted", "other_command", `${why}, so where the commands after it run cannot be known.`);
+  };
   if (simple.piped) return unknown("A cd in a pipe changes nothing for the commands after it");
   // cd takes -L, -P and -e, and -- ends its options. Any other option makes it fail, and the shell stays where it was.
   const end = args.findIndex((word) => word.text === "--" || !word.text.startsWith("-") || word.text === "-");
@@ -744,7 +798,16 @@ function changeFolder(simple: SimpleCommand, args: Word[], state: ShellState, co
   const [target] = operands;
   const folder = operands.length === 1 && target.text !== "-" && !target.glob ? shellPath(target) : null;
   const resolved = folder === null ? null : path.resolve(state.cwd, folder);
-  if (simple.inLoop) return deny("shell.malformed", "Bash was refused: a cd inside a loop moves again on every round, so where the commands after it run cannot be known. Write the loop without cd.");
+  if (simple.inLoop) {
+    state.lost = true;
+    return ask("shell.unreadable", "other_command", "A cd inside a loop moves again on every round, so where the commands after it run cannot be known. Write the loop without cd, or run each folder's command in ( ).");
+  }
+  // With -P the shell goes through links before it goes up, so a .. can land anywhere.
+  const physical = options.some((word) => word.text.includes("P"));
+  if (physical && /(^|[\\/])\.\.([\\/]|$)/.test(folder ?? "")) {
+    state.lost = true;
+    return ask("shell.unreadable", "other_command", `cd -P ${target.text} goes up from where a link leads, which cannot be followed. Use a plain cd.`);
+  }
   if (resolved === null || !isInside(resolved, context.worktree)) {
     // If it is let through, the commands after it run there, so they are judged from there.
     if (resolved !== null) state.cwd = resolved;
@@ -759,7 +822,10 @@ function changeFolder(simple: SimpleCommand, args: Word[], state: ShellState, co
   }
   // A folder an earlier command of this list creates may be there by now, or not: then the cd fails and the shell stays.
   if (!exists && !state.made.has(resolved)) return unknown(`cd ${target.text} names a folder that does not exist, and the cd would fail`);
-  state.maybe = !exists;
+  // It may also fail when an earlier command removed or moved the folder, or when its own redirection cannot be opened.
+  const redirected = simple.redirects.some((redirect) => !DEVICES.has(redirect.target.text));
+  state.maybe = !exists || state.changed || redirected;
+  state.ended = "ok";
   state.cwd = resolved;
   return allow("shell.cd");
 }
