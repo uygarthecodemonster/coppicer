@@ -77,6 +77,12 @@ function namedPaths(text: string, folder: string): string[] {
 const KEPT_OUTPUT = 64 * 1024;
 
 /**
+ * How long to wait for the output to end once the command has exited or been stopped. Something it started in the
+ * background (a server, a watcher) can hold the output open for as long as it runs; the check does not wait for that.
+ */
+const OUTPUT_GRACE_MS = 3_000;
+
+/**
  * The files among `changed` that define what the command does: by name, because the command names them, or because a
  * script names them (`scriptFiles`, from the manifests).
  */
@@ -137,21 +143,46 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
     let output = "";
     let settled = false;
     let why: "timed_out" | "stopped" | null = null;
-    const child = spawn(request.command, {
-      cwd: request.worktree, env: request.env, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
-      // On POSIX the command gets a process group of its own, so the whole group can be stopped.
-      detached: process.platform !== "win32",
-    });
-    const keep = (chunk: Buffer) => {
-      output = (output + chunk.toString("utf8")).slice(-KEPT_OUTPUT);
+    let exitCode: number | null = null;
+    let lingering = false;
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(request.command, {
+        cwd: request.worktree, env: request.env, shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+        // On POSIX the command gets a process group of its own, so the whole group can be stopped.
+        detached: process.platform !== "win32",
+      });
+    } catch (error) {
+      resolve(result("not_started", `Conductor could not start the check: ${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}.`));
+      return;
+    }
+    const keep = (chunk: string) => {
+      output = (output + chunk).slice(-KEPT_OUTPUT);
+      // Cutting the start may have split a character in two; drop the half.
+      if (/^[\udc00-\udfff]/.test(output)) output = output.slice(1);
     };
+    // Decoding per stream keeps a character split across two chunks whole.
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
 
+    let grace: NodeJS.Timeout | undefined;
+    /** Ends the wait for the output after a while: what is still holding it open is not waited for. */
+    const giveUpOnOutput = () => {
+      if (grace) return;
+      grace = setTimeout(() => {
+        lingering = true;
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        conclude();
+      }, OUTPUT_GRACE_MS);
+    };
     const stop = (reason: "timed_out" | "stopped") => {
       if (settled || why) return;
       why = reason;
       stopTree(child.pid);
+      giveUpOnOutput();
     };
     const timer = setTimeout(() => stop("timed_out"), request.timeoutMs);
     const onAbort = () => stop("stopped");
@@ -161,16 +192,25 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (grace) clearTimeout(grace);
       request.signal?.removeEventListener("abort", onAbort);
       resolve(value);
     };
+    const conclude = () => {
+      const left = lingering ? " Something it started was still running and holding its output; Conductor stopped waiting for it." : "";
+      if (why === "timed_out") finish(result("timed_out", `${request.command} did not finish within ${Math.round(request.timeoutMs / 1000)} seconds and was stopped, so the work is not checked.${left}`, { output, exitCode }));
+      else if (why === "stopped") finish(result("stopped", `${request.command} was stopped with the mission.${left}`, { output, exitCode }));
+      else if (exitCode === 0) finish(result("passed", `Conductor ran ${request.command} in the worktree and it passed.${left}`, { output, exitCode }));
+      else finish(result("failed", `Conductor ran ${request.command} in the worktree and it failed (exit ${exitCode ?? "unknown"}). ${lastLine(output, exitCode)}${left}`, { output, exitCode }));
+    };
     child.on("error", (error) => finish(result("not_started", `Conductor could not start ${request.command}: ${error.message}.`, { output })));
+    child.on("exit", (code) => {
+      exitCode = typeof code === "number" ? code : null;
+      giveUpOnOutput();
+    });
     child.on("close", (code) => {
-      const exitCode = typeof code === "number" ? code : null;
-      if (why === "timed_out") finish(result("timed_out", `${request.command} did not finish within ${Math.round(request.timeoutMs / 1000)} seconds and was stopped, so the work is not checked.`, { output, exitCode }));
-      else if (why === "stopped") finish(result("stopped", `${request.command} was stopped with the mission.`, { output, exitCode }));
-      else if (exitCode === 0) finish(result("passed", `Conductor ran ${request.command} in the worktree and it passed.`, { output, exitCode }));
-      else finish(result("failed", `Conductor ran ${request.command} in the worktree and it failed (exit ${exitCode ?? "unknown"}). ${lastLine(output)}`, { output, exitCode }));
+      if (exitCode === null && typeof code === "number") exitCode = code;
+      conclude();
     });
   });
 }
@@ -190,8 +230,13 @@ function stopTree(pid: number | undefined): void {
   }
 }
 
-function lastLine(output: string): string {
-  const line = output.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).at(-1);
+function lastLine(output: string, exitCode: number | null): string {
+  const lines = output.split(/\r?\n/).map((text) => text.trim()).filter(Boolean);
+  // cmd.exe and sh say a program was not found in their own words, cmd's over two lines; say it plainly.
+  if (exitCode === 9009 || exitCode === 127 || /is not recognized as an internal or external command/i.test(lines.slice(-2).join(" "))) {
+    return "The shell did not find the program it names; check the command in the project's settings.";
+  }
+  const line = lines.at(-1);
   return line ? `Its last line: "${line.length > 200 ? `${line.slice(0, 200)}...` : line}".` : "It printed nothing.";
 }
 

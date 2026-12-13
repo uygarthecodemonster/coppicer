@@ -119,6 +119,27 @@ describe("the project's check", () => {
     expect((await runCheck(second.request())).changedDefinitions.sort()).toEqual([".NPMRC", "Vitest.Config.mts", "packages/\u00fc/package.json"].sort());
   });
 
+  it("does not wait for something the check left running in the background", async () => {
+    const { request } = project("require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'inherit', cwd: require('os').tmpdir() }).unref();\nconsole.log('started');\n");
+    const result = await runCheck(request());
+    expect(result.state).toBe("passed");
+    expect(result.durationMs).toBeLessThan(12_000);
+    expect(result.summary).toMatch(/Something it started was still running and holding its output/);
+  });
+
+  it("keeps characters whole, and ends with an account when the command cannot start or is not found", async () => {
+    const { request } = project("process.stdout.write('\u20ac'.repeat(200000));\n");
+    const result = await runCheck(request());
+    expect(result.output).not.toMatch(/\ufffd/);
+    expect(result.output.length).toBe(64 * 1024);
+
+    const nul = await runCheck(request({ command: "node check.cjs\u0000rm" }));
+    expect(nul.state).toBe("not_started");
+    const missing = await runCheck(request({ command: "definitely-not-a-program-xyz" }));
+    expect(missing.state).toBe("failed");
+    expect(missing.summary).toMatch(/The shell did not find the program it names; check the command in the project's settings\.$/);
+  });
+
   it("knows the files that define a command", () => {
     expect(definingFiles(["src/a.ts", "package.json", "apps/web/package.json", "pnpm-lock.yaml", "scripts/check.sh", "README.md"], "bash ./scripts/check.sh")).toEqual(["package.json", "apps/web/package.json", "pnpm-lock.yaml", "scripts/check.sh"]);
     expect(definingFiles(["src/a.ts", "vitest.setup.ts"], "pnpm test")).toEqual([]);
