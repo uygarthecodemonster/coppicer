@@ -181,7 +181,8 @@ export async function pickPort(range: { from: number; to: number }, inUse: Reado
 }
 
 /**
- * Removes every file the project ignores from the worktree, and the files an earlier preparation copied unless the
+ * Removes every file the project ignores from the worktree, every untracked link that leads out of it, and the files
+ * an earlier preparation copied unless the
  * agent committed them: installed dependencies, build output, caches, and anything
  * an agent put there that git does not show. Before Coppicer runs the project's check, so that the check runs on what
  * the branch holds and what preparation puts there, not on dependencies an agent may have changed in place.
@@ -194,7 +195,32 @@ export async function clearIgnored(worktree: string, copied: string[] = []): Pro
   // go too, ignored or not: an agent may have changed them, and they are copied again from the operator's checkout.
   const ignored = (await git(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).split("\0").filter(Boolean);
   const tracked = new Set((await git(worktree, ["ls-files", "-z", "--", ...copied.map((file) => `:(literal)${file}`)])).split("\0").filter(Boolean));
-  const listed = [...new Set([...ignored, ...copied.filter((file) => !tracked.has(file))])];
+  // Outside Windows git sees a link as a file, and applies no ignore rule behind it, so a link where the project
+  // ignores a folder (node_modules pointing elsewhere) is not listed above. On Windows git reads into a junction and
+  // lists the files behind it. Either way, every untracked link that leads out of the worktree, or nowhere, goes as
+  // well: the check must not run on files outside the worktree.
+  const linksOut = new Set<string>();
+  for (const name of (await git(worktree, ["ls-files", "-z", "--others", "--exclude-standard"])).split("\0").filter(Boolean)) {
+    const parts = name.split("/");
+    let link: string | null = null;
+    for (let depth = 1; depth <= parts.length && link === null; depth += 1) {
+      try {
+        if (fs.lstatSync(path.join(worktreeReal, ...parts.slice(0, depth))).isSymbolicLink()) link = parts.slice(0, depth).join("/");
+      } catch {
+        break;
+      }
+    }
+    if (link === null || linksOut.has(link)) continue;
+    const target = path.join(worktreeReal, ...link.split("/"));
+    let leadsTo: string | null = null;
+    try {
+      leadsTo = fs.realpathSync.native(target);
+    } catch {
+      leadsTo = null;
+    }
+    if (leadsTo === null || !within(worktreeReal, leadsTo)) linksOut.add(link);
+  }
+  const listed = [...new Set([...ignored, ...linksOut, ...copied.filter((file) => !tracked.has(file))])];
   const removed: string[] = [];
   const problems: string[] = [];
   for (const entry of listed) {

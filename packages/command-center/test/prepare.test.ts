@@ -126,6 +126,23 @@ describe("clearing ignored files before the check", () => {
     expect(fs.existsSync(path.join(lead.path, "node_modules"))).toBe(false);
     expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
   });
+
+  it("removes untracked links that lead out of the worktree or nowhere, and keeps one that stays inside", async () => {
+    const { lead } = await project();
+    const outside = outsideFolder("untracked-link");
+    write(lead.path, "src/real/index.ts", "export {};\n");
+    fs.symlinkSync(outside, path.join(lead.path, "src", "vendor"), "junction");
+    fs.symlinkSync(path.join(outside, "not-there"), path.join(lead.path, "src", "later"), "junction");
+    fs.symlinkSync(path.join(lead.path, "src", "real"), path.join(lead.path, "src", "alias"), "junction");
+    const { removed, problems } = await clearIgnored(lead.path);
+    expect(problems).toEqual([]);
+    // Git on Windows does not list a junction that leads nowhere, so it is not seen there (a known gap, listed for the
+    // safety review in ARCHITECTURE.md section 10).
+    expect(removed.sort()).toEqual(process.platform === "win32" ? ["src/vendor"] : ["src/later", "src/vendor"]);
+    expect(fs.existsSync(path.join(lead.path, "src", "vendor"))).toBe(false);
+    expect(fs.existsSync(path.join(lead.path, "src", "alias", "index.ts"))).toBe(true);
+    expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
+  });
 });
 
 describe("preparing a worktree", () => {
