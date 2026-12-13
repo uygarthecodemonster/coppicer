@@ -11,7 +11,7 @@ const link = (target: string, at: string) => {
     fs.symlinkSync(target, at, "junction");
     return true;
   } catch {
-    // No right to make links here. The tests that need one pass without checking.
+    // No right to make links here. The tests fail on that, so that they never pass without checking.
     return false;
   }
 };
@@ -43,20 +43,20 @@ describe("whether a path is inside a folder", () => {
   });
 
   it("follows a link to where it leads", () => {
-    if (!link(path.join(root, "elsewhere"), path.join(home, "out"))) return;
+    expect(link(path.join(root, "elsewhere"), path.join(home, "out"))).toBe(true);
     expect(isInside(path.join(home, "out"), home)).toBe(false);
     expect(isInside(path.join(home, "out", "new.txt"), home)).toBe(false);
   });
 
   it("follows a link whose target does not exist yet, because writing to it would create the target", () => {
-    if (!link(path.join(root, "not-there-yet"), path.join(home, "later"))) return;
+    expect(link(path.join(root, "not-there-yet"), path.join(home, "later"))).toBe(true);
     expect(isInside(path.join(home, "later"), home)).toBe(false);
     expect(isInside(path.join(home, "later", "new.txt"), home)).toBe(false);
     expect(canonicalThrough(path.join(home, "later", "new.txt"))).toBe(canonicalThrough(path.join(root, "not-there-yet", "new.txt")));
   });
 
   it("stays inside for such a link that leads back in", () => {
-    if (!link(path.join(home, "src", "soon"), path.join(home, "inner"))) return;
+    expect(link(path.join(home, "src", "soon"), path.join(home, "inner"))).toBe(true);
     expect(isInside(path.join(home, "inner", "x.ts"), home)).toBe(true);
   });
 });
