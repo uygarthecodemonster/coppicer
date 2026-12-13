@@ -2,3 +2,5 @@ export { LEAD_SLUG, MAX_SLUG_LENGTH, TEAM_BRANCH_LEAF, branchFor, checkShortName
 export { GitError, git, gitOk, type GitOptions } from "./git.js";
 export { WorktreeError, archiveAgentWorktree, createChildWorktree, createLeadWorktree, listMissionWorktrees, type AgentWorktree, type ArchivedWorktree, type MissionPlace, type MissionWorktree, type WorktreeErrorCode } from "./worktrees.js";
 export { parseReport, type CheckOutcome, type Report, type ReportCheck, type ReportGap, type ReportResult, type ReportStatus } from "./report.js";
+export { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentRun, type AgentStart, type ConductorTool, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
+export { demonstrationScript, mockDriver, type MockOptions, type MockStep, type TurnUsage } from "./mock-driver.js";
