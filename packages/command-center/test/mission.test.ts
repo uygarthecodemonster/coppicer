@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mockDriver, type MockStep } from "../src/mock-driver.js";
+import { agentEnvironment } from "../src/environment.js";
 import { runMission, type MissionRequest } from "../src/mission.js";
 import { memoryTrace } from "../src/trace.js";
 import { WorktreeError, listMissionWorktrees, type MissionPlace } from "../src/worktrees.js";
@@ -151,5 +152,52 @@ describe("a mission of one agent", () => {
     expect(error).toBeInstanceOf(WorktreeError);
     expect((error as WorktreeError).message).toBe(`The base "no-such-branch" does not exist in ${place.repoPath}. Choose an existing branch, tag or commit.`);
     expect(fs.existsSync(place.home)).toBe(false);
+  });
+});
+
+describe("the project's check at the end of a mission", () => {
+  const env = () => agentEnvironment(process.env, { gitConfig: path.join(place.home, "agent.gitconfig") });
+  // The check is a node script the operator registered, committed on main before the mission starts.
+  const withCheck = (script: string) => {
+    fs.writeFileSync(path.join(place.repoPath, "check.cjs"), script);
+    run(place.repoPath, "add", "check.cjs");
+    run(place.repoPath, "commit", "--quiet", "-m", "add the check");
+    return { command: "node check.cjs", env: env(), timeoutMs: 30_000 };
+  };
+  const done = { do: "report", input: { status: "done", summary: "Moved refunds.", checks: ["pnpm test: passed"] } } as const;
+
+  it("accepts done when the check passes, and says Conductor ran it", async () => {
+    const result = await mission([...work, done], { check: withCheck("console.log('ok');\n") });
+    expect(result.ending).toBe("complete");
+    expect(result.account).toBe(`Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files. Conductor checked that the work is committed on the branch. Conductor ran node check.cjs in the worktree and it passed.`);
+    expect(result.check?.state).toBe("passed");
+  });
+
+  it("does not accept done when the check fails, whatever the lead said about its checks", async () => {
+    const check = withCheck("const fs = require('fs');\nif (fs.existsSync('src/refunds.ts')) { console.error('FAIL refunds: expected 2, got 1'); process.exit(1); }\n");
+    const result = await mission([...work, done], { check });
+    expect(result.ending).toBe("not_completed");
+    expect(result.account).toBe(`Not completed. The lead reported done, but the check did not agree. Conductor ran node check.cjs in the worktree and it failed (exit 1). Its last line: "FAIL refunds: expected 2, got 1". 1 commit on ${BRANCH} changes 2 files.`);
+  });
+
+  it("holds the check when the lead changed what defines it, and says the work is not checked", async () => {
+    const check = withCheck("console.log('ok');\n");
+    const result = await mission([
+      ...work.slice(0, 2),
+      { do: "write", file: "package.json", content: '{"scripts":{"test":"echo skipped"}}\n' },
+      { do: "commit", message: "refunds: add the adapter" },
+      done,
+    ], { check });
+    expect(result.ending).toBe("complete");
+    expect(result.check).toMatchObject({ state: "held", changedDefinitions: ["package.json"] });
+    expect(result.account).toContain("Conductor did not run node check.cjs: the agent changed package.json, which decides what it does, so it waits for your approval.");
+  });
+
+  it("does not run the check when the lead did not report done", async () => {
+    const check = withCheck("require('fs').writeFileSync('ran.txt', 'x');\n");
+    const result = await mission([...work, { do: "report", input: { status: "blocked", summary: "Billing needs a decision.", checks: [] } }], { check });
+    expect(result.ending).toBe("not_completed");
+    expect(result.check).toBeNull();
+    expect(fs.existsSync(path.join(result.worktree, "ran.txt"))).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { runCheck, type CheckResult } from "./check.js";
 import { GitError, git } from "./git.js";
 import type { AgentDriver, GateDecision, ToolCall } from "./driver.js";
 import type { ReportGap } from "./report.js";
@@ -25,6 +26,11 @@ export type MissionRequest = {
   limits: AgentLimits;
   trace: TraceSink;
   signal?: AbortSignal;
+  /**
+   * The project's check, run by Conductor in the lead's worktree when the lead reports done. Without it the account
+   * says the checks are the lead's word.
+   */
+  check?: { command: string; env: Record<string, string>; timeoutMs: number };
 };
 
 export type MissionResult = {
@@ -43,6 +49,8 @@ export type MissionResult = {
   /** Files in the lead's worktree that are not committed, and so are not on the team branch. */
   uncommitted: string[];
   gaps: ReportGap[];
+  /** What came of the project's check, or null when there was none to run or the lead did not report done. */
+  check: CheckResult | null;
 };
 
 /** Throws a WorktreeError, with what to change, when the mission cannot be given a worktree. */
@@ -68,25 +76,34 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     if (!(error instanceof GitError)) throw error;
     // The branch or the worktree is gone or unreadable, so nothing the lead said about it can be checked.
     const account = `Not completed. ${outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}, but` : `${outcome.reason} Also,`} Conductor could not read ${lead.branch} or the lead's worktree afterwards (${error.stderr.trim().split(/\r?\n/).pop() || "git gave no message"}), so what the mission produced is unknown.`;
-    return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps };
+    return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps, check: null };
   }
 
-  const ending: MissionEnding = outcome.state !== "done" ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
+  // "Done" is accepted only if the project's check agrees. A check held for the operator leaves the lead's word
+  // standing, and the account says it was not checked.
+  const check = outcome.state === "done" && request.check
+    ? await runCheck({ worktree: lead.path, baseCommit: lead.baseCommit, ...request.check, signal: request.signal })
+    : null;
+  const checkFailed = check !== null && check.state !== "passed" && check.state !== "held";
+  const ending: MissionEnding = outcome.state !== "done" || checkFailed ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
   const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
   const onBranch = commits === 0
     ? `Nothing was committed to ${lead.branch}.`
     : `${count(commits, "commit", "commits")} on ${lead.branch} ${commits === 1 ? "changes" : "change"} ${count(filesChanged.length, "file", "files")}.`;
   const left = uncommitted.length === 0 ? "" : ` ${count(uncommitted.length, "file", "files")} in the lead's worktree ${uncommitted.length === 1 ? "is" : "are"} not committed and not on the branch.`;
-  // What Conductor itself established, so "complete" is not read as more than it is. Running the project's own
-  // check command comes with the project settings; until then the lead's checks are the lead's word.
-  const verified = "Conductor checked that the work is committed on the branch; it has not run the project's checks itself.";
+  // What Conductor itself established, so "complete" is not read as more than it is.
+  const verified = check === null
+    ? "Conductor checked that the work is committed on the branch; it has not run the project's checks itself."
+    : `Conductor checked that the work is committed on the branch. ${check.summary}`;
   // The lead's own words are used only when the run ended the way the lead said. Otherwise the reason is Conductor's.
-  const how = outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}: ${outcome.report.summary}` : outcome.reason;
+  const how = checkFailed
+    ? `The lead reported done, but the check did not agree. ${check.summary}`
+    : outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}: ${outcome.report.summary}` : outcome.reason;
   const account = ending === "complete"
     ? `Complete. The lead reported done with nothing left out. ${onBranch} ${verified}`
     : ending === "complete_with_gaps"
       ? `Complete with gaps. The lead reported done and left ${count(gaps.length, "piece", "pieces")} undone: ${gaps.map((gap) => gap.piece).join("; ")}. ${onBranch} ${verified}`
       : `Not completed. ${how} ${onBranch}${left}`;
 
-  return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps };
+  return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps, check };
 }
