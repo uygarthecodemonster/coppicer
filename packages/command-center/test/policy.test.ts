@@ -1548,3 +1548,51 @@ describe("patterns, copies and options that write, as the fourth review found th
     ], bash)).toEqual([]);
   });
 });
+
+describe("git, as the fourth review found it", () => {
+  const from = (cwd: string, command: string) => shown(decide({ id: "t", name: "Bash", input: { command }, cwd }, context));
+
+  it("judges a name where git reads it from", () => {
+    for (const command of ["git add :/auth.json", "git add ':(top)auth.json'", "git diff -- :/auth.json", "git log -p -- ':(top,icase)AUTH.json'", "git show :auth.json", "git cat-file -p :auth.json", "git show HEAD:auth.json"]) {
+      expect(from(inside("src"), command), command).toBe("deny file.secret");
+    }
+    expect(from(inside("src/locales"), "git add auth.json")).toBe("allow git.local");
+    expect(from(inside("src/locales"), "git add ./auth.json")).toBe("allow git.local");
+    expect(from(inside("src"), "git add ':!auth.json' .")).toBe("allow git.local");
+  });
+
+  it("reads option values the way git does", () => {
+    expect(differences([
+      ["git show --pretty HEAD:.env", "deny file.secret"],
+      ["git show --pretty HEAD:auth.json", "deny file.secret"],
+      ["git show --pretty=oneline HEAD", "allow git.read"],
+      ["git log --format=%H -3", "allow git.read"],
+      ["git log -L1,5:auth.json", "deny file.secret"],
+      ["git log -L 1,9:.env --oneline", "deny file.secret"],
+      ["git log -L:main:auth.json", "deny file.secret"],
+      ["git log -L1,5:src/refunds.ts", "allow git.read"],
+      ["git clean -fdx -e -n", "ask git.history (history)"],
+      ["git clean -f --exclude -n src", "ask git.history (history)"],
+      ["git clean -n -e dist", "allow git.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges where git mv puts things, as for mv", () => {
+    expect(differences([
+      ["git mv src/refunds.ts src/head", "deny file.protected"],
+      ["git mv -k src/refunds.ts HEAD", "deny file.protected"],
+      ["git mv src/refunds.ts src/refunds-old.ts", "allow git.local"],
+      ["git mv src/refunds.ts docs/", "allow git.local"],
+    ], bash)).toEqual([]);
+  });
+
+  it("lets a branch be named like anything but what it would stand in for", () => {
+    expect(differences([
+      ["git branch header-layout", "allow git.local"],
+      ["git branch headless-render", "allow git.local"],
+      ["git branch HEAD", "ask git.history (history)"],
+      ["git branch origin/main", "ask git.history (history)"],
+      ["git branch refs/heads/x", "ask git.history (history)"],
+    ], bash)).toEqual([]);
+  });
+});

@@ -184,12 +184,12 @@ function aimedAtSecrets(pattern: string): string | null {
 }
 
 /** Pathspec magic: :(exclude,icase)name, :!name, :/name, :/:name. Returns the name and whether it leaves files out. */
-function pathspec(text: string): { name: string; excludes: boolean } {
+function pathspec(text: string): { name: string; excludes: boolean; top: boolean; magic: boolean } {
   const long = /^:\(([^)]*)\)/.exec(text);
-  if (long) return { name: text.slice(long[0].length), excludes: /(^|,)exclude(,|$)/.test(long[1]) };
+  if (long) return { name: text.slice(long[0].length), excludes: /(^|,)exclude(,|$)/.test(long[1]), top: /(^|,)top(,|$)/.test(long[1]), magic: true };
   const short = /^:([/!^]*):?/.exec(text);
-  if (short) return { name: text.slice(short[0].length), excludes: /[!^]/.test(short[1]) };
-  return { name: text, excludes: false };
+  if (short) return { name: text.slice(short[0].length), excludes: /[!^]/.test(short[1]), top: short[1].includes("/"), magic: true };
+  return { name: text, excludes: false, top: false, magic: false };
 }
 
 /**
@@ -197,13 +197,14 @@ function pathspec(text: string): { name: string; excludes: boolean } {
  * it is in the worktree, or a pattern aimed at secrets.
  */
 function gitSecret(text: string, cwd: string, context: PolicyContext): string | null {
-  const { name, excludes } = pathspec(text);
+  const { name, excludes, top, magic } = pathspec(text);
   if (excludes) return null;
-  // A name is from where git runs. After a colon (HEAD:path, :path) it is from the top of the repository, unless it
-  // starts with ./ or ../.
+  // A name is from where git runs; :/name and :(top)name from the top of the repository. A bare :name is a pathspec
+  // from here or, as a revision, a path from the top, so it is judged from both. After a colon (HEAD:path) a path is
+  // from the top, unless it starts with ./ or ../.
   const body = name.replace(/^[A-Za-z]:[\\/]/, "");
   const colon = body.lastIndexOf(":");
-  const forms: [string, string][] = [[name, cwd]];
+  const forms: [string, string][] = top ? [[name, context.worktree]] : magic ? [[name, cwd], [name, context.worktree]] : [[name, cwd]];
   if (colon >= 0) {
     const after = body.slice(colon + 1);
     forms.push([after, /^\.\.?[\\/]/.test(after) ? cwd : context.worktree]);
@@ -1265,8 +1266,9 @@ function gitWords(sub: string, rest: Word[]): GitWords {
   const shortText = GIT_TEXT_SHORT[sub] ?? "";
   const message = GIT_MESSAGE.has(sub);
   let afterDashes = false;
-  // The value of an option written as the next word. An option or -- is never a value.
-  const nextValue = (at: number): Word | null => (at + 1 < rest.length && !rest[at + 1].text.startsWith("-") ? rest[at + 1] : null);
+  // The value of an option written as the next word. Git takes the next word for an option that needs a value, whatever
+  // it looks like: in git clean -f -e -n, -n is what -e leaves out, not a dry run.
+  const nextValue = (at: number): Word | null => (at + 1 < rest.length ? rest[at + 1] : null);
   for (let i = 0; i < rest.length; i += 1) {
     const word = rest[i];
     const written = word.text;
@@ -1283,7 +1285,8 @@ function gitWords(sub: string, rest: Word[]): GitWords {
       const isOutput = couldBe(name, ["output", "output-directory"]);
       // A message is skipped entirely, so the beginning must be long enough to be nothing else.
       const isMessage = message && name.length >= 3 && couldBe(name, ["message"]);
-      const isText = couldBe(name, GIT_TEXT_LONG);
+      // --pretty and --format take a value only after =: in git show --pretty HEAD:.env, HEAD:.env is what is shown.
+      const isText = couldBe(name, GIT_TEXT_LONG) && !(equals < 0 && couldBe(name, ["pretty", "format"]));
       const value = equals >= 0 ? tail(word, equals + 1) : isOutput || isMessage || isText ? nextValue(i) : null;
       if (value && equals < 0) i += 1;
       if (!value || isMessage) continue;
@@ -1414,10 +1417,13 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     const file = shellPath(word);
     if (file === null || !isInside(path.resolve(cwd, file), context.worktree)) return outside(`${sub} ${word.text}`);
   }
-  // A text value that is really a file outside or a secret stops the command, in case a list here is wrong.
+  // A text value that is really a file outside or a secret stops the command, in case a list here is wrong. So does
+  // one that names a secret as git reads names: -L1,5:auth.json, or a revision a list here took for a value.
   for (const word of words.text) {
     const problem = existingProblem(word, cwd, context);
     if (problem) return problem;
+    const kind = gitSecret(word.text, cwd, context);
+    if (kind) return deny("file.secret", `Bash was refused: git ${sub} names ${word.text}, which picks out ${kind}, and agents never read, stage or commit those.`);
   }
 
   if (sub === "grep") return long("open-files-in-pager") || words.letters.has("O") ? notListed("grep -O, which opens files in another program,") : allow("git.read");
@@ -1439,13 +1445,18 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
         return refused.decision === "deny" && refused.rule === "file.protected" ? deny("file.protected", `${refused.reason.replace("Bash was refused", `git ${sub} was refused`)}`) : refused;
       }
     }
+    // Where git mv puts things is judged as for mv: no file named HEAD, nothing protected where a folder lands.
+    if (sub === "mv") {
+      const problem = destinationProblem("mv", rest, [...words.operands, ...words.paths], { cwd, made: new Set(), maybe: false, lost: false, changed: false, ended: "unknown" }, context);
+      if (problem) return problem;
+    }
     return allow("git.local");
   }
   if (GIT_LOCAL_WRITES.has(sub)) return allow("git.local");
   if (sub === "branch") {
     // A new branch where HEAD is: nothing is rewritten, and the agent stays on its own branch.
     // A name that stands for something else (HEAD, refs/..., origin/main) would make other commands pick the wrong commit.
-    const shadows = (branch: string) => /^(HEAD|@|refs\/|(origin|upstream)\/)|@\{/i.test(branch) || branch.startsWith("-");
+    const shadows = (branch: string) => /^(HEAD|@)$|^(refs|origin|upstream)\/|@\{/i.test(branch) || branch.startsWith("-");
     if (words.options.length === 0 && words.operands.length === 1 && words.paths.length === 0 && !shadows(words.operands[0].text)) return allow("git.local");
     const lists = onlyOptions(GIT_BRANCH_SHOWS) && (words.operands.length === 0 || option(...GIT_BRANCH_LISTS)) && words.paths.length === 0;
     return lists ? allow("git.read") : history(`branch ${texts.join(" ")}`);
