@@ -5,6 +5,7 @@ import { CONDUCTOR_TOOL_PREFIX, type GateDecision, type ToolCall } from "./drive
 import { GitError, gitSync } from "./git.js";
 import { canonicalThrough, isInside, samePath } from "./paths.js";
 import { inspectPath, protectedKind, secretKind, secretPattern, type Use } from "./policy-paths.js";
+import { recognise } from "./policy-shapes.js";
 import { parseShell, type Connector, type Redirect, type SimpleCommand, type Word } from "./shell.js";
 
 /**
@@ -31,6 +32,11 @@ export type PolicyContext = {
   worktree: string;
   /** The project's own check, test and build commands, as the operator registered them. */
   allowedCommands: string[];
+  /**
+   * How shell commands are judged. "strict", the default: a command runs without asking only if each part has a
+   * recognised shape (policy-shapes.ts), on top of everything else here. "interpreted": the rules' own reading decides.
+   */
+  shell?: "strict" | "interpreted";
 };
 
 /**
@@ -476,9 +482,24 @@ function decideShell(command: string, cwd: string, context: PolicyContext): Verd
   // The operator's own commands run as written, whatever the rules would say about their parts.
   const flat = (text: string) => text.trim().replace(/\s+/g, " ");
   if (isInside(cwd, context.worktree) && context.allowedCommands.some((entry) => flat(entry) === flat(command))) return allow("shell.project");
+  // Strict: what the rules would allow still asks unless every part has a shape on the short list.
+  let unrecognised: Verdict | undefined;
+  if ((context.shell ?? "strict") === "strict" && parsed.unchecked === null && verdicts.every((verdict) => verdict.decision === "allow")) {
+    const isPath = (word: Word) => {
+      const file = shellPath(word);
+      return file !== null && file !== "" && !samePath(path.resolve(cwd, file), context.worktree) && fs.existsSync(path.resolve(cwd, file));
+    };
+    for (const simple of parsed.commands) {
+      const recognition = recognise(simple, projectCommand(simple, context), isPath);
+      if (recognition.recognised) continue;
+      // Not searched for forbidden words like a command that asks on its own: the rules above read this one and
+      // found nothing to refuse or ask about; it asks only because its form is not on the short list.
+      unrecognised ??= ask("shell.unrecognised", "other_command", `${recognition.part} is not one of the command shapes that run without asking. ${recognition.instead}`);
+    }
+  }
   const asking = parsed.unchecked
     ? ask("shell.unreadable", "other_command", `The command uses ${parsed.unchecked}, so what it will run cannot be checked. Write it with plain words, quotes, pipes, && and simple redirections.`)
-    : verdicts.find((verdict) => verdict.decision === "ask");
+    : verdicts.find((verdict) => verdict.decision === "ask") ?? unrecognised;
   if (asking) {
     // Where something in the command runs text as code (echo git push | sh, bash -c, eval "$X"), all of the text may
     // end up run, so all of it is searched. Otherwise a mention in a commit message or a test filter is only a mention,

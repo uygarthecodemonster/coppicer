@@ -45,7 +45,7 @@ beforeAll(() => {
     file: link(path.join(worktree, ".env"), "settings.txt", "file"),
     dangling: link(path.join(root, "not-there-yet"), "later", "junction"),
   };
-  context = { worktree, allowedCommands: ["pnpm test", "pnpm build", "pnpm lint", "pnpm --filter @ledger/api test", "npm run typecheck"] };
+  context = { worktree, allowedCommands: ["pnpm test", "pnpm build", "pnpm lint", "pnpm --filter @ledger/api test", "npm run typecheck"], shell: "interpreted" };
 });
 
 afterAll(() => {
@@ -444,7 +444,7 @@ describe("shell commands that are never allowed", () => {
   });
 
   it("the operator's own command, however it is written, when it holds one of these", () => {
-    const loose: PolicyContext = { worktree, allowedCommands: ["pnpm test && git push", "npx tsc --noEmit", "node scripts/check.js $(pwd)"] };
+    const loose: PolicyContext = { worktree, allowedCommands: ["pnpm test && git push", "npx tsc --noEmit", "node scripts/check.js $(pwd)"], shell: "interpreted" };
     const run = (command: string) => shown(decide({ id: "t", name: "Bash", input: { command } }, loose));
     expect(run("pnpm test && git push")).toBe("deny git.remote");
     // What only asks is the operator's to decide, and listing the command is that decision.
