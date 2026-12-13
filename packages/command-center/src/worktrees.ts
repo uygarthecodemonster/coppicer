@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GitError, git, gitOk } from "./git.js";
+import { canonical, isInside, samePath } from "./paths.js";
 import { LEAD_SLUG, branchFor, childSlug, isAgentSlug, isMissionRef, isProjectSlug, worktreePathFor } from "./names.js";
 
 /**
@@ -315,26 +316,4 @@ async function resolveCommit(top: string, ref: string): Promise<string | null> {
     if (error instanceof GitError && error.exitCode !== null) return null;
     throw error;
   }
-}
-
-function canonical(p: string): string {
-  const resolved = fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
-function samePath(a: string, b: string): boolean {
-  return canonical(a) === canonical(b);
-}
-
-/** Whether `child` is `parent` or lies inside it. `child` may not exist yet, so its existing ancestor is resolved. */
-function isInside(child: string, parent: string): boolean {
-  let existing = path.resolve(child);
-  const missing: string[] = [];
-  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
-    missing.unshift(path.basename(existing));
-    existing = path.dirname(existing);
-  }
-  const relative = path.relative(canonical(parent), path.join(canonical(existing), ...missing.map((part) => (process.platform === "win32" ? part.toLowerCase() : part))));
-  // A folder whose own name begins with two dots ("..conductor") is inside; only ".." itself leads out.
-  return relative === "" || !(relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative));
 }
