@@ -318,6 +318,16 @@ So the caps handed out never add up to more than the mission's cap, and no agent
 6. **The lead reports; the mission becomes Ready to review.** The operator gets one evidence packet: the ending (complete, complete with gaps, or not completed), the gaps, the diff against the base, each agent's report, checks run, spend.
 7. **The operator lands it.** By default Conductor leaves the team branch in place and the operator merges it. Merging into a branch that is currently checked out happens only if that checkout is clean, and only on the operator's confirmation. Nothing is pushed.
 
+**How a report is read.** A model writes the report, so the check on it is the gate between what an agent says and what the operator is shown:
+
+- It is read generously where the meaning is plain: letter case, other spellings of a field, a check written as one line ("pnpm test: passed (42 tests)").
+- It is refused where the meaning is not plain, with every problem named at once and what to write instead. A status such as "partial"; a check line with two verdicts, a negation or a bare count ("3 failed, 10 passed", "not passed"); a gap without a reason.
+- Nothing that reads like work left undone is dropped. A field Conductor does not know, such as `known_issues` or `TODO`, is refused and pointed to `gaps`, because leaving it out would turn "done, except" into "done".
+- "Done" beside a failed check is refused. Leaving the check out of the next report does not help: a later "done" must show it passed or name a gap.
+- "Done" is refused while files are uncommitted or the agent is off its branch. The refusal lists the files and the command.
+- An agent that stops without an accepted report is told what is missing, twice. After that it ends as Failed, and the reason says whether it never reported or its report was refused.
+- A report stands once it is accepted, whatever ends the session afterwards. A report that arrives after a stop does not count.
+
 Merging sibling work is the part no other tool documents. The design here leans on three things: children declare the files they expect to touch, a parent merges children one at a time in spawn order, and the agent that split the work is the one that integrates it.
 
 ## 7. Stopping and steering
