@@ -289,6 +289,11 @@ type CommandSpec = {
   output?: { short: string; long: string[] };
   /** Short options whose value is a file it reads: grep -f patterns. */
   fileValue?: string;
+  /**
+   * For a command that changes files: every option it is known to take, and which short ones take a value. Any other
+   * option asks, because what it does to files (a backup suffix, a hard link) is not checked.
+   */
+  known?: { short: string; values: string; long: string[] };
 };
 const reads = (spec: Partial<CommandSpec> = {}): CommandSpec => ({ use: "read", operands: "files", ...spec });
 const changes = (spec: Partial<CommandSpec> = {}): CommandSpec => ({ use: "remove", operands: "files", ...spec });
@@ -333,12 +338,19 @@ const COMMANDS = new Map<string, CommandSpec>([
   })],
   ["echo", TEXT_ONLY], ["pwd", TEXT_ONLY], ["which", TEXT_ONLY], ["tr", TEXT_ONLY], ["true", TEXT_ONLY], ["false", TEXT_ONLY], ["sleep", TEXT_ONLY],
   ["basename", TEXT_ONLY], ["dirname", TEXT_ONLY], ["printf", TEXT_ONLY],
-  ["rm", changes()],
-  ["mkdir", changes({ text: "m", longText: ["mode"] })],
-  ["touch", changes({ text: "dt", longText: ["date", "time"] })],
-  ["mv", changes()],
+  ["rm", changes({ known: { short: "rRfivdI", values: "", long: ["recursive", "force", "interactive", "verbose", "dir", "one-file-system", "preserve-root"] } })],
+  ["mkdir", changes({ text: "m", longText: ["mode"], known: { short: "pvm", values: "m", long: ["parents", "verbose", "mode"] } })],
+  ["touch", changes({ text: "dt", longText: ["date", "time"], known: { short: "acmdtfh", values: "dt", long: ["no-create", "date", "time", "no-dereference"] } })],
+  ["mv", changes({ known: { short: "finvuTt", values: "t", long: ["force", "interactive", "no-clobber", "verbose", "update", "target-directory", "no-target-directory", "strip-trailing-slashes"] } })],
   // --parents joins the destination and the source as text, so cp --parents ../a sub puts a file wherever sub/../a is.
-  ["cp", changes({ longUnsafe: ["parents"] })],
+  // Not -l or -s (links instead of copies), -L or -H (copying what links outside point at), -b or -S (backups under other names).
+  ["cp", changes({
+    longUnsafe: ["parents"],
+    known: {
+      short: "arRfinpvuTtPdx", values: "t",
+      long: ["archive", "recursive", "force", "interactive", "no-clobber", "preserve", "no-preserve", "verbose", "update", "target-directory", "no-target-directory", "no-dereference", "one-file-system", "strip-trailing-slashes", "parents"],
+    },
+  })],
 ]);
 const FIND_UNSAFE = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|follow|files0-from)$/;
 const FIND_OUTPUT = /^-(fprint|fprint0|fprintf|fls)$/;
@@ -726,7 +738,9 @@ function projectArguments(words: Word[], state: ShellState, context: PolicyConte
       }
       // A test name or filter (head, 'reads .env') is text. A word is taken for a file when it is one, or is written as a path.
       if (!/[\\/]/.test(file!) && !fs.existsSync(resolved)) continue;
-      const finding = inspectPath(file!, state.cwd, context.worktree, "remove");
+      // A project command may write any file it is given (a test report), so an existing one is judged as a write.
+      const finding = inspectPath(file!, state.cwd, context.worktree, fs.existsSync(resolved) ? "write" : "remove");
+      if (finding.kind === "linked") return deny("file.linked", `Bash was refused: ${candidate.text} is the same file as another one by a hard link, and the command may write to it. Give a file of its own.`);
       if (finding.kind === "secret") return deny("file.secret", `Bash was refused: ${candidate.text} is ${finding.what}, and agents never read or write those.`);
       if (finding.kind === "protected") return deny("file.protected", `Bash was refused: ${candidate.text} belongs to ${finding.what}, which agents do not change.`);
     }
@@ -804,10 +818,9 @@ function patternProblem(word: Word, cwd: string, context: PolicyContext, use: Us
   const segments = word.text.split(/[\\/]/);
   const first = segments.findIndex((segment) => /[*?[]/.test(segment));
   const base = segments.slice(0, Math.max(0, first)).join("/");
-  if (base !== "") {
-    const problem = shellFile({ ...word, text: base, glob: false }, cwd, context, use === "read" ? "read" : "remove");
-    if (problem && problem.rule !== "file.malformed") return problem;
-  }
+  // The folder it starts from, which is the shell's own folder for a bare *: run in .github, rm -rf * is in .github.
+  const problem = shellFile({ ...word, text: base === "" ? "." : base, glob: false }, cwd, context, use === "read" ? "read" : "remove");
+  if (problem && problem.rule !== "file.malformed") return problem;
   const secret = secretPattern(word.text);
   if (secret) return deny("file.secret", `Bash was refused: the pattern ${shown} picks out ${secret}, and agents never read or write those.`);
   if (segments.slice(Math.max(0, first)).some((segment) => segment !== "." && segment !== ".." && segment.startsWith("."))) {
@@ -963,6 +976,7 @@ function decideListed(name: string, spec: CommandSpec, args: Word[], state: Shel
     if (problem) return never("Bash", problem);
   }
   if (named.unsafe) return ask("shell.unlisted", "other_command", `${name} ${named.unsafe} writes a file, runs another program or follows links out of the folder, so it does not run without asking.`);
+  const odd = spec.known ? unknownOption(args, spec.known) : null;
   if (written.length > 0) return ask("shell.unlisted", "other_command", `${name} with that writes ${written.map(shown).join(", ")}. To write a file, use the Write tool.`);
   for (const word of named.files) {
     const problem = word.glob ? patternProblem(word, state.cwd, context, spec.use) : shellFile(word, state.cwd, context, spec.use);
@@ -972,7 +986,7 @@ function decideListed(name: string, spec: CommandSpec, args: Word[], state: Shel
       return deny("file.protected", "Bash was refused: that would delete your worktree itself. Delete the files or folders in it that you mean.");
     }
     if ((name === "rm" || name === "mv") && !word.glob) {
-      const problem = folderHolds(word, state.cwd, context, "protected");
+      const problem = folderHolds(word, state.cwd, context);
       if (problem) return problem;
     }
   }
@@ -986,6 +1000,12 @@ function decideListed(name: string, spec: CommandSpec, args: Word[], state: Shel
     const problem = existingProblem(word, state.cwd, context);
     if (problem) return problem;
   }
+  if (odd) return ask("shell.unlisted", "other_command", `${name} ${odd} is an option the rules do not know for ${name}, so what it does to files is not checked.`);
+  // What a pattern changes is decided when it runs, by whatever is there then, and may be a protected file under any
+  // name or in any folder it matches. That cannot be read here with certainty, so it asks.
+  if (spec.use === "remove" && operands.some((word) => word.glob)) {
+    return ask("shell.pattern", "other_command", `${name} with a pattern changes whatever it matches when it runs, which cannot be checked here. Name the files or folders.`);
+  }
   if (name === "mkdir") {
     for (const word of operands) {
       const file = shellPath(word);
@@ -993,6 +1013,29 @@ function decideListed(name: string, spec: CommandSpec, args: Word[], state: Shel
     }
   }
   return allow(spec.use === "remove" ? "shell.files" : "shell.read");
+}
+
+/** The first option of a command that changes files that is not on its known list, or null. */
+function unknownOption(args: Word[], known: { short: string; values: string; long: string[] }): string | null {
+  for (let i = 0; i < args.length; i += 1) {
+    const written = args[i].text;
+    if (written === "--") return null;
+    if (!written.startsWith("-") || written === "-") continue;
+    if (written.startsWith("--")) {
+      const option = written.slice(2).split("=")[0];
+      if (!couldBe(option, known.long)) return written;
+      if (option.length > 0 && couldBe(option, ["target-directory"]) && !written.includes("=")) i += 1;
+      continue;
+    }
+    for (let at = 1; at < written.length; at += 1) {
+      if (!known.short.includes(written[at])) return written;
+      if (known.values.includes(written[at])) {
+        if (at === written.length - 1) i += 1;
+        break;
+      }
+    }
+  }
+  return null;
 }
 
 function destinationProblem(name: string, args: Word[], operands: Word[], state: ShellState, context: PolicyContext): Verdict | null {
@@ -1033,23 +1076,62 @@ function destinationProblem(name: string, args: Word[], operands: Word[], state:
       return deny("file.protected", "Bash was refused: a file named HEAD would make its folder a git repository, which git would run hooks from. Name the file differently.");
     }
   }
-  // A copy of a folder, or of a pattern, overwrites files that cannot be named here: look for hard links among them.
-  if (name === "cp" && (isFolder || sources.some((source) => source.glob))) {
-    const problem = folderHolds({ ...target, glob: false }, state.cwd, context, "linked");
+  // A folder copied or moved lands file by file: each file is judged where it lands, and where it overwrites one.
+  for (const source of sources) {
+    const from = shellPath(source);
+    if (from === null || source.glob) continue;
+    const folder = path.resolve(state.cwd, from);
+    try {
+      if (!fs.lstatSync(folder).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    // cp -r a/. b and cp -rT a b put what is in a into b itself; otherwise into b/a.
+    const contentsOnly = /(^|[\\/])\.[\\/]*$/.test(from);
+    const landing = into && !contentsOnly ? path.join(resolved, path.basename(folder)) : resolved;
+    const problem = landingProblem(name, source, folder, landing, context);
     if (problem) return problem;
   }
   return null;
 }
 
-/** How far a look through a folder goes before it gives up and asks. */
-const MOST_ENTRIES = 4000;
+/** How many folders a look through a tree goes into before it gives up and asks. */
+const MOST_FOLDERS = 2000;
 
 /**
- * Whether a folder holds a protected file (so deleting or moving it would change one) or a file that is a hard link
- * (so copying over it would change another file). Gives up past MOST_ENTRIES and asks; node_modules is looked at
- * only for links, where package stores put them.
+ * Walks a folder, calling visit with each entry's full path and its path from the folder. Stops at the first verdict.
+ * Past MOST_FOLDERS it gives up and asks, naming the folder.
  */
-function folderHolds(word: Word, cwd: string, context: PolicyContext, what: "protected" | "linked"): Verdict | null {
+function walk(start: string, shownAs: string, skip: (name: string) => boolean, visit: (full: string, relative: string, entry: fs.Dirent) => Verdict | null): Verdict | null {
+  const queue = [start];
+  let folders = 0;
+  while (queue.length > 0) {
+    const folder = queue.shift()!;
+    folders += 1;
+    if (folders > MOST_FOLDERS) return ask("shell.unlisted", "other_command", `${shownAs} holds too many folders to check them all. Name the files, or a smaller folder.`);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(folder, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(folder, entry.name);
+      const verdict = visit(full, path.relative(start, full), entry);
+      if (verdict) return verdict;
+      if (entry.isDirectory() && !skip(entry.name)) queue.push(full);
+    }
+  }
+  return null;
+}
+
+const slashed = (relative: string) => relative.split(path.sep).join("/");
+
+/**
+ * Whether deleting or moving a folder would take a protected file with it. A package's own .github or hooks inside
+ * node_modules are not this repository's, so node_modules is not looked into.
+ */
+function folderHolds(word: Word, cwd: string, context: PolicyContext): Verdict | null {
   const file = shellPath(word);
   if (file === null) return null;
   const start = path.resolve(cwd, file);
@@ -1058,41 +1140,33 @@ function folderHolds(word: Word, cwd: string, context: PolicyContext, what: "pro
   } catch {
     return null;
   }
-  const queue = [start];
-  let seen = 0;
-  while (queue.length > 0) {
-    const folder = queue.shift()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(folder, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      seen += 1;
-      if (seen > MOST_ENTRIES) {
-        return ask("shell.unlisted", "other_command", `${word.text} holds too many files to check them all. Name the files, or a smaller folder.`);
-      }
-      const full = path.join(folder, entry.name);
-      if (what === "protected") {
-        const kind = protectedKind(path.relative(context.worktree, full));
-        if (kind) return deny("file.protected", `Bash was refused: ${word.text} holds ${path.relative(context.worktree, full).split(path.sep).join("/")}, which belongs to ${kind}, and agents do not change those. Name the files you mean.`);
-        if (entry.isDirectory() && entry.name !== "node_modules") queue.push(full);
-      } else {
-        if (entry.isFile()) {
-          try {
-            if (fs.statSync(full).nlink > 1) {
-              return deny("file.linked", `Bash was refused: copying into ${word.text} would overwrite ${path.relative(context.worktree, full).split(path.sep).join("/")}, which is the same file as another one by a hard link, so that file would change too. Delete the files first, or copy somewhere else.`);
-            }
-          } catch {
-            // Gone.
-          }
+  if (path.relative(context.worktree, start).split(path.sep).includes("node_modules")) return null;
+  return walk(start, word.text, (name) => name === "node_modules", (full) => {
+    const kind = protectedKind(path.relative(context.worktree, full));
+    return kind ? deny("file.protected", `Bash was refused: ${word.text} holds ${slashed(path.relative(context.worktree, full))}, which belongs to ${kind}, and agents do not change those. Name the files you mean.`) : null;
+  });
+}
+
+/** What a folder copied or moved to `landing` would write: a protected or secret name there, or over a hard link. */
+function landingProblem(name: string, source: Word, folder: string, landing: string, context: PolicyContext): Verdict | null {
+  return walk(folder, source.text, () => false, (full, relative, entry) => {
+    const target = path.join(landing, relative);
+    const there = path.relative(context.worktree, target);
+    const secret = secretKind(path.relative(context.worktree, full)) ?? secretKind(there);
+    if (secret) return deny("file.secret", `Bash was refused: ${name} ${source.text} would carry ${slashed(relative)}, which is ${secret}, and agents never read or write those.`);
+    const kind = protectedKind(there);
+    if (kind) return deny("file.protected", `Bash was refused: ${name} ${source.text} would put ${slashed(there)} in place, which belongs to ${kind}, and agents do not change those.`);
+    if (entry.isFile()) {
+      try {
+        if (fs.statSync(target).nlink > 1) {
+          return deny("file.linked", `Bash was refused: ${name} ${source.text} would overwrite ${slashed(there)}, which is the same file as another one by a hard link, so that file would change too. Delete it first, or copy somewhere else.`);
         }
-        if (entry.isDirectory()) queue.push(full);
+      } catch {
+        // Not there: a new file.
       }
     }
-  }
-  return null;
+    return null;
+  });
 }
 
 function decideFind(args: Word[], state: ShellState, context: PolicyContext): Verdict {
@@ -1359,7 +1433,7 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
       if (/[*?[]|^:/.test(word.text)) {
         return ask("shell.pattern", "other_command", `git ${sub} ${word.text} is a pattern, and git matches patterns across folders, so it could reach a protected file. Name the files.`);
       }
-      const problem = shellFile(word, cwd, context, "remove") ?? folderHolds(word, cwd, context, "protected");
+      const problem = shellFile(word, cwd, context, "remove") ?? folderHolds(word, cwd, context);
       if (problem) {
         const refused = never("Bash", problem);
         return refused.decision === "deny" && refused.rule === "file.protected" ? deny("file.protected", `${refused.reason.replace("Bash was refused", `git ${sub} was refused`)}`) : refused;

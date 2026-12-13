@@ -181,7 +181,7 @@ describe("shell commands that run without asking", () => {
       ["cp src/a.ts src/b.ts", "allow shell.files"],
       ["rm src/old.ts", "allow shell.files"],
       ["rm -rf node_modules", "allow shell.files"],
-      ["rm ./*.log", "allow shell.files"],
+      ["rm ./*.log", "ask shell.pattern (other_command)"],
     ], bash)).toEqual([]);
   });
 });
@@ -1013,7 +1013,7 @@ describe("the rules never throw", () => {
 describe("patterns", () => {
   it("are checked from the folder they start in, and by what they pick out", () => {
     expect(differences([
-      ["rm src/.cache/*", "allow shell.files"],
+      ["rm src/.cache/*", "ask shell.pattern (other_command)"],
       ["rm -rf .*", "deny file.protected"],
       ["rm -rf src/.*", "deny file.protected"],
       ["cp src/* .git/", "deny file.protected"],
@@ -1374,7 +1374,7 @@ describe("ways through that the third review found", () => {
       ["cp --t=node_modules/pkg fix/index.js", "deny file.linked"],
       ["cp -r fix/. node_modules/pkg", "deny file.linked"],
       ["cp -rT fix node_modules/pkg", "deny file.linked"],
-      ["cp fix/*.js node_modules/pkg/", "deny file.linked"],
+      ["cp fix/*.js node_modules/pkg/", "ask shell.pattern (other_command)"],
       ["cp -r fix src/copy", "allow shell.files"],
       ["mv src/refunds.ts x/HEAD", "deny file.protected"],
       ["mkdir -p src/components/Head", "allow shell.files"],
@@ -1483,6 +1483,68 @@ describe("what an asking command names, as the fourth review found it", () => {
       ["find . -name x -exec sudo rm {} +", "deny privilege.raise"],
       ["/usr/bin/env sudo rm -rf /", "deny privilege.raise"],
       ["/usr/bin/env gh pr create", "deny hosting.cli"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("patterns, copies and options that write, as the fourth review found them", () => {
+  beforeAll(() => {
+    for (const folder of ["packages/api/.husky", "packages/api/src", "scaffold/src", "dist/a/b"]) fs.mkdirSync(path.join(worktree, folder), { recursive: true });
+    fs.writeFileSync(path.join(worktree, "packages", "api", ".husky", "pre-commit"), "pnpm test\n");
+    fs.writeFileSync(path.join(worktree, "packages", "api", "src", "index.ts"), "x\n");
+    fs.writeFileSync(path.join(worktree, "scaffold", "src", "index.js"), "x\n");
+    fs.writeFileSync(path.join(worktree, "dist", "a", "b", "out.js"), "x\n");
+  });
+
+  it("asks before a pattern changes files, and refuses one run inside a protected folder", () => {
+    expect(differences([
+      ["rm -rf packages/*", "ask shell.pattern (other_command)"],
+      ["rm src/*.test.ts", "ask shell.pattern (other_command)"],
+      ["mv packages/* old/", "ask shell.pattern (other_command)"],
+      ["cp src/*.ts dist/", "ask shell.pattern (other_command)"],
+      ["cd .github && rm -rf *", "deny file.protected"],
+      ["cd .github/workflows && rm -f *.yml", "deny file.protected"],
+      ["rm -rf packages", "deny file.protected"],
+      ["rm -rf dist", "allow shell.files"],
+      ["rm -rf node_modules", "allow shell.files"],
+      ["ls src/*.ts", "allow shell.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges a folder copy where each file lands, and only there", () => {
+    expect(differences([
+      ["cp -r packages/api/. .", "deny file.protected"],
+      ["cp -rT packages/api .", "deny file.protected"],
+      ["cp -a packages/api/. ./", "deny file.protected"],
+      ["cp -r packages/api packages/web", "deny file.protected"],
+      ["cp -r fix/. node_modules/pkg", "deny file.linked"],
+      // Copying into a folder that holds hard links elsewhere overwrites none of them.
+      ["cp src/refunds.ts .", "allow shell.files"],
+      ["cp -r scaffold .", "allow shell.files"],
+      ["cp -r src dist/a", "allow shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("asks for an option it does not know in a command that changes files", () => {
+    expect(differences([
+      ["cp -S .yml src/refunds.ts lefthook", "ask shell.unlisted (other_command)"],
+      ["mv --suffix=.yml src/refunds.ts lefthook", "ask shell.unlisted (other_command)"],
+      ["cp -bS -ci.yml src/refunds.ts .gitlab", "ask shell.unlisted (other_command)"],
+      ["cp -l src/refunds.ts src/copy.ts", "ask shell.unlisted (other_command)"],
+      ["cp -s src/refunds.ts src/copy.ts", "ask shell.unlisted (other_command)"],
+      ["rm -rf --no-preserve-root dist", "ask shell.unlisted (other_command)"],
+      ["cp -rv --preserve=mode src dist/a", "allow shell.files"],
+      ["mv -fv src/refunds.ts src/refunds2.ts", "allow shell.files"],
+      ["mkdir -pm 755 build", "allow shell.files"],
+      ["cp -t dist src/refunds.ts", "allow shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges a file given to a project command as one it may write", () => {
+    expect(differences([
+      ["pnpm test --outputFile=node_modules/pkg/index.js", "deny file.linked"],
+      ["pnpm test --outputFile node_modules/pkg/index.js", "deny file.linked"],
+      ["pnpm test --outputFile=reports/junit.xml", "allow shell.project"],
     ], bash)).toEqual([]);
   });
 });
