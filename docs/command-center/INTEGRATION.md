@@ -100,7 +100,7 @@ Why this is strict: any web page can make a browser open a `127.0.0.1` address. 
 
 Keeping the URL small is also a privacy rule: URLs end up in browser history. The link carries a short task and an id; details are fetched by `ref`.
 
-**Port.** `<port>` is whatever Coppicer is configured to listen on (3000 by default today). repo-pulse holds Coppicer's base URL as one of its settings.
+**Port.** `<port>` is whatever Coppicer is configured to listen on (3000 by default, as planned). repo-pulse holds Coppicer's base URL as one of its settings.
 
 **Link back.** Coppicer shows the stored `ref` on the mission. Once repo-pulse defines an address for an item, Coppicer links to it.
 
@@ -126,7 +126,7 @@ Sessions also get `COPPICER_AGENT_PORT`, the port assigned to the agent for the 
 
 A hook command inherits its session's environment, so repo-pulse's hook can read these and attach them to the event. Whether variables passed through the SDK's `env` option reach hook commands has to be confirmed by experiment ([ARCHITECTURE.md](ARCHITECTURE.md) section 9); the two markers below do not depend on it.
 
-**Keying.** repo-pulse must key on `COPPICER_MISSION_ID` together with `COPPICER_CONTRACT`, never on the prefix alone. The prefix used to be `COPPICER_`, which clashed with the unrelated product at conductor.build: it sets `CONDUCTOR_PORT` in its own workspaces. That clash is one reason for the rename ([COMPETITORS.md](COMPETITORS.md)).
+**Keying.** repo-pulse must key on `COPPICER_MISSION_ID` together with `COPPICER_CONTRACT`, never on the prefix alone. The prefix used to be `CONDUCTOR_`, which clashed with the unrelated product at conductor.build: it sets `CONDUCTOR_PORT` in its own workspaces. That clash is one reason for the rename ([COMPETITORS.md](COMPETITORS.md)).
 
 ### 4.2 The worktree path
 

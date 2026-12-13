@@ -1,6 +1,6 @@
 # Concept: the game design
 
-Coppicer becomes a command center for real coding agents. The operator sends teams into their own repositories, the teams split their work into a tree, and the operator steers by exception. This document says what the game is. Evidence for each borrowed pattern is in [RESEARCH.md](RESEARCH.md) sections 3, 4 and 6.
+Coppicer is a command center for real coding agents. The operator sends teams into their own repositories, the teams split their work into a tree, and the operator steers by exception. This document says what the game is. Evidence for each borrowed pattern is in [RESEARCH.md](RESEARCH.md) sections 3, 4 and 6.
 
 One rule comes before the rest: **the game is in the structure and the controls, not in the decoration.** What strategy games are good at is letting one person command many units without losing track. That is the part worth taking.
 
