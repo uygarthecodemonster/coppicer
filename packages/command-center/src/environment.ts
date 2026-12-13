@@ -12,6 +12,15 @@ const ALLOWED = new Set([
   "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
 ]);
 
+/** Only what programs need to start: the allowlist, without anything Conductor adds for agents. */
+export function programEnvironment(from: NodeJS.ProcessEnv): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(from)) {
+    if (value !== undefined && ALLOWED.has(name.toUpperCase())) result[name] = value;
+  }
+  return result;
+}
+
 export type AgentEnvironmentOptions = {
   /** The git config file Conductor owns for agents: an identity and nothing else. It replaces the operator's own. */
   gitConfig: string;
@@ -35,11 +44,8 @@ export class EnvironmentError extends Error {}
 
 /** The environment for an agent's session and for the commands Conductor runs in a worktree. */
 export function agentEnvironment(from: NodeJS.ProcessEnv, options: AgentEnvironmentOptions): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const [name, value] of Object.entries(from)) {
-    // Windows names are not case-sensitive (Path, SystemRoot); the name is kept as the operator's system wrote it.
-    if (value !== undefined && ALLOWED.has(name.toUpperCase())) result[name] = value;
-  }
+  // Windows names are not case-sensitive (Path, SystemRoot); the name is kept as the operator's system wrote it.
+  const result = programEnvironment(from);
   for (const [name, value] of Object.entries(options.extra ?? {})) {
     if (CREDENTIAL_NAME.test(name)) throw new EnvironmentError(`${name} cannot be set for an agent: names like it carry credentials or change where git and the model client look for them.`);
     result[name] = value;

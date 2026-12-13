@@ -1,5 +1,9 @@
 import { execFile } from "node:child_process";
 import os from "node:os";
+import { programEnvironment } from "./environment.js";
+
+/** The operator's own git settings that Conductor's git keeps: where the config is, and who commits. */
+const OPERATOR_GIT = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"];
 
 /** A git command that exited with an error. `stderr` is git's own message. */
 export class GitError extends Error {
@@ -15,15 +19,17 @@ export type GitOptions = { env?: NodeJS.ProcessEnv; timeoutMs?: number };
  * Runs git without a shell, so no argument is ever interpreted, and returns its standard output without the trailing
  * newline. It never prompts: a command that would ask for a password fails instead of hanging the worker.
  *
- * It also runs no hooks. Conductor's own git commands work on trees an agent may have changed, and with the worker's
- * environment; a checkout or commit hook would run code there with everything the worker can reach. Agents' own git
- * commands, in their sessions, are a separate matter and are not run through here.
+ * It also runs no hooks and no file-system monitor, and it runs with only what programs need to start, not the
+ * worker's environment. Conductor's own git commands work on trees an agent may have changed, and a repository's
+ * config can name programs git runs (hooks, core.fsmonitor, filters); those must not see the worker's keys. Agents'
+ * own git commands, in their sessions, are a separate matter and are not run through here.
  */
 export function git(cwd: string, args: readonly string[], options: GitOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("git", ["-c", `core.hooksPath=${os.devNull}`, ...args], {
+    const kept = Object.fromEntries(OPERATOR_GIT.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])));
+    execFile("git", ["-c", `core.hooksPath=${os.devNull}`, "-c", "core.fsmonitor=false", ...args], {
       cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
+      env: { ...programEnvironment(process.env), ...kept, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
       windowsHide: true,
       timeout: options.timeoutMs ?? 120_000,
       maxBuffer: 16 * 1024 * 1024,
