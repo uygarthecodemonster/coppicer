@@ -1,0 +1,96 @@
+import fs from "node:fs";
+import path from "node:path";
+import { gitOk, git } from "./git.js";
+import { protectedKind, secretKind } from "./policy-paths.js";
+
+/**
+ * A project the operator has added: one repository on this machine and the commands Conductor runs in it. See
+ * docs/command-center/ARCHITECTURE.md section 3 (preparing a worktree) and section 6 (Conductor verifies).
+ *
+ * The commands are the operator's, registered here, and never read from a worktree, where an agent could change them.
+ */
+export type ProjectSettings = {
+  /** The repository's owner and name, such as acme/ledger-api. Shown to the operator and to repo-pulse. */
+  repo: string;
+  /** The repository on this machine: its top folder. */
+  path: string;
+  defaultBranch: string;
+  /** Run in a new worktree before an agent starts, such as an offline install. Optional. */
+  setupCommand: string | null;
+  /** What tells Conductor the work holds, such as `pnpm test`. Run in the agent's worktree before "done" is accepted. */
+  checkCommand: string;
+  /** How long the check may run before it is stopped and counted as not passed. */
+  checkTimeoutMs: number;
+  /** Ignored files copied into each new worktree, such as a test-only env file. Paths from the repository's top. */
+  include: string[];
+  /** Ports handed to agents for dev servers, one each. */
+  ports: { from: number; to: number };
+  enabled: boolean;
+};
+
+export type ProjectProblem = { field: keyof ProjectSettings; problem: string };
+
+const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+const LONGEST_CHECK_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Every problem with the settings, each saying what to change. Empty when the project can be used. It reads the
+ * repository (that it is one, and has the default branch) but changes nothing.
+ */
+export async function checkProjectSettings(settings: ProjectSettings): Promise<ProjectProblem[]> {
+  const problems: ProjectProblem[] = [];
+  const add = (field: keyof ProjectSettings, problem: string) => problems.push({ field, problem });
+
+  if (!REPO.test(settings.repo) || settings.repo.endsWith(".git")) add("repo", `"${settings.repo}" is not an owner/name such as acme/ledger-api.`);
+
+  if (!path.isAbsolute(settings.path)) {
+    add("path", `"${settings.path}" is not a full path. Give the repository's folder from the drive or root, such as C:\\code\\ledger-api.`);
+  } else if (!fs.existsSync(settings.path)) {
+    add("path", `There is no folder at ${settings.path}.`);
+  } else {
+    let top: string | null = null;
+    try {
+      top = await git(settings.path, ["rev-parse", "--show-toplevel"]);
+    } catch {
+      add("path", `${settings.path} is not inside a git repository.`);
+    }
+    const same = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+    if (top !== null && !same(path.resolve(top), path.resolve(fs.realpathSync.native(settings.path)))) {
+      add("path", `${settings.path} is inside a repository whose top folder is ${path.resolve(top)}. Give the top folder.`);
+    } else if (top !== null && !(await gitOk(settings.path, ["check-ref-format", "--branch", settings.defaultBranch]))) {
+      add("defaultBranch", `"${settings.defaultBranch}" is not a branch name git accepts.`);
+    } else if (top !== null && !(await gitOk(settings.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${settings.defaultBranch}^{commit}`]))) {
+      add("defaultBranch", `The repository has no local branch "${settings.defaultBranch}". Name one it has, such as main.`);
+    }
+  }
+
+  for (const [field, command, required] of [["checkCommand", settings.checkCommand, true], ["setupCommand", settings.setupCommand, false]] as const) {
+    if (command === null || command.trim() === "") {
+      if (required) add(field, "Give the command that tells you the work holds, such as pnpm test. Conductor runs it in the agent's worktree before it accepts done.");
+    } else if (/[\r\n]/.test(command)) {
+      add(field, "Give one line. To run several commands, put them in a script in the repository and name the script.");
+    }
+  }
+
+  if (!Number.isInteger(settings.checkTimeoutMs) || settings.checkTimeoutMs < 10_000 || settings.checkTimeoutMs > LONGEST_CHECK_MS) {
+    add("checkTimeoutMs", "Give the check between 10 seconds and 2 hours to run.");
+  }
+
+  for (const entry of settings.include) {
+    const normal = path.posix.normalize(entry.replace(/\\/g, "/"));
+    if (entry.trim() === "" || path.isAbsolute(entry) || /^[A-Za-z]:/.test(entry) || normal.startsWith("../") || normal === "..") {
+      add("include", `"${entry}" is not a path inside the repository. Give it from the repository's top folder, such as config/settings.test.json.`);
+      continue;
+    }
+    const secret = secretKind(normal);
+    if (secret) add("include", `"${entry}" is ${secret}, and those are never copied into a worktree. If the tests need settings, give them a file with test-only values under a name that is not an env file or a key, such as config/settings.test.json.`);
+    const guarded = protectedKind(normal);
+    if (guarded) add("include", `"${entry}" belongs to ${guarded}, which is not copied into worktrees.`);
+  }
+
+  const { from, to } = settings.ports;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1024 || to > 65535 || from > to) {
+    add("ports", "Give a range of ports from 1024 to 65535, the first no higher than the last, such as 4100 to 4199.");
+  }
+  return problems;
+}

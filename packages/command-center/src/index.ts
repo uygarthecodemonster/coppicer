@@ -9,3 +9,4 @@ export { runAgent, type AgentLimits, type AgentOutcome, type AgentState, type Ag
 export { decide, policyGate, type AskRequest, type PolicyContext, type RiskClass, type Verdict } from "./policy.js";
 export { runMission, type MissionEnding, type MissionRequest, type MissionResult } from "./mission.js";
 export { EnvironmentError, agentEnvironment, agentGitConfig, type AgentEnvironmentOptions } from "./environment.js";
+export { checkProjectSettings, type ProjectProblem, type ProjectSettings } from "./project.js";
