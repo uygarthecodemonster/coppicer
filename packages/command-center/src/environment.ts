@@ -47,6 +47,9 @@ export function agentEnvironment(from: NodeJS.ProcessEnv, options: AgentEnvironm
   result.GIT_CONFIG_GLOBAL = options.gitConfig;
   result.GIT_CONFIG_NOSYSTEM = "1";
   result.GIT_TERMINAL_PROMPT = "0";
+  // An empty list of allowed protocols refuses every one, over anything a config says: a repository's own
+  // protocol.file.allow = always would otherwise beat protocol.allow = never.
+  result.GIT_ALLOW_PROTOCOL = "";
   result.GCM_INTERACTIVE = "never";
   result.GIT_CONFIG_COUNT = String(GIT_SETTINGS.length);
   GIT_SETTINGS.forEach(([key, value], index) => {

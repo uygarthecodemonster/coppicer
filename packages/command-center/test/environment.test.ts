@@ -40,7 +40,7 @@ describe("the agent environment", () => {
   it("points git at Conductor's own config, with no prompts, no credential helper and no transport", () => {
     const env = agentEnvironment(operator, { gitConfig: "/conductor/agent.gitconfig" });
     expect(env).toMatchObject({
-      GIT_CONFIG_GLOBAL: "/conductor/agent.gitconfig", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
+      GIT_CONFIG_GLOBAL: "/conductor/agent.gitconfig", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "",
       GIT_CONFIG_KEY_0: "protocol.allow", GIT_CONFIG_VALUE_0: "never", GIT_CONFIG_KEY_1: "credential.helper", GIT_CONFIG_VALUE_1: "",
     });
     expect(env.GIT_DIR).toBeUndefined();
@@ -66,15 +66,18 @@ describe("the agent environment", () => {
     const remote = path.join(path.dirname(repoPath), `${path.basename(repoPath)}-remote.git`);
     execFileSync("git", ["clone", "--quiet", "--bare", repoPath, remote]);
     execFileSync("git", ["remote", "add", "origin", remote], { cwd: repoPath });
+    // The repository's own config allows the transports; the environment must still win.
+    execFileSync("git", ["config", "protocol.file.allow", "always"], { cwd: repoPath });
+    execFileSync("git", ["config", "protocol.ext.allow", "always"], { cwd: repoPath });
     const config = path.join(path.dirname(repoPath), "agent.gitconfig");
     fs.writeFileSync(config, agentGitConfig({ name: "Conductor agent", email: "agent@conductor.local" }));
     const env = agentEnvironment(process.env, { gitConfig: config });
     const run = (...args: string[]) => spawnSync("git", args, { cwd: repoPath, env, encoding: "utf8" });
 
-    for (const args of [["push", "origin", "main"], ["fetch", "origin"], ["ls-remote", "origin"], ["clone", remote, path.join(path.dirname(repoPath), "copy")]]) {
+    for (const args of [["push", "origin", "main"], ["fetch", "origin"], ["ls-remote", "origin"], ["ls-remote", `ext::git %s ${remote}`], ["clone", remote, path.join(path.dirname(repoPath), "copy")]]) {
       const result = run(...args);
       expect(result.status, args.join(" ")).not.toBe(0);
-      expect(result.stderr, args.join(" ")).toMatch(/transport '?file'? not allowed/i);
+      expect(result.stderr, args.join(" ")).toMatch(/transport '?(file|ext)'? not allowed/i);
     }
     fs.writeFileSync(path.join(repoPath, "note.txt"), "local work\n");
     expect(run("add", "note.txt").status).toBe(0);
