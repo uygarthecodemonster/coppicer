@@ -7,7 +7,12 @@ import path from "node:path";
  */
 
 export function canonical(p: string): string {
-  const resolved = fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p);
+  let resolved = path.resolve(p);
+  try {
+    if (fs.existsSync(p)) resolved = fs.realpathSync.native(p);
+  } catch {
+    // It exists and may not be looked into (a system folder). Then nothing behind it can be reached either.
+  }
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
