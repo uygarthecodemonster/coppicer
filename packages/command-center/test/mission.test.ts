@@ -144,7 +144,7 @@ describe("a mission of one agent", () => {
     const result = await mission(null);
     expect(result).toMatchObject({ ending: "complete_with_gaps", commits: 1, filesChanged: ["conductor-mock-note.md"], gaps: [{ piece: "The goal itself" }] });
     expect(run(place.repoPath, "show", `${BRANCH}:conductor-mock-note.md`)).toContain("Move refunds to the new adapter.");
-    expect(result.lead.report?.summary).toContain("no model ran");
+    expect(result.lead?.report?.summary).toContain("no model ran");
   });
 
   it("does not start when the mission cannot be given a worktree, and says what to change", async () => {
@@ -206,5 +206,56 @@ describe("the project's check at the end of a mission", () => {
     expect(result.ending).toBe("not_completed");
     expect(result.check).toBeNull();
     expect(fs.existsSync(path.join(result.worktree, "ran.txt"))).toBe(false);
+  });
+});
+
+describe("preparing the lead's worktree", () => {
+  const env = () => agentEnvironment(process.env, { gitConfig: path.join(place.home, "agent.gitconfig") });
+  // A project as operators have them: dependencies and local settings are ignored, and the settings live only in the
+  // operator's checkout. The setup command "installs" a dependency, the check reads it.
+  const project = (check: string) => {
+    fs.writeFileSync(path.join(place.repoPath, ".gitignore"), "node_modules/\nconfig/*.local.json\n");
+    fs.writeFileSync(path.join(place.repoPath, "check.cjs"), check);
+    fs.writeFileSync(path.join(place.repoPath, "setup.cjs"), "const fs = require('fs');\nfs.mkdirSync('node_modules/dep', { recursive: true });\nfs.writeFileSync('node_modules/dep/index.js', 'as installed');\n");
+    run(place.repoPath, "add", ".gitignore", "check.cjs", "setup.cjs");
+    run(place.repoPath, "commit", "--quiet", "-m", "add the setup and the check");
+    fs.mkdirSync(path.join(place.repoPath, "config"));
+    fs.writeFileSync(path.join(place.repoPath, "config", "settings.local.json"), "operator's");
+    return {
+      check: { command: "node check.cjs", env: env(), timeoutMs: 30_000 },
+      prepare: { include: ["config/settings.local.json"], setupCommand: "node setup.cjs", setupTimeoutMs: 30_000, env: env(), ports: { from: 42_000, to: 42_099 }, portsInUse: new Set<number>() },
+    };
+  };
+  const done = { do: "report", input: { status: "done", summary: "Moved refunds.", checks: [] } } as const;
+
+  it("prepares the worktree before the lead starts, and tells the lead its port and what was left out", async () => {
+    const { prepare } = project("");
+    let brief = "";
+    const result = await mission(null, {
+      driver: mockDriver({ script: ({ cwd, prompt }) => {
+        brief = prompt;
+        // What the lead finds when it starts.
+        expect(fs.readFileSync(path.join(cwd, "node_modules", "dep", "index.js"), "utf8")).toBe("as installed");
+        expect(fs.readFileSync(path.join(cwd, "config", "settings.local.json"), "utf8")).toBe("operator's");
+        return [...work, done];
+      } }),
+      prepare: { ...prepare, include: [...prepare.include, "config/missing.local.json"] },
+    });
+    expect(result).toMatchObject({ ending: "complete", preparation: { ready: true, copied: ["config/settings.local.json"] } });
+    const port = result.preparation!.port!;
+    expect(brief).toContain(`- Port ${port} is yours for a dev server (CONDUCTOR_AGENT_PORT).`);
+    expect(brief).toMatch(/Preparing this worktree left something out; work around it or list it under gaps:\n  - config\/missing\.local\.json was not copied: there is no such file in /);
+  });
+
+  it("does not start the lead when the worktree cannot be set up, and says why", async () => {
+    const { prepare } = project("");
+    let started = false;
+    const result = await mission(null, {
+      driver: mockDriver({ script: () => { started = true; return [done]; } }),
+      prepare: { ...prepare, setupCommand: "node -e \"console.error('ERR_PNPM_NO_OFFLINE_TARBALL dep'); process.exit(1)\"" },
+    });
+    expect(started).toBe(false);
+    expect(result).toMatchObject({ ending: "not_completed", lead: null, commits: 0 });
+    expect(result.account).toBe(`Not completed. Conductor could not prepare the worktree. Conductor ran node -e "console.error('ERR_PNPM_NO_OFFLINE_TARBALL dep'); process.exit(1)" in the worktree and it failed (exit 1). Its last line: "ERR_PNPM_NO_OFFLINE_TARBALL dep". The lead was not started. Nothing was committed to ${BRANCH}.`);
   });
 });

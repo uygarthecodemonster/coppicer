@@ -55,6 +55,8 @@ export type AgentTask = {
   signal?: AbortSignal;
   /** Continue an agent that was stopped: its session, what it has used so far, and what to tell it. */
   resume?: { sessionId: string; usage: AgentUsage; message: string };
+  /** What preparing the worktree gave the agent and left out, for its brief. */
+  prepared?: { port: number | null; notes: string[] };
   now?: () => number;
 };
 
@@ -330,7 +332,9 @@ async function unfinishedWork(task: Pick<AgentTask, "cwd" | "branch">): Promise<
 }
 
 /** The first message to a new agent: its goal and the few rules it has to know to finish. */
-function briefFor(task: Pick<AgentTask, "goal" | "cwd" | "branch">): string {
+function briefFor(task: Pick<AgentTask, "goal" | "cwd" | "branch" | "prepared">): string {
+  const port = task.prepared?.port;
+  const notes = task.prepared?.notes ?? [];
   return [
     task.goal.trim(),
     "",
@@ -340,5 +344,7 @@ function briefFor(task: Pick<AgentTask, "goal" | "cwd" | "branch">): string {
     "- When you are finished, or cannot go on, call the tool report_result. It is the only way to finish.",
     "  Fields: status (\"done\", \"blocked\" or \"failed\"), summary, checks (each { command, outcome: \"passed\" | \"failed\" | \"not_run\" }), gaps (each { piece, why, tried }), follow_ups, questions.",
     "- \"done\" is accepted only when everything is committed. List anything you left undone under gaps instead of leaving it out.",
+    ...(port ? [`- Port ${port} is yours for a dev server (CONDUCTOR_AGENT_PORT). Other agents have other ports.`] : []),
+    ...(notes.length > 0 ? ["- Preparing this worktree left something out; work around it or list it under gaps:", ...notes.map((note) => `  - ${note}`)] : []),
   ].join("\n");
 }

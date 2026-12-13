@@ -4,6 +4,7 @@ import type { AgentDriver, GateDecision, ToolCall } from "./driver.js";
 import type { ReportGap } from "./report.js";
 import { runAgent, type AgentLimits, type AgentOutcome } from "./run-agent.js";
 import type { TraceSink } from "./trace.js";
+import { prepareWorktree, type PreparationResult } from "./prepare.js";
 import { createLeadWorktree, type MissionPlace } from "./worktrees.js";
 
 /**
@@ -31,13 +32,24 @@ export type MissionRequest = {
    * says the checks are the lead's word.
    */
   check?: { command: string; env: Record<string, string>; timeoutMs: number };
+  /** How to prepare the lead's worktree before it starts (section 3). */
+  prepare?: {
+    include: string[];
+    setupCommand: string | null;
+    setupTimeoutMs: number;
+    /** The scrubbed environment from agentEnvironment. */
+    env: Record<string, string>;
+    ports: { from: number; to: number };
+    portsInUse: ReadonlySet<number>;
+  };
 };
 
 export type MissionResult = {
   ending: MissionEnding;
   /** Conductor's own summary of how the mission ended and what is on the team branch. */
   account: string;
-  lead: AgentOutcome;
+  /** The lead's run, or null when its worktree could not be prepared and it was not started. */
+  lead: AgentOutcome | null;
   /** The team branch. It is left in place for the operator to merge; nothing is merged or pushed. */
   branch: string;
   worktree: string;
@@ -51,14 +63,26 @@ export type MissionResult = {
   gaps: ReportGap[];
   /** What came of the project's check, or null when there was none to run or the lead did not report done. */
   check: CheckResult | null;
+  /** How the lead's worktree was prepared, or null when the mission was given nothing to prepare. */
+  preparation: PreparationResult | null;
 };
 
 /** Throws a WorktreeError, with what to change, when the mission cannot be given a worktree. */
 export async function runMission(request: MissionRequest): Promise<MissionResult> {
   const lead = await createLeadWorktree(request.place, request.baseRef);
+  const prepare = request.prepare;
+  const preparation = prepare
+    ? await prepareWorktree({ repoPath: request.place.repoPath, worktree: lead.path, baseCommit: lead.baseCommit, ...prepare, signal: request.signal })
+    : null;
+  if (preparation && !preparation.ready) {
+    // An agent in a worktree without its dependencies would spend the plan on errors it cannot fix.
+    const account = `Not completed. ${preparation.summary} The lead was not started. Nothing was committed to ${lead.branch}.`;
+    return { ending: "not_completed", account, lead: null, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps: [], check: null, preparation };
+  }
   const outcome = await runAgent({
     slug: lead.slug, cwd: lead.path, branch: lead.branch, goal: request.goal,
     driver: request.driver, gate: request.gate, limits: request.limits, trace: request.trace, signal: request.signal,
+    prepared: preparation ? { port: preparation.port, notes: preparation.notes } : undefined,
   });
 
   const gaps = outcome.report?.gaps ?? [];
@@ -76,7 +100,7 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     if (!(error instanceof GitError)) throw error;
     // The branch or the worktree is gone or unreadable, so nothing the lead said about it can be checked.
     const account = `Not completed. ${outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}, but` : `${outcome.reason} Also,`} Conductor could not read ${lead.branch} or the lead's worktree afterwards (${error.stderr.trim().split(/\r?\n/).pop() || "git gave no message"}), so what the mission produced is unknown.`;
-    return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps, check: null };
+    return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps, check: null, preparation };
   }
 
   // "Done" is accepted only if the project's check passes. "Complete" means Conductor's checks passed (section 4), so a
@@ -105,7 +129,7 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
       ? `Complete with gaps. The lead reported done and left ${count(gaps.length, "piece", "pieces")} undone: ${gaps.map((gap) => gap.piece).join("; ")}. ${onBranch} ${verified}`
       : `Not completed. ${how} ${onBranch}${left}`;
 
-  return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps, check };
+  return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps, check, preparation };
 }
 
 /** How the lead's "done" and the check's result relate, for a check that did not pass. */
