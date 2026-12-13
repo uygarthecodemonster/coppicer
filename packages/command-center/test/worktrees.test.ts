@@ -1,32 +1,15 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { WorktreeError, archiveAgentWorktree, createChildWorktree, createLeadWorktree, listMissionWorktrees, type MissionPlace } from "../src/worktrees.js";
+import { scratchRepositories } from "./scratch.js";
 
-// Real git in throwaway folders. The operator's own git configuration (signing, hooks, identity) is kept out, so the
-// tests behave the same on every machine and never touch it.
-const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "conductor-worktrees-")));
-const saved: Record<string, string | undefined> = {};
-const isolated: Record<string, string> = {
-  GIT_CONFIG_GLOBAL: path.join(scratch, "empty-gitconfig"),
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "Test Operator", GIT_AUTHOR_EMAIL: "operator@example.test",
-  GIT_COMMITTER_NAME: "Test Operator", GIT_COMMITTER_EMAIL: "operator@example.test",
-};
+const { scratch, run, write, commit, fresh } = scratchRepositories("worktrees");
 
 let counter = 0;
 let place: MissionPlace;
 
-const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-const write = (folder: string, name: string, text: string) => fs.writeFileSync(path.join(folder, name), text);
-const commit = (folder: string, name: string, text: string, message: string) => {
-  write(folder, name, text);
-  run(folder, "add", "--all");
-  run(folder, "commit", "--quiet", "-m", message);
-  return run(folder, "rev-parse", "HEAD");
-};
 const missionBranches = (repo: string) => run(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/conductor").split(/\r?\n/).filter(Boolean);
 const folder = (slug: string) => path.join(place.home, "worktrees", "ledger-api", "m-7f3a", slug);
 const refusal = async (attempt: Promise<unknown>): Promise<WorktreeError> => {
@@ -35,29 +18,10 @@ const refusal = async (attempt: Promise<unknown>): Promise<WorktreeError> => {
   return error as WorktreeError;
 };
 
-beforeAll(() => {
-  fs.writeFileSync(isolated.GIT_CONFIG_GLOBAL, "");
-  for (const [name, value] of Object.entries(isolated)) {
-    saved[name] = process.env[name];
-    process.env[name] = value;
-  }
-});
-
-afterAll(() => {
-  for (const name of Object.keys(isolated)) {
-    if (saved[name] === undefined) delete process.env[name];
-    else process.env[name] = saved[name];
-  }
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-});
-
 beforeEach(() => {
-  counter += 1;
-  const repoPath = path.join(scratch, `repo-${counter}`);
-  fs.mkdirSync(repoPath);
-  run(repoPath, "init", "--quiet", "-b", "main");
-  commit(repoPath, "README.md", "ledger\n", "first commit");
-  place = { repoPath, home: path.join(scratch, `home-${counter}`), projectSlug: "ledger-api", missionRef: "m-7f3a" };
+  const made = fresh();
+  counter = made.id;
+  place = { repoPath: made.repoPath, home: made.home, projectSlug: "ledger-api", missionRef: "m-7f3a" };
 });
 
 describe("a mission's worktrees", () => {
