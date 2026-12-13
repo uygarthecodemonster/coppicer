@@ -3,7 +3,7 @@ import net from "node:net";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { agentEnvironment } from "../src/environment.js";
-import { copyIncluded, LARGEST_INCLUDED_BYTES, pickPort, prepareWorktree, type PreparationRequest } from "../src/prepare.js";
+import { clearIgnored, copyIncluded, LARGEST_INCLUDED_BYTES, pickPort, prepareWorktree, type PreparationRequest } from "../src/prepare.js";
 import { createLeadWorktree } from "../src/worktrees.js";
 import { scratchRepositories } from "./scratch.js";
 
@@ -99,6 +99,32 @@ describe("the agent's port", () => {
   it("is none when the whole range is taken", async () => {
     await listenOn(41_220);
     expect(await pickPort({ from: 41_220, to: 41_221 }, new Set([41_221]))).toBeNull();
+  });
+});
+
+describe("clearing ignored files before the check", () => {
+  it("removes installed dependencies and build output, and keeps the agent's work", async () => {
+    const { lead } = await project();
+    write(lead.path, "node_modules/left-pad/index.js", "module.exports = () => 'changed by the agent';\n");
+    write(lead.path, "dist/index.js", "built\n");
+    write(lead.path, "src/refunds.ts", "export const refund = 1;\n");
+    const { removed, problems } = await clearIgnored(lead.path);
+    expect(problems).toEqual([]);
+    expect(removed.sort()).toEqual(["dist", "node_modules"]);
+    expect(fs.existsSync(path.join(lead.path, "node_modules"))).toBe(false);
+    expect(fs.existsSync(path.join(lead.path, "src", "refunds.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(lead.path, "package.json"))).toBe(true);
+  });
+
+  it("removes a link to a folder elsewhere without touching what it leads to", async () => {
+    const { lead } = await project();
+    const outside = outsideFolder("ignored-link");
+    fs.symlinkSync(outside, path.join(lead.path, "node_modules"), "junction");
+    const { removed, problems } = await clearIgnored(lead.path);
+    expect(problems).toEqual([]);
+    expect(removed).toEqual(["node_modules"]);
+    expect(fs.existsSync(path.join(lead.path, "node_modules"))).toBe(false);
+    expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
   });
 });
 

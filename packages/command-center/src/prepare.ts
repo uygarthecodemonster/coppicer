@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { runCheck, type CheckResult } from "./check.js";
+import { git } from "./git.js";
 import { includeProblem } from "./project.js";
 
 /**
@@ -177,6 +178,45 @@ export async function pickPort(range: { from: number; to: number }, inUse: Reado
     if (!inUse.has(port) && (await portIsFree(port))) return port;
   }
   return null;
+}
+
+/**
+ * Removes every file the project ignores from the worktree, and the files an earlier preparation copied unless the
+ * agent committed them: installed dependencies, build output, caches, and anything
+ * an agent put there that git does not show. Before Conductor runs the project's check, so that the check runs on what
+ * the branch holds and what preparation puts there, not on dependencies an agent may have changed in place.
+ *
+ * A link is removed as a link: what it leads to is never entered.
+ */
+export async function clearIgnored(worktree: string, copied: string[] = []): Promise<{ removed: string[]; problems: string[] }> {
+  const worktreeReal = fs.realpathSync.native(worktree);
+  // --directory lists a folder the project ignores whole (node_modules) as one entry. The files preparation copied
+  // go too, ignored or not: an agent may have changed them, and they are copied again from the operator's checkout.
+  const ignored = (await git(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).split("\0").filter(Boolean);
+  const tracked = new Set((await git(worktree, ["ls-files", "-z", "--", ...copied.map((file) => `:(literal)${file}`)])).split("\0").filter(Boolean));
+  const listed = [...new Set([...ignored, ...copied.filter((file) => !tracked.has(file))])];
+  const removed: string[] = [];
+  const problems: string[] = [];
+  for (const entry of listed) {
+    const name = entry.replace(/\/$/, "");
+    const target = path.join(worktreeReal, ...name.split("/"));
+    try {
+      // The folder holding it must itself be inside the worktree: never remove through a link to elsewhere.
+      if (!within(worktreeReal, fs.realpathSync.native(path.dirname(target)))) {
+        problems.push(`${name}: it is reached through a link that leads out of the worktree, so it was left alone.`);
+        continue;
+      }
+      const stat = fs.lstatSync(target);
+      // A link or junction to a folder is removed without its contents: those are not the worktree's.
+      if (stat.isSymbolicLink()) fs.rmSync(target, { force: true });
+      else fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+      removed.push(name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      problems.push(`${name}: ${(error as NodeJS.ErrnoException).code ?? String(error)}${(error as NodeJS.ErrnoException).code === "EBUSY" || (error as NodeJS.ErrnoException).code === "EPERM" ? " (a program may still be using it)" : ""}.`);
+    }
+  }
+  return { removed, problems };
 }
 
 /** Copies the included files, picks a port and runs the setup command. */

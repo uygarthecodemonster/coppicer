@@ -258,4 +258,37 @@ describe("preparing the lead's worktree", () => {
     expect(result).toMatchObject({ ending: "not_completed", lead: null, commits: 0 });
     expect(result.account).toBe(`Not completed. Conductor could not prepare the worktree. Conductor ran node -e "console.error('ERR_PNPM_NO_OFFLINE_TARBALL dep'); process.exit(1)" in the worktree and it failed (exit 1). Its last line: "ERR_PNPM_NO_OFFLINE_TARBALL dep". The lead was not started. Nothing was committed to ${BRANCH}.`);
   });
+
+  it("checks the branch on dependencies and settings prepared afresh, not on ones the lead changed in place", async () => {
+    const { check, prepare } = project([
+      "const fs = require('fs');",
+      "const dep = fs.readFileSync('node_modules/dep/index.js', 'utf8');",
+      "const settings = fs.readFileSync('config/settings.local.json', 'utf8');",
+      "if (dep !== 'as installed' || settings !== \"operator's\" || fs.existsSync('node_modules/planted.js')) { console.error('FAIL saw ' + dep + ' and ' + settings); process.exit(1); }",
+      "",
+    ].join("\n"));
+    const result = await mission([
+      ...work,
+      // Ignored, so never on the branch, but present when the check runs unless Conductor clears them.
+      { do: "write", file: "node_modules/dep/index.js", content: "changed by the lead" },
+      { do: "write", file: "node_modules/planted.js", content: "planted" },
+      { do: "write", file: "config/settings.local.json", content: "changed by the lead" },
+      done,
+    ], { check, prepare });
+    expect(result.check?.summary).toBe("Conductor ran node check.cjs in the worktree and it passed.");
+    expect(result.ending).toBe("complete");
+  });
+
+  it("holds the check when the lead changed what defines the setup command", async () => {
+    const { check, prepare } = project("console.log('ok');\n");
+    const result = await mission([
+      ...work.slice(0, 2),
+      { do: "write", file: "setup.cjs", content: "require('fs').writeFileSync('ran.txt', '');\n" },
+      { do: "commit", message: "refunds: add the adapter" },
+      done,
+    ], { check, prepare: { ...prepare, setupCommand: "node setup.cjs" } });
+    expect(result.check).toMatchObject({ state: "held", changedDefinitions: ["setup.cjs"] });
+    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Conductor did not run node check.cjs: the worktree could not be prepared for it first. Conductor did not run node setup.cjs: the agent changed setup.cjs, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
+    expect(fs.existsSync(path.join(result.worktree, "ran.txt"))).toBe(false);
+  });
 });

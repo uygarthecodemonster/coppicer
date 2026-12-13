@@ -4,7 +4,7 @@ import type { AgentDriver, GateDecision, ToolCall } from "./driver.js";
 import type { ReportGap } from "./report.js";
 import { runAgent, type AgentLimits, type AgentOutcome } from "./run-agent.js";
 import type { TraceSink } from "./trace.js";
-import { prepareWorktree, type PreparationResult } from "./prepare.js";
+import { clearIgnored, prepareWorktree, type PreparationResult } from "./prepare.js";
 import { createLeadWorktree, type MissionPlace } from "./worktrees.js";
 
 /**
@@ -32,7 +32,11 @@ export type MissionRequest = {
    * says the checks are the lead's word.
    */
   check?: { command: string; env: Record<string, string>; timeoutMs: number };
-  /** How to prepare the lead's worktree before it starts (section 3). */
+  /**
+   * How to prepare the lead's worktree before it starts (section 3). With it, the check also runs on a worktree
+   * prepared again: ignored files cleared, the include list copied afresh and the setup command run, so that it tests
+   * what the branch holds and not dependencies the agent may have changed in place.
+   */
   prepare?: {
     include: string[];
     setupCommand: string | null;
@@ -106,7 +110,7 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
   // "Done" is accepted only if the project's check passes. "Complete" means Conductor's checks passed (section 4), so a
   // check that was held, stopped or never ran leaves the mission not completed, with the account saying why.
   const check = outcome.state === "done" && request.check
-    ? await runCheck({ worktree: lead.path, baseCommit: lead.baseCommit, ...request.check, signal: request.signal })
+    ? await checkLead(request, lead.path, lead.baseCommit, preparation)
     : null;
   const checkFailed = check !== null && check.state !== "passed";
   const ending: MissionEnding = outcome.state !== "done" || checkFailed ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
@@ -130,6 +134,37 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
       : `Not completed. ${how} ${onBranch}${left}`;
 
   return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps, check, preparation };
+}
+
+/**
+ * Runs the project's check in the lead's worktree. When the mission prepares worktrees, the check runs on one prepared
+ * again from a clean state, as a new worktree would be: what the check needs comes from the branch and from the
+ * operator's setup command, not from ignored files the agent left or changed.
+ */
+async function checkLead(request: MissionRequest, worktree: string, baseCommit: string, preparation: PreparationResult | null): Promise<CheckResult> {
+  const check = request.check!;
+  if (!request.prepare || !preparation) return runCheck({ worktree, baseCommit, ...check, signal: request.signal });
+  const notRun = (summary: string): CheckResult => ({ state: "not_started", command: check.command, exitCode: null, output: "", durationMs: 0, changedDefinitions: [], summary });
+  let cleared: Awaited<ReturnType<typeof clearIgnored>>;
+  try {
+    cleared = await clearIgnored(worktree, preparation.copied);
+  } catch (error) {
+    return notRun(`Conductor did not run ${check.command}: it could not list the worktree's ignored files to clear them (${error instanceof GitError ? error.stderr.trim().split(/\r?\n/).pop() || "git gave no message" : String(error)}).`);
+  }
+  if (cleared.problems.length > 0) {
+    return notRun(`Conductor did not run ${check.command}: it could not clear the worktree's ignored files first, so the check would not run on what the branch holds. ${cleared.problems.join(" ")}`);
+  }
+  const again = await prepareWorktree({ repoPath: request.place.repoPath, worktree, baseCommit, ...request.prepare, port: preparation.port, signal: request.signal });
+  if (!again.ready) {
+    const setup = again.setup!;
+    // A held or stopped setup is the check's state too: the same files decide both, and the same stop ends both.
+    const state = setup.state === "held" || setup.state === "stopped" ? setup.state : "not_started";
+    return { ...notRun(`Conductor did not run ${check.command}: the worktree could not be prepared for it first. ${setup.summary}`), state, changedDefinitions: setup.changedDefinitions };
+  }
+  return runCheck({
+    worktree, baseCommit, ...check, env: { ...check.env, ...(again.port === null ? {} : { CONDUCTOR_AGENT_PORT: String(again.port) }) },
+    signal: request.signal, ignoredByConductor: true, preparedFiles: again.copied,
+  });
 }
 
 /** How the lead's "done" and the check's result relate, for a check that did not pass. */
