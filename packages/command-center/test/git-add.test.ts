@@ -88,6 +88,7 @@ describe("git add, by what git would really stage", () => {
     } catch {
       linked = false;
     }
-    if (linked) expect(add("git add -A")).toBe("ask shell.outside");
+    // On Windows git reads through the junction and would stage the files behind it; elsewhere it stages the link itself.
+    if (linked) expect(add("git add -A")).toBe(process.platform === "win32" ? "ask shell.outside" : "allow git.local");
   });
 });

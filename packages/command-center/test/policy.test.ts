@@ -52,6 +52,8 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
+/** Windows reads through junctions and treats \\server\share as a network path; other systems do neither. */
+const WINDOWS = process.platform === "win32";
 const bash = (command: string) => decide({ id: "t", name: "Bash", input: { command } }, context);
 const tool = (name: string, input: Record<string, unknown>) => decide({ id: "t", name, input }, context);
 const inside = (file: string) => path.join(worktree, file);
@@ -97,10 +99,10 @@ describe("shell commands that run without asking", () => {
       ["git config --get user.email", "allow git.read"],
       ["git config get user.name", "allow git.read"],
       ["git add src/refunds.ts", "allow git.local"],
-      // This worktree holds escape/, a link to the folder above it, and git add -A would stage what is there (git-add.test.ts
-      // has the ordinary case).
-      ["git add -A", "ask shell.outside (outside)"],
-      ["git add .", "ask shell.outside (outside)"],
+      // This worktree holds escape/, a link to the folder above it. On Windows it is a junction, and git add -A would stage
+      // what is there; elsewhere git stages the link itself and reads nothing through it (git-add.test.ts has the ordinary case).
+      ["git add -A", WINDOWS ? "ask shell.outside (outside)" : "allow git.local"],
+      ["git add .", WINDOWS ? "ask shell.outside (outside)" : "allow git.local"],
       ["git add src", "allow git.local"],
       ["git commit -m \"refunds: add the adapter\"", "allow git.local"],
       ["git commit -am \"wip\"", "allow git.local"],
@@ -534,7 +536,8 @@ describe("file tools", () => {
       ["../outside.txt", "deny file.outside"],
       ["/etc/passwd", "deny file.outside"],
       [path.join(os.homedir(), "notes.txt"), "deny file.outside"],
-      ["\\\\server\\share\\x", "deny file.outside"],
+      // A network path on Windows; elsewhere backslashes are ordinary characters in a name inside the worktree.
+      ...(WINDOWS ? [["\\\\server\\share\\x", "deny file.outside"] as [string, string]] : []),
     ], (target) => file("Read", target))).toEqual([]);
     expect(shown(file("Write", path.join(root, "x.txt"), { content: "x" }))).toBe("deny file.outside");
     expect(shown(file("NotebookEdit", "/tmp/a.ipynb", { new_source: "x" }))).toBe("deny file.outside");
