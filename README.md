@@ -6,7 +6,7 @@ A local command center for teams of Claude Code agents. You send a team into one
 
 ## What works today
 
-All of it is in one TypeScript package, [`packages/command-center`](packages/command-center), with 304 tests that run real git in throwaway folders.
+All of it is in one TypeScript package, [`packages/command-center`](packages/command-center), with about 300 tests that run real git in throwaway folders (two of them only on Windows).
 
 - **Names and worktrees.** It checks agent names, branches and folders. It gives each agent a worktree of its own under `~/.coppicer/worktrees/`, on a branch named `coppicer/<mission>/<agent>` (the lead's is `coppicer/<mission>/team`). It lists a mission's worktrees, and archives a worktree with a snapshot of any unsaved work.
 - **Tool rules.** Every tool call an agent makes is decided before it runs:
@@ -45,10 +45,11 @@ The full model, including what it cannot promise, is in [SAFETY.md](docs/command
 
 ## Running the tests
 
-You need Node 22 or later, pnpm and git.
+You need Node 22.13 or later, pnpm and git.
 
 ```sh
 pnpm install
+pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
