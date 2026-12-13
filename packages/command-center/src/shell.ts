@@ -25,6 +25,8 @@ export type SimpleCommand = {
   after: Connector;
   /** Written inside a loop, so it may run many times or never. */
   inLoop: boolean;
+  /** After a keyword, inside a group or after a command sent to the background: whether it runs depends on others. */
+  conditional: boolean;
 };
 export type ParsedCommand = {
   commands: SimpleCommand[];
@@ -81,13 +83,14 @@ function heredocMessage(source: string, at: number): { text: string; end: number
 export function parseShell(source: string): ParsedCommand {
   const commands: SimpleCommand[] = [];
   let unchecked: string | null = null;
-  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false, after: "start", inLoop: false };
+  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false, after: "start", inLoop: false, conditional: false };
   /**
    * After a keyword, a group or a command sent to the background, whether a command runs, and in which shell, depends
-   * on others. Every command from there on is then marked as one that may not run, as after &&.
+   * on others. Every command from there on is marked conditional.
    */
   let conditional = false;
-  let inLoop = false;
+  /** How many loops the current command is inside: while, until, for and select open one, done closes it. */
+  let loops = 0;
   let word: Word | null = null;
   /** The word as written outside quotes, with one placeholder for each quoted part: braces count only here. */
   let shadow = "";
@@ -124,18 +127,19 @@ export function parseShell(source: string): ParsedCommand {
       return;
     }
     const first = current.words.length === 0 && current.assignments.length === 0 && !finished.quoted;
-    if (first && LOOP_WORDS.has(finished.text)) inLoop = true;
+    if (first && LOOP_WORDS.has(finished.text)) loops += 1;
+    if (first && finished.text === "done") loops = Math.max(0, loops - 1);
     if (first && CONTROL_WORDS.has(finished.text)) {
       flag("a shell keyword (if, then, while, do and the like), so whether a command runs depends on the others");
       conditional = true;
-      current.inLoop = inLoop;
+      current.inLoop = loops > 0;
       return;
     }
     if (first && CONSTRUCT_WORDS.has(finished.text)) {
       flag("a shell construct (for, case, [[ ]] and the like)");
       conditional = true;
     }
-    current.inLoop = inLoop;
+    current.inLoop = loops > 0;
     // NAME=value and NAME+=value set a variable only when the name and the sign are written plainly: FOO="a b"
     // does, "FOO=a" does not.
     const assignment = current.words.length === 0 ? ASSIGNMENT.exec(finished.text) : null;
@@ -158,9 +162,9 @@ export function parseShell(source: string): ParsedCommand {
       return;
     }
     if (next === "|") current.piped = true;
-    if (conditional && (current.after === "start" || current.after === ";")) current.after = "&&";
+    current.conditional = conditional;
     commands.push(current);
-    current = { assignments: [], words: [], redirects: [], piped: next === "|", after: next, inLoop };
+    current = { assignments: [], words: [], redirects: [], piped: next === "|", after: next, inLoop: loops > 0, conditional };
   };
   /** Reads a dollar sign: true when it stands for the last exit code, which is only a number. */
   const dollar = (next: string | undefined, inQuotes: boolean): boolean => {

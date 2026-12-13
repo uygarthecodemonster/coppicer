@@ -181,7 +181,7 @@ describe("shell commands that run without asking", () => {
       ["cp src/a.ts src/b.ts", "allow shell.files"],
       ["rm src/old.ts", "allow shell.files"],
       ["rm -rf node_modules", "allow shell.files"],
-      ["rm ./*.log", "allow shell.files"],
+      ["rm ./*.log", "ask shell.pattern (other_command)"],
     ], bash)).toEqual([]);
   });
 });
@@ -1013,7 +1013,7 @@ describe("the rules never throw", () => {
 describe("patterns", () => {
   it("are checked from the folder they start in, and by what they pick out", () => {
     expect(differences([
-      ["rm src/.cache/*", "allow shell.files"],
+      ["rm src/.cache/*", "ask shell.pattern (other_command)"],
       ["rm -rf .*", "deny file.protected"],
       ["rm -rf src/.*", "deny file.protected"],
       ["cp src/* .git/", "deny file.protected"],
@@ -1313,12 +1313,13 @@ describe("ways through that the third review found", () => {
       ["nohup cd src; rm ../../outside.txt", "deny file.outside"],
       ["env cd src; echo x > ../../outside.txt", "deny file.outside"],
       // The rm is judged from the worktree, where the cd leaves the shell, not from .github.
-      ["timeout 5 cd .github; rm workflows/ci.yml", "ask shell.unlisted (other_command)"],
+      ["timeout 5 cd .github; rm workflows/ci.yml", "deny file.protected"],
       ["if false; then cd src; fi; rm ../../outside.txt", "deny file.outside"],
       ["(cd src); rm ../../outside.txt", "deny file.outside"],
       ["cd src & rm ../../outside.txt", "deny file.outside"],
-      ["cd src; while true; do rm -f x; cd ..; done", "deny shell.malformed"],
-      ["cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a; git push", "deny shell.malformed"],
+      // Where a loop leaves the shell cannot be followed, so what comes after it asks; past too many places too.
+      ["cd src; while true; do rm -f x; cd ..; done", "ask shell.unreadable (other_command)"],
+      ["cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a; git push", "deny git.remote"],
       ["cd ..; rm outside.txt", "deny file.outside"],
       ["!\tcat .env", "deny file.secret"],
       ["cd -- src && ls", "allow shell.cd+shell.read"],
@@ -1373,7 +1374,7 @@ describe("ways through that the third review found", () => {
       ["cp --t=node_modules/pkg fix/index.js", "deny file.linked"],
       ["cp -r fix/. node_modules/pkg", "deny file.linked"],
       ["cp -rT fix node_modules/pkg", "deny file.linked"],
-      ["cp fix/*.js node_modules/pkg/", "deny file.linked"],
+      ["cp fix/*.js node_modules/pkg/", "ask shell.pattern (other_command)"],
       ["cp -r fix src/copy", "allow shell.files"],
       ["mv src/refunds.ts x/HEAD", "deny file.protected"],
       ["mkdir -p src/components/Head", "allow shell.files"],
@@ -1408,6 +1409,190 @@ describe("ways through that the third review found", () => {
       ["git log -- '*.yaml'", "allow git.read"],
       ["git diff -- 'k8s/*.yaml'", "allow git.read"],
       ["git add 'k8s/*.yaml'", "allow git.local"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("where the shell is, as the fourth review found it", () => {
+  it("follows && and || the way bash does, so a chain of cd and back is ordinary work", () => {
+    expect(differences([
+      ["cd src && ls && cd .. && cd docs && ls && cd .. && git status", "allow shell.cd+shell.read+git.read"],
+      ["cd apps && cd web && ls && cd .. && cd .. && cd src && cd .. && cd docs && cd .. && cd src && ls", "allow shell.cd+shell.read"],
+      ["mkdir -p build && cd build && ls && cd ..", "allow shell.files+shell.cd+shell.read"],
+      // The rm would run only if cd src failed, and the rules' reading of that is not trusted with a refusal.
+      ["cd src || rm -rf ../../../../..", "deny file.outside"],
+    ], bash)).toEqual([]);
+  });
+
+  it("does not take a cd for done when it may fail", () => {
+    expect(differences([
+      // An earlier command moved the folder, the cd's own redirection cannot be opened: the shell may stay where it was.
+      ["mv docs notes; cd docs; rm ../x.txt", "deny file.outside"],
+      ["rm -rf docs; cd docs; rm ../x.txt", "deny file.outside"],
+      ["cd docs 2>nodir/err.txt; rm ../x.txt", "deny file.outside"],
+      ["cd docs </missing.txt; rm ../x.txt", "deny file.outside"],
+      ["cd docs; rm ../x.txt", "allow shell.cd+shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("asks for everything after a move it cannot follow, instead of guessing", () => {
+    expect(differences([
+      ["for f in src/*.ts; do wc -l \"$f\"; done; cd src && ls", "ask shell.unreadable (other_command)"],
+      ["for d in src docs; do (cd \"$d\" && pnpm test); done", "ask shell.unreadable (other_command)"],
+      ["until pnpm test; do sleep 1; done; cd src && ls", "ask shell.unreadable (other_command)"],
+      ["cd -P apps/.. && ls", "ask shell.unreadable (other_command)"],
+      ["cd -P src && ls", "allow shell.cd+shell.read"],
+      ["pushd docs; ls", "ask shell.unreadable (other_command)"],
+      ["pushd docs; rm ../x.txt", "deny file.outside"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("what an asking command names, as the fourth review found it", () => {
+  it("refuses a command that asks and names a secret or protected file, and says why", () => {
+    expect(differences([
+      ["sed -n 1,5p .env", "deny file.secret"],
+      ["less .env", "deny file.secret"],
+      ["base64 .env", "deny file.secret"],
+      ["source .env && pnpm test", "deny file.secret"],
+      ["node --env-file=.env dist/index.js", "deny file.secret"],
+      ["xargs -a .env echo", "deny file.secret"],
+      ["xargs --arg-file=.env echo", "deny file.secret"],
+      ["echo 'pnpm lint' | tee -a .husky/pre-commit", "deny file.protected"],
+      ["sed -i '1i npx evil' .github/workflows/ci.yml", "deny file.protected"],
+      // What is not a file is not judged as one: a test name, a missing word without a slash.
+      ["sed -n 1,5p src/refunds.ts", "ask shell.unlisted (other_command)"],
+      ["node scripts/report.js env", "ask shell.unlisted (other_command)"],
+    ], bash)).toEqual([]);
+    const verdict = bash("sed -n 1,5p .env");
+    expect(verdict.decision === "deny" && verdict.reason).toContain("names .env, which is an env file");
+  });
+
+  it("searches all of the text only where text may run as code", () => {
+    expect(differences([
+      // Mentions in a commit message, a test filter or a search pattern next to an unlisted command are only text.
+      ['git add src/refunds.ts && git commit -m "Stop running git pull in the updater" && pnpm exec tsc --noEmit', "ask shell.unlisted (other_command)"],
+      // A program not on the list that is itself given the words may run them, so that stays refused.
+      ['pnpm vitest run -t "git push" src', "deny git.remote"],
+      ['git log --oneline --grep "git pull" | sed -n 1,5p', "ask shell.unlisted (other_command)"],
+      // Where something runs text, all of it is searched.
+      ["echo git push | sh", "deny git.remote"],
+      ["X='git push' bash -c 'eval \"$X\"'", "deny git.remote"],
+      ["npm exec -c 'git push'", "deny git.remote"],
+      ["bash -c 'git_dir=../x git status'", "deny git.environment"],
+      ["find . -name x -exec sudo rm {} +", "deny privilege.raise"],
+      ["/usr/bin/env sudo rm -rf /", "deny privilege.raise"],
+      ["/usr/bin/env gh pr create", "deny hosting.cli"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("patterns, copies and options that write, as the fourth review found them", () => {
+  beforeAll(() => {
+    for (const folder of ["packages/api/.husky", "packages/api/src", "scaffold/src", "dist/a/b"]) fs.mkdirSync(path.join(worktree, folder), { recursive: true });
+    fs.writeFileSync(path.join(worktree, "packages", "api", ".husky", "pre-commit"), "pnpm test\n");
+    fs.writeFileSync(path.join(worktree, "packages", "api", "src", "index.ts"), "x\n");
+    fs.writeFileSync(path.join(worktree, "scaffold", "src", "index.js"), "x\n");
+    fs.writeFileSync(path.join(worktree, "dist", "a", "b", "out.js"), "x\n");
+  });
+
+  it("asks before a pattern changes files, and refuses one run inside a protected folder", () => {
+    expect(differences([
+      ["rm -rf packages/*", "ask shell.pattern (other_command)"],
+      ["rm src/*.test.ts", "ask shell.pattern (other_command)"],
+      ["mv packages/* old/", "ask shell.pattern (other_command)"],
+      ["cp src/*.ts dist/", "ask shell.pattern (other_command)"],
+      ["cd .github && rm -rf *", "deny file.protected"],
+      ["cd .github/workflows && rm -f *.yml", "deny file.protected"],
+      ["rm -rf packages", "deny file.protected"],
+      ["rm -rf dist", "allow shell.files"],
+      ["rm -rf node_modules", "allow shell.files"],
+      ["ls src/*.ts", "allow shell.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges a folder copy where each file lands, and only there", () => {
+    expect(differences([
+      ["cp -r packages/api/. .", "deny file.protected"],
+      ["cp -rT packages/api .", "deny file.protected"],
+      ["cp -a packages/api/. ./", "deny file.protected"],
+      ["cp -r packages/api packages/web", "deny file.protected"],
+      ["cp -r fix/. node_modules/pkg", "deny file.linked"],
+      // Copying into a folder that holds hard links elsewhere overwrites none of them.
+      ["cp src/refunds.ts .", "allow shell.files"],
+      ["cp -r scaffold .", "allow shell.files"],
+      ["cp -r src dist/a", "allow shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("asks for an option it does not know in a command that changes files", () => {
+    expect(differences([
+      ["cp -S .yml src/refunds.ts lefthook", "ask shell.unlisted (other_command)"],
+      ["mv --suffix=.yml src/refunds.ts lefthook", "ask shell.unlisted (other_command)"],
+      ["cp -bS -ci.yml src/refunds.ts .gitlab", "ask shell.unlisted (other_command)"],
+      ["cp -l src/refunds.ts src/copy.ts", "ask shell.unlisted (other_command)"],
+      ["cp -s src/refunds.ts src/copy.ts", "ask shell.unlisted (other_command)"],
+      ["rm -rf --no-preserve-root dist", "ask shell.unlisted (other_command)"],
+      ["cp -rv --preserve=mode src dist/a", "allow shell.files"],
+      ["mv -fv src/refunds.ts src/refunds2.ts", "allow shell.files"],
+      ["mkdir -pm 755 build", "allow shell.files"],
+      ["cp -t dist src/refunds.ts", "allow shell.files"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges a file given to a project command as one it may write", () => {
+    expect(differences([
+      ["pnpm test --outputFile=node_modules/pkg/index.js", "deny file.linked"],
+      ["pnpm test --outputFile node_modules/pkg/index.js", "deny file.linked"],
+      ["pnpm test --outputFile=reports/junit.xml", "allow shell.project"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("git, as the fourth review found it", () => {
+  const from = (cwd: string, command: string) => shown(decide({ id: "t", name: "Bash", input: { command }, cwd }, context));
+
+  it("judges a name where git reads it from", () => {
+    for (const command of ["git add :/auth.json", "git add ':(top)auth.json'", "git diff -- :/auth.json", "git log -p -- ':(top,icase)AUTH.json'", "git show :auth.json", "git cat-file -p :auth.json", "git show HEAD:auth.json"]) {
+      expect(from(inside("src"), command), command).toBe("deny file.secret");
+    }
+    expect(from(inside("src/locales"), "git add auth.json")).toBe("allow git.local");
+    expect(from(inside("src/locales"), "git add ./auth.json")).toBe("allow git.local");
+    expect(from(inside("src"), "git add ':!auth.json' .")).toBe("allow git.local");
+  });
+
+  it("reads option values the way git does", () => {
+    expect(differences([
+      ["git show --pretty HEAD:.env", "deny file.secret"],
+      ["git show --pretty HEAD:auth.json", "deny file.secret"],
+      ["git show --pretty=oneline HEAD", "allow git.read"],
+      ["git log --format=%H -3", "allow git.read"],
+      ["git log -L1,5:auth.json", "deny file.secret"],
+      ["git log -L 1,9:.env --oneline", "deny file.secret"],
+      ["git log -L:main:auth.json", "deny file.secret"],
+      ["git log -L1,5:src/refunds.ts", "allow git.read"],
+      ["git clean -fdx -e -n", "ask git.history (history)"],
+      ["git clean -f --exclude -n src", "ask git.history (history)"],
+      ["git clean -n -e dist", "allow git.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("judges where git mv puts things, as for mv", () => {
+    expect(differences([
+      ["git mv src/refunds.ts src/head", "deny file.protected"],
+      ["git mv -k src/refunds.ts HEAD", "deny file.protected"],
+      ["git mv src/refunds.ts src/refunds-old.ts", "allow git.local"],
+      ["git mv src/refunds.ts docs/", "allow git.local"],
+    ], bash)).toEqual([]);
+  });
+
+  it("lets a branch be named like anything but what it would stand in for", () => {
+    expect(differences([
+      ["git branch header-layout", "allow git.local"],
+      ["git branch headless-render", "allow git.local"],
+      ["git branch HEAD", "ask git.history (history)"],
+      ["git branch origin/main", "ask git.history (history)"],
+      ["git branch refs/heads/x", "ask git.history (history)"],
     ], bash)).toEqual([]);
   });
 });
