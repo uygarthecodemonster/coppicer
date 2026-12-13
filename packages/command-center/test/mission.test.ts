@@ -10,6 +10,7 @@ import { scratchRepositories } from "./scratch.js";
 const { run, fresh } = scratchRepositories("mission");
 
 const BRANCH = "conductor/m-7f3a/team";
+const VERIFIED = "Conductor checked that the work is committed on the branch; it has not run the project's checks itself.";
 let place: MissionPlace;
 
 const mission = (steps: MockStep[] | null, overrides: Partial<MissionRequest> = {}) => runMission({
@@ -35,7 +36,7 @@ describe("a mission of one agent", () => {
 
     expect(result).toMatchObject({
       ending: "complete",
-      account: `Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files.`,
+      account: `Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files. ${VERIFIED}`,
       branch: BRANCH, baseCommit: base, commits: 1, filesChanged: ["src/refunds.test.ts", "src/refunds.ts"], uncommitted: [], gaps: [],
       lead: { slug: "lead", state: "done" },
     });
@@ -59,7 +60,7 @@ describe("a mission of one agent", () => {
     }]);
     expect(result).toMatchObject({
       ending: "complete_with_gaps",
-      account: `Complete with gaps. The lead reported done and left 2 pieces undone: Refunds in a foreign currency; The old client's removal. 1 commit on ${BRANCH} changes 2 files.`,
+      account: `Complete with gaps. The lead reported done and left 2 pieces undone: Refunds in a foreign currency; The old client's removal. 1 commit on ${BRANCH} changes 2 files. ${VERIFIED}`,
       gaps: [{ piece: "Refunds in a foreign currency" }, { piece: "The old client's removal", tried: null }],
     });
   });
@@ -93,6 +94,23 @@ describe("a mission of one agent", () => {
     place = { ...place, missionRef: "m-0e47" };
     const silent = await mission([{ do: "say", text: "Looks fine to me." }]);
     expect(silent).toMatchObject({ ending: "not_completed", account: "Not completed. It stopped 3 times without calling report_result, so there is no report. Nothing was committed to conductor/m-0e47/team." });
+  });
+
+  it("gives its own reason, not the lead's words, when the run did not end the way the lead said", async () => {
+    // The lead reports done, and recording that report fails: the agent is stopped as failed with a report in hand.
+    const result = await mission([...work, { do: "report", input: { status: "done", summary: "Moved refunds." } }], {
+      trace: (event) => {
+        if (event.kind === "reported") throw new Error("disk full");
+      },
+    });
+    expect(result).toMatchObject({ ending: "not_completed", lead: { state: "failed", report: { status: "done" } } });
+    expect(result.account).toBe(`Not completed. Stopped because its trace could not be written (disk full). Nothing may run unrecorded. 1 commit on ${BRANCH} changes 2 files.`);
+  });
+
+  it("counts every uncommitted file, also in a folder git has never seen", async () => {
+    const result = await mission([{ do: "write", file: "newpkg/a.ts", content: "x\n" }, { do: "write", file: "newpkg/b.ts", content: "y\n" }, { do: "crash", message: "connection reset by peer" }]);
+    expect(result.uncommitted).toEqual(["newpkg/a.ts", "newpkg/b.ts"]);
+    expect(result.account).toBe(`Not completed. The engine failed before the agent reported: connection reset by peer Nothing was committed to ${BRANCH}. 2 files in the lead's worktree are not committed and not on the branch.`);
   });
 
   it("ends not completed when the operator stops it", async () => {
