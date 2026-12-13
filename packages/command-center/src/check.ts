@@ -15,7 +15,8 @@ import { git } from "./git.js";
  * What counts as defining: the manifests and lockfiles of the usual tools, the config files of the usual test runners,
  * any file a manifest's scripts name, and any file the command names. Files the project ignores count too: an ignored
  * `.npmrc` changes what `npm test` does as much as a committed one. Installed dependencies (`node_modules`) are not
- * compared; that is preparation's job, which installs them from the lockfile.
+ * compared: when the mission prepares worktrees, every ignored file is removed and the setup command installs them
+ * again before the check (mission.ts, checkLead).
  */
 
 export type CheckRequest = {
