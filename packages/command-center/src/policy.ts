@@ -392,15 +392,29 @@ const NEVER_IN_TEXT: [RegExp, string, string][] = [
   ],
   [new RegExp(`${COMMAND_START}(?:gh|glab|hub)\\s`, "i"), "hosting.cli", "its text holds a code host's command-line tool, and agents never use one."],
   [new RegExp(`${COMMAND_START}(?:sudo|doas|runas|pkexec|gsudo)\\s`, "i"), "privilege.raise", "its text holds a command that raises privileges, and agents never do."],
-  [/(?:^|[\s;&|("'`])(?:GIT_[A-Z_]+|HOME|USERPROFILE|XDG_CONFIG_HOME)\+?=/, "git.environment", "its text sets a variable that changes how git itself works, and agents never do that."],
+  // Git for Windows reads git_dir as it reads GIT_DIR.
+  [/(?:^|[\s;&|("'`])(?:GIT_[A-Z_]+|HOME|USERPROFILE|XDG_CONFIG_HOME)\+?=/i, "git.environment", "its text sets a variable that changes how git itself works, and agents never do that."],
 ];
 
-/** Programs that never run text they are given, so what they are given is only text. */
-const TEXT_FREE = new Set([
-  "tee", "tree", "du", "df", "file", "wc", "less", "more", "cmp", "date", "whoami", "hostname", "uname", "id", "ps", "jq", "column", "nl", "rev", "od", "xxd", "hexdump",
-  "md5sum", "sha1sum", "sha256sum", "realpath", "readlink", "fold", "fmt", "expand", "unexpand", "paste", "join", "comm", "seq", "yes", "base64",
+/**
+ * Programs that can run text that comes from elsewhere in the command: a shell or interpreter reading a pipe or a file
+ * the command wrote, xargs turning its input into a command. Named anywhere in a command, as xargs sh or env bash.
+ * What a program runs from its own words (awk's system, find -exec) is in its own words, which are searched anyway.
+ */
+const TEXT_RUNNERS = new Set([
+  "sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "csh", "tcsh", "busybox", "xargs", "parallel",
+  "node", "nodejs", "deno", "bun", "tsx", "ts-node", "python", "python3", "py", "pypy", "perl", "ruby", "php", "lua", "powershell", "pwsh", "cmd",
 ]);
-const programName = (simple: SimpleCommand) => (simple.words[0]?.text.split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/\.exe$/, "");
+/** Builtins that run text from a variable or a file, as the program of a command. */
+const TEXT_BUILTINS = new Set(["eval", "source", "."]);
+const baseName = (text: string) => (text.split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/\.exe$/, "");
+/** Whether any part of a command may run text as code: a runner named anywhere in it, env -S, or npm exec -c. */
+function runsText(simple: SimpleCommand): boolean {
+  const names = simple.words.map((word) => baseName(word.text));
+  if (names.some((name) => TEXT_RUNNERS.has(name)) || TEXT_BUILTINS.has(names[0] ?? "")) return true;
+  if (names.includes("env") && simple.words.some((word) => /^(-[A-Za-z]*S|--sp|--split-string)/.test(word.text))) return true;
+  return names.some((name) => ["npm", "npx", "pnpm", "pnpx", "yarn", "bunx"].includes(name)) && simple.words.some((word) => /^(-c|--call)(=|$)/.test(word.text));
+}
 
 const SEVERITY = { allow: 0, ask: 1, deny: 2 } as const;
 const worst = (verdicts: Verdict[]): Verdict => verdicts.reduce((most, verdict) => (SEVERITY[verdict.decision] > SEVERITY[most.decision] ? verdict : most));
@@ -452,14 +466,28 @@ function decideShell(command: string, cwd: string, context: PolicyContext): Verd
     ? ask("shell.unreadable", "other_command", `The command uses ${parsed.unchecked}, so what it will run cannot be checked. Write it with plain words, quotes, pipes, && and simple redirections.`)
     : verdicts.find((verdict) => verdict.decision === "ask");
   if (asking) {
-    // When only programs that run no text asked, a mention elsewhere (a commit message that names git fetch) is only a
-    // mention, and only what asked is searched. Otherwise any text may end up run (echo git push | sh), so all of it is.
-    const harmless = !parsed.unchecked && asked.every((simple) => TEXT_FREE.has(programName(simple)));
-    const texts = harmless
-      ? asked.flatMap((simple) => [simple.words.map((word) => word.text).join(" "), ...simple.words.map((word) => word.text), ...simple.redirects.map((redirect) => redirect.target.text)])
-      : [command, ...parsed.commands.flatMap((simple) => [...simple.words.map((word) => word.text), ...simple.assignments.map(({ value }) => value)])];
+    // Where something in the command runs text as code (echo git push | sh, bash -c, eval "$X"), all of the text may
+    // end up run, so all of it is searched. Otherwise a mention in a commit message or a test filter is only a mention,
+    // and only the commands that asked are searched.
+    const whole = parsed.unchecked !== null || parsed.commands.some(runsText);
+    const searched = whole ? parsed.commands : asked;
+    const texts = [
+      ...(whole ? [command] : []),
+      ...searched.flatMap((simple) => [
+        simple.words.map((word) => word.text).join(" "), ...simple.words.map((word) => word.text),
+        ...simple.assignments.map(({ name, value }) => `${name}=${value}`), ...simple.redirects.map((redirect) => redirect.target.text),
+      ]),
+    ];
     for (const [pattern, rule, why] of NEVER_IN_TEXT) {
       if (texts.some((text) => pattern.test(text))) return deny(rule, `Bash was refused: ${why}`);
+    }
+    // A forbidden program named as a word anywhere in what is searched: find -exec sudo, /usr/bin/env gh.
+    for (const simple of searched) {
+      for (const word of simple.words) {
+        const name = baseName(word.text);
+        if (PRIVILEGE.has(name)) return deny("privilege.raise", `Bash was refused: the command names ${name}, which raises privileges, and agents never do.`);
+        if (HOSTING.has(name)) return deny("hosting.cli", `Bash was refused: the command names ${name}, a code host's command-line tool, and agents never use one.`);
+      }
     }
     return asking;
   }
@@ -481,6 +509,32 @@ function unique(places: Place[]): Place[] {
 }
 
 function decideSimple(simple: SimpleCommand, state: ShellState, context: PolicyContext): Verdict {
+  const verdict = judgeSimple(simple, state, context);
+  return verdict.decision === "ask" ? namedFiles(simple, state, context) ?? verdict : verdict;
+}
+
+/**
+ * A command that asks may do anything with the files it names, so a secret or protected file named in it makes it a
+ * refusal: reading those and changing these is never allowed, whoever would approve it (SAFETY.md limit 6). A word
+ * counts as a file when it is one, or is written as a path; option values after = and attached to a short option count.
+ */
+function namedFiles(simple: SimpleCommand, state: ShellState, context: PolicyContext): Verdict | null {
+  for (const word of simple.words.slice(1)) {
+    const candidates = word.text.startsWith("-") && word.text !== "-" ? optionValues(word) : [word];
+    for (const candidate of candidates) {
+      if (candidate.glob || candidate.text === "" || DEVICES.has(candidate.text)) continue;
+      const file = shellPath(candidate);
+      if (file === null) continue;
+      if (!/[\\/]/.test(file) && !fs.existsSync(path.resolve(state.cwd, file))) continue;
+      const finding = inspectPath(file, state.cwd, context.worktree, "remove");
+      if (finding.kind === "secret") return deny("file.secret", `Bash was refused: it names ${candidate.text}, which is ${finding.what}, and agents never read or write those. If the work needs what is in it, say so in your report.`);
+      if (finding.kind === "protected") return deny("file.protected", `Bash was refused: it names ${candidate.text}, which belongs to ${finding.what}, and a command not on the list may change it. To read it, use the Read tool.`);
+    }
+  }
+  return null;
+}
+
+function judgeSimple(simple: SimpleCommand, state: ShellState, context: PolicyContext): Verdict {
   const gitSetting = simple.assignments.find(({ name }) => GIT_ENVIRONMENT.test(name));
   if (gitSetting) return deny("git.environment", `Bash was refused: setting ${gitSetting.name} changes where git reads its settings or how it works, and agents never do that.`);
   let writesFile = false;

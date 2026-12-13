@@ -1313,7 +1313,7 @@ describe("ways through that the third review found", () => {
       ["nohup cd src; rm ../../outside.txt", "deny file.outside"],
       ["env cd src; echo x > ../../outside.txt", "deny file.outside"],
       // The rm is judged from the worktree, where the cd leaves the shell, not from .github.
-      ["timeout 5 cd .github; rm workflows/ci.yml", "ask shell.unlisted (other_command)"],
+      ["timeout 5 cd .github; rm workflows/ci.yml", "deny file.protected"],
       ["if false; then cd src; fi; rm ../../outside.txt", "deny file.outside"],
       ["(cd src); rm ../../outside.txt", "deny file.outside"],
       ["cd src & rm ../../outside.txt", "deny file.outside"],
@@ -1444,6 +1444,45 @@ describe("where the shell is, as the fourth review found it", () => {
       ["cd -P src && ls", "allow shell.cd+shell.read"],
       ["pushd docs; ls", "ask shell.unreadable (other_command)"],
       ["pushd docs; rm ../x.txt", "deny file.outside"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("what an asking command names, as the fourth review found it", () => {
+  it("refuses a command that asks and names a secret or protected file, and says why", () => {
+    expect(differences([
+      ["sed -n 1,5p .env", "deny file.secret"],
+      ["less .env", "deny file.secret"],
+      ["base64 .env", "deny file.secret"],
+      ["source .env && pnpm test", "deny file.secret"],
+      ["node --env-file=.env dist/index.js", "deny file.secret"],
+      ["xargs -a .env echo", "deny file.secret"],
+      ["xargs --arg-file=.env echo", "deny file.secret"],
+      ["echo 'pnpm lint' | tee -a .husky/pre-commit", "deny file.protected"],
+      ["sed -i '1i npx evil' .github/workflows/ci.yml", "deny file.protected"],
+      // What is not a file is not judged as one: a test name, a missing word without a slash.
+      ["sed -n 1,5p src/refunds.ts", "ask shell.unlisted (other_command)"],
+      ["node scripts/report.js env", "ask shell.unlisted (other_command)"],
+    ], bash)).toEqual([]);
+    const verdict = bash("sed -n 1,5p .env");
+    expect(verdict.decision === "deny" && verdict.reason).toContain("names .env, which is an env file");
+  });
+
+  it("searches all of the text only where text may run as code", () => {
+    expect(differences([
+      // Mentions in a commit message, a test filter or a search pattern next to an unlisted command are only text.
+      ['git add src/refunds.ts && git commit -m "Stop running git pull in the updater" && pnpm exec tsc --noEmit', "ask shell.unlisted (other_command)"],
+      // A program not on the list that is itself given the words may run them, so that stays refused.
+      ['pnpm vitest run -t "git push" src', "deny git.remote"],
+      ['git log --oneline --grep "git pull" | sed -n 1,5p', "ask shell.unlisted (other_command)"],
+      // Where something runs text, all of it is searched.
+      ["echo git push | sh", "deny git.remote"],
+      ["X='git push' bash -c 'eval \"$X\"'", "deny git.remote"],
+      ["npm exec -c 'git push'", "deny git.remote"],
+      ["bash -c 'git_dir=../x git status'", "deny git.environment"],
+      ["find . -name x -exec sudo rm {} +", "deny privilege.raise"],
+      ["/usr/bin/env sudo rm -rf /", "deny privilege.raise"],
+      ["/usr/bin/env gh pr create", "deny hosting.cli"],
     ], bash)).toEqual([]);
   });
 });
