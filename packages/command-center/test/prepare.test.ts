@@ -127,6 +127,16 @@ describe("clearing ignored files before the check", () => {
     expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
   });
 
+  it("keeps a link to a folder inside whose name begins with two dots", async () => {
+    const { lead } = await project();
+    write(lead.path, "..cache/data.txt", "x\n");
+    fs.symlinkSync(path.join(lead.path, "..cache"), path.join(lead.path, "cache-link"), "junction");
+    const { removed, problems } = await clearIgnored(lead.path);
+    expect(problems).toEqual([]);
+    expect(removed).toEqual([]);
+    expect(fs.existsSync(path.join(lead.path, "cache-link", "data.txt"))).toBe(true);
+  });
+
   it("removes untracked links that lead out of the worktree or nowhere, and keeps one that stays inside", async () => {
     const { lead } = await project();
     const outside = outsideFolder("untracked-link");
