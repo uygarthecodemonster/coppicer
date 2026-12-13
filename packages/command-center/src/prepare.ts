@@ -196,34 +196,50 @@ export async function clearIgnored(worktree: string, copied: string[] = []): Pro
   // go too, ignored or not: an agent may have changed them, and they are copied again from the operator's checkout.
   const ignored = (await git(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).split("\0").filter(Boolean);
   const tracked = new Set((await git(worktree, ["ls-files", "-z", "--", ...copied.map((file) => `:(literal)${file}`)])).split("\0").filter(Boolean));
-  // Outside Windows git sees a link as a file, and applies no ignore rule behind it, so a link where the project
-  // ignores a folder (node_modules pointing elsewhere) is not listed above. On Windows git reads into a junction and
-  // lists the files behind it. Either way, every untracked link that leads out of the worktree, or nowhere, goes as
-  // well: the check must not run on files outside the worktree.
-  const linksOut = new Set<string>();
-  for (const name of (await git(worktree, ["ls-files", "-z", "--others", "--exclude-standard"])).split("\0").filter(Boolean)) {
-    const parts = name.split("/");
-    let link: string | null = null;
-    for (let depth = 1; depth <= parts.length && link === null; depth += 1) {
-      try {
-        if (fs.lstatSync(path.join(worktreeReal, ...parts.slice(0, depth))).isSymbolicLink()) link = parts.slice(0, depth).join("/");
-      } catch {
-        break;
-      }
-    }
-    if (link === null || linksOut.has(link)) continue;
-    const target = path.join(worktreeReal, ...link.split("/"));
-    let leadsTo: string | null = null;
-    try {
-      leadsTo = fs.realpathSync.native(target);
-    } catch {
-      leadsTo = null;
-    }
-    if (leadsTo === null || !within(worktreeReal, leadsTo)) linksOut.add(link);
-  }
-  const listed = [...new Set([...ignored, ...linksOut, ...copied.filter((file) => !tracked.has(file))])];
   const removed: string[] = [];
   const problems: string[] = [];
+  // Outside Windows git sees a link as a file, and applies no ignore rule behind it, so a link where the project
+  // ignores a folder (node_modules pointing elsewhere) is not listed above. Every untracked link that leads out of the
+  // worktree, or nowhere, goes as well: the check must not run on files outside the worktree. --directory lists an
+  // untracked folder as one entry and a junction as itself (without it, git on Windows lists the files behind a
+  // junction and leaves out one that leads to an empty folder or nowhere). Untracked folders are walked without
+  // following links, to find links inside them.
+  const linksOut: string[] = [];
+  const examine = (name: string) => {
+    const target = path.join(worktreeReal, ...name.split("/"));
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(target);
+    } catch (error) {
+      problems.push(`${name}: git lists it, but it could not be examined (${(error as NodeJS.ErrnoException).code ?? String(error)}), so it is not known whether it leads out of the worktree.`);
+      return;
+    }
+    if (stat.isSymbolicLink()) {
+      let leadsTo: string | null = null;
+      try {
+        leadsTo = fs.realpathSync.native(target);
+      } catch {
+        leadsTo = null;
+      }
+      if (leadsTo === null || !within(worktreeReal, leadsTo)) linksOut.push(name);
+      return;
+    }
+    if (!stat.isDirectory()) return;
+    let children: fs.Dirent[];
+    try {
+      children = fs.readdirSync(target, { withFileTypes: true });
+    } catch (error) {
+      problems.push(`${name}: its contents could not be listed (${(error as NodeJS.ErrnoException).code ?? String(error)}), so it is not known whether a link inside leads out of the worktree.`);
+      return;
+    }
+    for (const child of children) if (child.isSymbolicLink() || child.isDirectory()) examine(`${name}/${child.name}`);
+  };
+  for (const entry of (await git(worktree, ["ls-files", "-z", "--others", "--exclude-standard", "--directory"])).split("\0").filter(Boolean)) {
+    examine(entry.replace(/\/$/, ""));
+  }
+  // What the project ignores behind a link that goes is not the worktree's: it leaves with the link, untouched.
+  const behindLinkOut = (entry: string) => linksOut.some((link) => entry.startsWith(`${link}/`));
+  const listed = [...new Set([...ignored.filter((entry) => !behindLinkOut(entry)), ...linksOut, ...copied.filter((file) => !tracked.has(file))])];
   for (const entry of listed) {
     const name = entry.replace(/\/$/, "");
     const target = path.join(worktreeReal, ...name.split("/"));

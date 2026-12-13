@@ -127,6 +127,32 @@ describe("clearing ignored files before the check", () => {
     expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
   });
 
+  it("removes untracked links that lead out of the worktree or nowhere, and keeps one that stays inside", async () => {
+    const { lead } = await project();
+    const outside = outsideFolder("untracked-link");
+    write(lead.path, "src/real/index.ts", "export {};\n");
+    fs.symlinkSync(outside, path.join(lead.path, "src", "vendor"), "junction");
+    fs.symlinkSync(path.join(outside, "not-there"), path.join(lead.path, "src", "later"), "junction");
+    fs.symlinkSync(path.join(lead.path, "src", "real"), path.join(lead.path, "src", "alias"), "junction");
+    // One to an empty folder, one inside an untracked folder, and one whose target holds a folder the project ignores.
+    const empty = outsideFolder("empty-target");
+    fs.rmSync(path.join(empty, "keep.txt"));
+    fs.symlinkSync(empty, path.join(lead.path, "src", "blank"), "junction");
+    write(lead.path, "scratch/notes.md", "mine\n");
+    fs.symlinkSync(outside, path.join(lead.path, "scratch", "deep"), "junction");
+    const withDependencies = outsideFolder("with-dependencies");
+    write(withDependencies, "node_modules/left-pad/index.js", "module.exports = 1;\n");
+    fs.symlinkSync(withDependencies, path.join(lead.path, "full"), "junction");
+    const { removed, problems } = await clearIgnored(lead.path);
+    expect(problems).toEqual([]);
+    expect(removed.sort()).toEqual(["full", "scratch/deep", "src/blank", "src/later", "src/vendor"]);
+    expect(fs.existsSync(path.join(lead.path, "scratch", "notes.md"))).toBe(true);
+    expect(fs.existsSync(path.join(withDependencies, "node_modules", "left-pad", "index.js"))).toBe(true);
+    expect(fs.existsSync(path.join(lead.path, "src", "vendor"))).toBe(false);
+    expect(fs.existsSync(path.join(lead.path, "src", "alias", "index.ts"))).toBe(true);
+    expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
+  });
+
   it("keeps a link to a folder inside whose name begins with two dots", async () => {
     const { lead } = await project();
     write(lead.path, "..cache/data.txt", "x\n");
@@ -135,23 +161,6 @@ describe("clearing ignored files before the check", () => {
     expect(problems).toEqual([]);
     expect(removed).toEqual([]);
     expect(fs.existsSync(path.join(lead.path, "cache-link", "data.txt"))).toBe(true);
-  });
-
-  it("removes untracked links that lead out of the worktree or nowhere, and keeps one that stays inside", async () => {
-    const { lead } = await project();
-    const outside = outsideFolder("untracked-link");
-    write(lead.path, "src/real/index.ts", "export {};\n");
-    fs.symlinkSync(outside, path.join(lead.path, "src", "vendor"), "junction");
-    fs.symlinkSync(path.join(outside, "not-there"), path.join(lead.path, "src", "later"), "junction");
-    fs.symlinkSync(path.join(lead.path, "src", "real"), path.join(lead.path, "src", "alias"), "junction");
-    const { removed, problems } = await clearIgnored(lead.path);
-    expect(problems).toEqual([]);
-    // Git on Windows does not list a junction that leads nowhere, so it is not seen there (a known gap, listed for the
-    // safety review in ARCHITECTURE.md section 10).
-    expect(removed.sort()).toEqual(process.platform === "win32" ? ["src/vendor"] : ["src/later", "src/vendor"]);
-    expect(fs.existsSync(path.join(lead.path, "src", "vendor"))).toBe(false);
-    expect(fs.existsSync(path.join(lead.path, "src", "alias", "index.ts"))).toBe(true);
-    expect(fs.readdirSync(outside)).toEqual(["keep.txt"]);
   });
 });
 
