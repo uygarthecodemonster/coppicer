@@ -58,6 +58,7 @@ export function includeProblem(entry: string, repoPath: string): string | null {
 /** GitHub's rules: an owner of letters, digits and single hyphens between them; a name that is not . or .. */
 const REPO = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 /** Characters that do not belong in a one-line command: controls (tab aside) and Unicode's line separators. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
 const NOT_ONE_LINE = /[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/;
 const LONGEST_CHECK_MS = 2 * 60 * 60 * 1000;
 

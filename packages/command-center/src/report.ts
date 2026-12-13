@@ -157,7 +157,7 @@ function readCheck(item: unknown, where: string, problems: string[]): ReportChec
 /** One check written as a line of text, or null when the line cannot be read as one check with one outcome. */
 function readCheckLine(sent: string): ReportCheck | null {
   // Marks and full stops after the verdict add nothing: "passed.", "passed ✅".
-  const line = sent.trim().replace(/[\s.!✅✔✓❌✖✗️]+$/u, "");
+  const line = sent.trim().replace(/(?:[\s.!✅✔✓❌✖✗]|\uFE0F)+$/u, "");
   const withNote = /^(.*\S)\s*\(([^()]+)\)$/.exec(line);
   const candidates: [string, string | null][] = [[line, null]];
   // "pnpm test: passed (42 tests)": the brackets hold detail. "pnpm lint (ok)": they hold the verdict, read above.

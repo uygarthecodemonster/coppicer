@@ -244,7 +244,7 @@ describe("preparing the lead's worktree", () => {
     expect(result).toMatchObject({ ending: "complete", preparation: { ready: true, copied: ["config/settings.local.json"] } });
     const port = result.preparation!.port!;
     expect(brief).toContain(`- Port ${port} is yours for a dev server (COPPICER_AGENT_PORT).`);
-    expect(brief).toMatch(/Preparing this worktree left something out; work around it or list it under gaps:\n  - config\/missing\.local\.json was not copied: there is no such file in /);
+    expect(brief).toMatch(/Preparing this worktree left something out; work around it or list it under gaps:\n {2}- config\/missing\.local\.json was not copied: there is no such file in /);
   });
 
   it("does not start the lead when the worktree cannot be set up, and says why", async () => {

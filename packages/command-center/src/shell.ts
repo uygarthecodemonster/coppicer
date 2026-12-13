@@ -41,9 +41,9 @@ const LOOP_WORDS = new Set(["while", "until", "for", "select"]);
 /** Words that start a construct the reader does not follow. They stay, so the command asks. */
 const CONSTRUCT_WORDS = new Set(["for", "case", "select", "function", "coproc", "[[", "]]", "((", "))", "in"]);
 /** What may follow a dollar sign for the shell to put something else in its place: a name, $( ), ${ }, $[ ], $@ and the like. */
-const EXPANDS = /[A-Za-z0-9_({\[@*#$!-]/;
+const EXPANDS = /[A-Za-z0-9_({[@*#$!-]/;
 /** Outside double quotes a quote may follow too: $'...' reads escapes such as \x65, and $"..." is translated. */
-const EXPANDS_UNQUOTED = /[A-Za-z0-9_({\[@*#$!'"-]/;
+const EXPANDS_UNQUOTED = /[A-Za-z0-9_({[@*#$!'"-]/;
 const HEREDOC_MESSAGE = /"\$\(cat <<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\(\w+))[ \t]*\n/y;
 const HEREDOC_CLOSE = /[ \t\n]*\)"/y;
 
