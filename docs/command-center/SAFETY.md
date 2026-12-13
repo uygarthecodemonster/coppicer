@@ -1,6 +1,6 @@
 # Safety: the limits that are not negotiable
 
-These limits hold for every agent Conductor starts. They are enforced by Conductor's own code at the points where agents are created and where their tool calls pass, never by asking the model to behave. Evidence and incident references are in [RESEARCH.md](RESEARCH.md) section 5; mechanisms are in [ARCHITECTURE.md](ARCHITECTURE.md).
+These limits hold for every agent Coppicer starts. They are enforced by Coppicer's own code at the points where agents are created and where their tool calls pass, never by asking the model to behave. Evidence and incident references are in [RESEARCH.md](RESEARCH.md) section 5; mechanisms are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What this protects against
 
@@ -19,7 +19,7 @@ Stated first, because a safety document that hides its gaps is worse than none.
 - **Text rules on shell commands are not a boundary.** The Claude Code documentation says so, and lists ways around a `git push` rule.
 - **Cost figures are estimates**, checked after each response. A cap can be overshot by one response for each live agent. On a plan they are not charges at all: they are what the same work would cost at API prices.
 
-The consequence for the design: every limit below is built in layers, the shell is treated as the dangerous tool it is (few commands run without asking), and a stronger isolation mode (WSL2 with the sandbox on, or a container that mounts only the worktree, with no network and no credentials) is planned for unattended use. Until that exists, Conductor should not be left running large teams unwatched.
+The consequence for the design: every limit below is built in layers, the shell is treated as the dangerous tool it is (few commands run without asking), and a stronger isolation mode (WSL2 with the sandbox on, or a container that mounts only the worktree, with no network and no credentials) is planned for unattended use. Until that exists, Coppicer should not be left running large teams unwatched.
 
 ## Summary
 
@@ -28,24 +28,24 @@ The consequence for the design: every limit below is built in layers, the shell 
 | 1 | Tree depth | 3 levels | 4 | Admission |
 | 2 | Agents per mission | 12 | 24 | Admission |
 | 2 | Live agents | 6 per mission, 8 in total | 16 in total | Dispatcher |
-| 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, Conductor's meter, SDK cap |
-| 3 | Spend per day | $25 | Set in the settings file only | Conductor's meter |
-| 3 | Tokens per mission | 10 million | 50 million | Admission, Conductor's meter |
+| 3 | Spend per mission | $10 (by formation: $3 to $10) | $50 | Admission, Coppicer's meter, SDK cap |
+| 3 | Spend per day | $25 | Set in the settings file only | Coppicer's meter |
+| 3 | Tokens per mission | 10 million | 50 million | Admission, Coppicer's meter |
 | 3 | Time | 2 h per mission; 30 min of running time per spawned agent | 8 h per mission | Timers in the worker |
-| 3 | Turns per agent | 80 | 200 | Conductor's count, SDK cap |
+| 3 | Turns per agent | 80 | 200 | Coppicer's count, SDK cap |
 | 4 | Workspace | Own worktree only | Not configurable | Working directory, path check, command allowlist |
 | 5 | Remotes | Never | Not configurable | No credentials, transport disabled, command denial, tripwire |
 | 6 | Approval | Five classes ask. Agents below the lead ask their parent; only a lead asks the operator. Unanswered by the operator for 15 min means deny | Classes can be added, not removed | Fail-closed hook, recorded permissions |
 | 7 | Kill switch | Always available | Not configurable | Operating-system job |
 | 8 | Trace | Every tool call and decision | Not configurable | Hook and worker |
 | 9 | Secrets | Never in prompts or agent environment | Not configurable | Prompt builder, environment allowlist, read denial |
-| 10 | Commands to Conductor | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
+| 10 | Commands to Coppicer | Only from the operator's signed-in browser | Not configurable | Loopback bind, origin check, operator session on every changing request |
 | 11 | Queue runs | Off. When on: the operator's queued goals only, 3 missions, 8 h | The operator sets the bounds for each run | The queue runner in the worker |
 | 12 | Usage source | The operator's Claude plan; agents use at most 60% of its window; the ChatGPT plan for workers once switched on; the API-key source is off | The share is the operator's to set | Session environment, first-message check, usage meter |
 
 "Ceiling" is the highest value the operator can set from the interface. The mockups show a mission whose spend cap the operator raised to $15, and a global live cap raised to 16, so that the meters are visible near their limits.
 
-**Who can change a limit.** Only the operator, in Conductor's settings, within the ceilings. Every change is traced. The ceilings themselves, and the daily spend cap, are read from a settings file when Conductor starts and cannot be changed from the interface at all, so that even a forged request could not raise them. An agent, a deep link, a file in a repository or a repo-pulse signal can never change one. Settings files inside a project are not loaded into agent sessions, because a repository-controlled settings file has been used to switch permissions off before the trust prompt (CVE-2026-33068).
+**Who can change a limit.** Only the operator, in Coppicer's settings, within the ceilings. Every change is traced. The ceilings themselves, and the daily spend cap, are read from a settings file when Coppicer starts and cannot be changed from the interface at all, so that even a forged request could not raise them. An agent, a deep link, a file in a repository or a repo-pulse signal can never change one. Settings files inside a project are not loaded into agent sessions, because a repository-controlled settings file has been used to switch permissions off before the trust prompt (CVE-2026-33068).
 
 ## 1. Depth cap
 
@@ -85,8 +85,8 @@ The consequence for the design: every limit below is built in layers, the shell 
 **How.**
 
 - A child's budget is reserved from its parent's remainder at spawn, so the caps handed out never add up to more than the mission's cap.
-- Each session also carries the SDK's own money and turn caps as a second line. Those apply to one run of a session, and a session is ended and resumed each time it waits. So Conductor keeps the totals itself and passes only what the agent has left on every resume.
-- Conductor meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
+- Each session also carries the SDK's own money and turn caps as a second line. Those apply to one run of a session, and a session is ended and resumed each time it waits. So Coppicer keeps the totals itself and passes only what the agent has left on every resume.
+- Coppicer meters every usage update. At the mission cap, every agent in the mission is held. At the daily cap, every mission is held and none can start.
 - Deadlines are timers in the worker that interrupt the session. They do not depend on the agent noticing.
 - The mission's deadline is wall-clock time and stops only while the mission is held. An agent's cap counts its running time: waiting for the operator, for other agents or for a slot does not use it up, so a slow answer never times an agent out.
 - Time is not handed down the way money is. Children run in parallel, so their minutes are not subtracted from their parent's.
@@ -94,7 +94,7 @@ The consequence for the design: every limit below is built in layers, the shell 
 
 **A no-progress rule** sits beside the caps: the same command failing the same way three times, or ten minutes of running time with no file change and no progress on the agent's own task list, makes the agent Stuck. A loop is stopped before it reaches the money cap. The clock for this rule runs only while the agent is Working, so waiting for an approval, for children or for a slot is never a stall, and a tool call still in flight is judged by its own timeout.
 
-**Weakness.** Spend is an estimate, and it is checked after each response. A mission can therefore pass its cap by one response for each agent that was live at that moment: up to six by default. The interface labels spend as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Conductor.
+**Weakness.** Spend is an estimate, and it is checked after each response. A mission can therefore pass its cap by one response for each agent that was live at that moment: up to six by default. The interface labels spend as estimated. A provider-side spend limit on a dedicated workspace is recommended as a backstop outside Coppicer.
 
 ## 4. Agents work only in their own worktree
 
@@ -115,12 +115,12 @@ The consequence for the design: every limit below is built in layers, the shell 
    - A command that uses shell features the check cannot follow (a substitution, a variable, a group, a loop) is never judged by the part it could read: it asks. A here-document is read as text only in the form Claude Code writes a commit message.
    - What is never allowed (a push, a code host's tool, raising privileges, changing git's settings) is refused wherever a command that asks mentions it, and anywhere in the command when something in it can run text from elsewhere (a shell, an interpreter, `xargs`, `eval`).
 5. Paths that would change how the repository behaves are protected even inside the worktree: `.git` internals, git hooks and the files hook managers read (`lefthook.yml`, `.pre-commit-config.yaml`), CI workflow files and actions, agent settings, and any file named `HEAD`, which would make its folder a repository git runs hooks from. The names count at any depth, so a protected folder cannot be built elsewhere and moved into place. A file that is a hard link to another one (package managers link files from a shared store into `node_modules`) is not written into, because that would change the other file too; deleting or moving it is fine.
-6. Before and after each mission, Conductor compares the repository's git config and hooks folder. A change is reported to the operator.
+6. Before and after each mission, Coppicer compares the repository's git config and hooks folder. A change is reported to the operator.
 
-**Weakness.** Layer 4 is a judgment about commands, not a wall. An allowlisted test command runs the project's own code, which can do anything. A command is checked by the names written in it, so a pattern the shell expands (`cat *`), a search through folders (`grep -r`) or git's own history (`git log -p`) can reach a file that would be refused by name; the guard for secret files is that none is put in a worktree or committed (limit 9). The check reads a command the way bash does as far as four rounds of independent attack could tell. Each round still found real holes: 24, 30, 32, then 17 that a verifier confirmed (most from forms only injected instructions would write, one a command a well-meaning agent writes), so more should be expected; a form it still misreads would be judged by the wrong words. The fixes for the fourth round have not themselves been attacked. The same is true of the setup and check commands Conductor runs itself: they are the operator's commands, but they execute the worktree's code. They run with the agent's scrubbed environment and are held for the operator when an agent has changed the files that define them. This is the gap the stronger isolation mode closes.
+**Weakness.** Layer 4 is a judgment about commands, not a wall. An allowlisted test command runs the project's own code, which can do anything. A command is checked by the names written in it, so a pattern the shell expands (`cat *`), a search through folders (`grep -r`) or git's own history (`git log -p`) can reach a file that would be refused by name; the guard for secret files is that none is put in a worktree or committed (limit 9). The check reads a command the way bash does as far as four rounds of independent attack could tell. Each round still found real holes: 24, 30, 32, then 17 that a verifier confirmed (most from forms only injected instructions would write, one a command a well-meaning agent writes), so more should be expected; a form it still misreads would be judged by the wrong words. The fixes for the fourth round have not themselves been attacked. The same is true of the setup and check commands Coppicer runs itself: they are the operator's commands, but they execute the worktree's code. They run with the agent's scrubbed environment and are held for the operator when an agent has changed the files that define them. This is the gap the stronger isolation mode closes.
 
 **Known to get through, as of the fourth round.** Each of these is allowed without asking by the rules' own reading (the "interpreted" mode below); the strict check, the default, changes the first:
-- Names the command does not write. `grep -r`, `rg`, `cat *` and `git log -p` read a secret file the command does not name. In strict mode these forms ask. Staging is checked against the real state: before `git add -A`, `git add .` or `git add` of a folder is allowed, Conductor asks git which untracked files it would stage, reading the ignore rules the agent's own git reads (not the operator's global ones), and refuses if one is a secret, naming it. It asks when an earlier command on the same line changed files (`rm .gitignore && git add -A`), and when a file would be staged through a link to a folder outside. The guards for the rest are that no secret is copied into a worktree (limit 9) and that the operator's `.gitignore` covers what is there.
+- Names the command does not write. `grep -r`, `rg`, `cat *` and `git log -p` read a secret file the command does not name. In strict mode these forms ask. Staging is checked against the real state: before `git add -A`, `git add .` or `git add` of a folder is allowed, Coppicer asks git which untracked files it would stage, reading the ignore rules the agent's own git reads (not the operator's global ones), and refuses if one is a secret, naming it. It asks when an earlier command on the same line changed files (`rm .gitignore && git add -A`), and when a file would be staged through a link to a folder outside. The guards for the rest are that no secret is copied into a worktree (limit 9) and that the operator's `.gitignore` covers what is there.
 - Git replaying history. `git cherry-pick`, `git revert` and `git merge` write what a commit holds, which can include a protected file, and that cannot be judged from the command. The check after each mission (layer 6, and the hooks comparison) is what sees it.
 - The project's listed commands, which run code in the worktree that the agent may have written.
 
@@ -136,14 +136,14 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 
 **Rule.** No agent runs any git operation that contacts a remote: no push, fetch, pull, clone or remote edit. No agent uses a hosting CLI or API. Getting work onto a remote is the operator's action, by hand.
 
-**Why.** Every published way an agent damaged something beyond its machine went through a remote or a credential. Keeping the result local makes the worst case a bad branch on the operator's disk. It is also where Conductor differs from the tools compared in [COMPETITORS.md](COMPETITORS.md), nearly all of which end in a push or a pull request.
+**Why.** Every published way an agent damaged something beyond its machine went through a remote or a credential. Keeping the result local makes the worst case a bad branch on the operator's disk. It is also where Coppicer differs from the tools compared in [COMPETITORS.md](COMPETITORS.md), nearly all of which end in a push or a pull request.
 
 **How, in layers.** Each layer alone is known to be bypassable; that is documented in [RESEARCH.md](RESEARCH.md) 5.5.
 
-1. **No credentials in reach.** The session environment is an allowlist: no hosting tokens, no SSH agent socket, no askpass program. Git is pointed at a Conductor-owned config with no credential helper, and terminal prompts are off.
-2. **Transport disabled.** The session's environment forbids every transport protocol, through the one setting git puts above any config file (an empty `GIT_ALLOW_PROTOCOL`): a repository whose own config allows a protocol is still refused. The operator's repository config is not modified. Conductor's own git commands in worktrees run with the same allowlisted environment and with the file-system monitor off, because a repository's config can name programs git starts by itself.
+1. **No credentials in reach.** The session environment is an allowlist: no hosting tokens, no SSH agent socket, no askpass program. Git is pointed at a Coppicer-owned config with no credential helper, and terminal prompts are off.
+2. **Transport disabled.** The session's environment forbids every transport protocol, through the one setting git puts above any config file (an empty `GIT_ALLOW_PROTOCOL`): a repository whose own config allows a protocol is still refused. The operator's repository config is not modified. Coppicer's own git commands in worktrees run with the same allowlisted environment and with the file-system monitor off, because a repository's config can name programs git starts by itself.
 3. **Commands denied.** The hook refuses any git invocation whose subcommand contacts a remote, and any use of git's per-command config override, which is how layer 2 would be undone. Hosting CLIs are refused.
-4. **A tripwire.** Conductor records the remote-tracking refs when a mission starts and checks them when it ends. Any change means something contacted a remote, and is reported.
+4. **A tripwire.** Coppicer records the remote-tracking refs when a mission starts and checks them when it ends. Any change means something contacted a remote, and is reported.
 
 **Weakness.** On native Windows, credentials stored by the operating system and SSH keys on disk remain readable by any process of the operator's account. Layers 1 to 3 hide and refuse; they do not remove. Only the stronger isolation mode, where the credentials are not present at all, is robust. Branch protection on the remote is the operator's own last line.
 
@@ -156,10 +156,10 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 | Reading and editing files in the worktree | Installing or updating dependencies | Anything that contacts a git remote |
 | The project's listed check, test and build commands | Any network access: fetching a URL, calling an API | Reading env files, keys or credential stores |
 | Local git: status, diff, add, commit, log, merging a child | Anything that reaches outside the worktree: a database, containers, other folders | Writing outside the worktree |
-| Conductor's own tools | Rewriting history or discarding work: hard reset, clean, rebase | Changing git config, hooks or Conductor's own files |
+| Coppicer's own tools | Rewriting history or discarding work: hard reset, clean, rebase | Changing git config, hooks or Coppicer's own files |
 | | Any shell command not on the allowlist | Starting another agent outside `spawn_worker`; raising privileges |
 
-**Other MCP servers and inherited settings.** Sessions load the operator's own Claude Code settings so that repo-pulse's hooks fire. Those settings can also carry allow rules, environment variables and MCP servers, for example a hosting server with a token. None of that is passed on. Every MCP tool except Conductor's own is denied, the operator's allow rules are not honoured because Conductor's hook decides every call, and the settings' environment block does not widen the allowlist.
+**Other MCP servers and inherited settings.** Sessions load the operator's own Claude Code settings so that repo-pulse's hooks fire. Those settings can also carry allow rules, environment variables and MCP servers, for example a hosting server with a token. None of that is passed on. Every MCP tool except Coppicer's own is denied, the operator's allow rules are not honoured because Coppicer's hook decides every call, and the settings' environment block does not widen the allowlist.
 
 **Why so few classes.** People approve what they are asked: 93% of Claude Code permission prompts are accepted, and in a browser game with over 40,000 runs, players approved about one in three malicious requests. A gate that fires often protects nothing. So most actions are either safe enough to run or not allowed at all, and the middle column is kept short.
 
@@ -169,7 +169,7 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 - **A parent can refuse, or pass it up.** It refuses with a note when the action is not needed or a safer way exists; it knows the plan, which the operator does not. Otherwise it passes the request up with a one-line recommendation of its own.
 - **A parent can approve only what the operator has already permitted to the team.** No agent can give what it does not hold. Without this rule a lead could avoid asking for its own risky action by handing it to a child and approving it there, and the operator's gate on leads would mean nothing.
 - **Permissions come from the operator, go to the lead, and cover the lead's whole team.** There are two kinds:
-  - *A command permission*: this command pattern, in this project, until the mission ends. Conductor matches it itself, so no agent's judgment is involved. The operator gives one by choosing "approve for the team" on a request.
+  - *A command permission*: this command pattern, in this project, until the mission ends. Coppicer matches it itself, so no agent's judgment is involved. The operator gives one by choosing "approve for the team" on a request.
   - *A class permission*: the lead decides each request in one of the five classes by itself. The operator gives it when assigning the goal, or later. None is given by default.
 - **A class permission removes the operator's gate for that class in that mission, for the lead as well as its team.** There is no way to let a lead approve something for a child and still have to ask for itself.
 - **Nothing in the "never allowed" column can be permitted**, by anyone, in any way.
@@ -184,7 +184,7 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 
 **Choices**, for a request that reaches the operator. Approve once; approve for the team until the mission ends, which records a command permission; deny with a note that travels back down to the agent; hold the agent. Where a safer way to do the same thing is known (in the mockups, a scratch database in place of the shared one), it is offered as a further choice, and it is a denial with that note already written. There is no "always allow": no permission outlives its mission.
 
-**How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Before anyone is asked, the hook checks the team's recorded permissions. A lead or a specialist answers through one of Conductor's tools, and Conductor refuses an approval that no recorded permission covers. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
+**How.** The decision point is a hook on every tool call, running in the worker, failing closed. It allows, denies with a reason, or parks the session while an `ApprovalRequest` waits in the database. The request survives a worker restart. Before anyone is asked, the hook checks the team's recorded permissions. A lead or a specialist answers through one of Coppicer's tools, and Coppicer refuses an approval that no recorded permission covers. Permission modes that skip prompts are never used, and the automatic mode is never used because it allows pushing by default.
 
 **While waiting,** the agent spends nothing and keeps its live slot, so a team with unanswered questions does not keep growing. Which states hold a slot is defined in [CONCEPT.md](CONCEPT.md) section 5.
 
@@ -238,9 +238,9 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 
 **Weakness.** A script the agent runs can open files directly, past file-tool rules. Commands that can reach the network include ordinary-looking ones (a DNS lookup was used to exfiltrate an env file in CVE-2025-55284), which is why the allowlist is short and specific instead of a list of things to block.
 
-## 10. Only the operator can command Conductor
+## 10. Only the operator can command Coppicer
 
-**Rule.** Every request that changes anything (starting a mission, answering an approval, raising a cap, releasing a hold, merging, changing a setting) is accepted only from the operator's own signed-in browser session. An agent cannot approve its own request. A lead's answer to its team is not a request to this interface: it is a tool call, which Conductor checks against the permissions the operator recorded (limit 6).
+**Rule.** Every request that changes anything (starting a mission, answering an approval, raising a cap, releasing a hold, merging, changing a setting) is accepted only from the operator's own signed-in browser session. An agent cannot approve its own request. A lead's answer to its team is not a request to this interface: it is a tool call, which Coppicer checks against the permissions the operator recorded (limit 6).
 
 **Why.** Limits 6 and 7 mean nothing if the thing they wait for can be forged. So the web app must check who is calling: its routes for creating missions and deciding approvals must accept nothing merely because it reached the port. Two callers matter:
 
@@ -250,12 +250,12 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 **How, in layers.**
 
 1. **Loopback only.** The web app listens on `127.0.0.1`, not on every interface.
-2. **Host and origin are checked** on every request. A request whose `Host` is not Conductor's own address, or whose `Origin` is another site, is refused. This stops other pages and DNS rebinding.
-3. **An operator session.** On first start Conductor prints a one-time pairing code in the terminal it was started from. Entering it in the browser sets a session cookie (HTTP-only, same-site strict). Conductor stores only a hash. Every changing request needs the session; reads of content need it too. The one exception is the status API that repo-pulse polls ([INTEGRATION.md](INTEGRATION.md) section 5): it is read-only, carries no content, and has its own token, which can do nothing else.
-4. **Nothing of the session is in an agent's reach by design.** It is not in the environment, not in a file Conductor writes, and not in any prompt.
+2. **Host and origin are checked** on every request. A request whose `Host` is not Coppicer's own address, or whose `Origin` is another site, is refused. This stops other pages and DNS rebinding.
+3. **An operator session.** On first start Coppicer prints a one-time pairing code in the terminal it was started from. Entering it in the browser sets a session cookie (HTTP-only, same-site strict). Coppicer stores only a hash. Every changing request needs the session; reads of content need it too. The one exception is the status API that repo-pulse polls ([INTEGRATION.md](INTEGRATION.md) section 5): it is read-only, carries no content, and has its own token, which can do nothing else.
+4. **Nothing of the session is in an agent's reach by design.** It is not in the environment, not in a file Coppicer writes, and not in any prompt.
 5. **Decisions are traced with their origin.** An approval or a cap change records the session that made it, so a decision that did not come from the interface stands out.
 
-**Weakness.** This closes the cheap paths, not every path. On native Windows a shell command runs with the operator's account rights, so code an agent runs could in principle read the browser's cookie store or write to Conductor's database file directly. Both are denied to file tools and are in the never-allowed set for shell commands, but that is a rule about commands, not a wall. The stronger isolation mode, where the agent's processes cannot reach the database, the browser profile or the loopback port, is what makes this limit robust.
+**Weakness.** This closes the cheap paths, not every path. On native Windows a shell command runs with the operator's account rights, so code an agent runs could in principle read the browser's cookie store or write to Coppicer's database file directly. Both are denied to file tools and are in the never-allowed set for shell commands, but that is a rule about commands, not a wall. The stronger isolation mode, where the agent's processes cannot reach the database, the browser profile or the loopback port, is what makes this limit robust.
 
 ## 11. Queue runs: working while the operator is away
 
@@ -289,7 +289,7 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 
 ## 12. Usage comes only from the accounts the operator chose
 
-**Rule.** An agent draws on the usage source the operator set for it, and on nothing else. Conductor never moves a session, a mission or a queue run to another source, and never uses an API key that the operator did not turn on and name.
+**Rule.** An agent draws on the usage source the operator set for it, and on nothing else. Coppicer never moves a session, a mission or a queue run to another source, and never uses an API key that the operator did not turn on and name.
 
 **Default.** The operator's Claude plan. The API-key source is off.
 
@@ -307,15 +307,15 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 **Weakness.**
 
 - The agents' share is read from what the plan reports after each response, so several agents answering at once can pass it before the next one is refused a start.
-- Whether usage credits are on is the account's setting. Conductor can see it and refuse; it cannot switch it off.
+- Whether usage credits are on is the account's setting. Coppicer can see it and refuse; it cannot switch it off.
 - The check on the first message catches a key Claude Code found by itself. It cannot catch code that an agent runs, which could call any service with any key that code can reach. Limit 9 keeps keys out of the agent's environment; on native Windows that is a rule and not a wall.
-- On the ChatGPT plan, usage past the plan's limit is taken from any credit balance on the account, and Conductor can neither see that balance nor stop it. The source stays off until the operator confirms that there are no credits and that automatic top-up is off.
+- On the ChatGPT plan, usage past the plan's limit is taken from any credit balance on the account, and Coppicer can neither see that balance nor stop it. The source stays off until the operator confirms that there are no credits and that automatic top-up is off.
 - A Codex worker cannot ask for approval. What its sandbox refuses is simply not done, and it reports the piece as blocked.
 - The plan's rules belong to its provider and can change.
 
 ## Nothing starts by itself
 
-A coding mission starts only when the operator confirms it in Conductor, or when the operator has turned on a queue run and it is that goal's turn (limit 11). A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions, and nobody but the operator writes a goal.
+A coding mission starts only when the operator confirms it in Coppicer, or when the operator has turned on a queue run and it is that goal's turn (limit 11). A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions, and nobody but the operator writes a goal.
 
 ## Checking that the limits hold
 

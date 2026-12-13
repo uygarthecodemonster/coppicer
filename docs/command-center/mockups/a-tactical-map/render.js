@@ -77,7 +77,7 @@
     var g = D.global;
     var other = theme === "dark" ? "light" : "dark";
     return '<header class="top">' +
-      '<a class="mark" href="' + href("overview") + '">Conductor</a>' +
+      '<a class="mark" href="' + href("overview") + '">Coppicer</a>' +
       '<span class="gap"></span>' +
       topRest(g, other);
   }

@@ -1,12 +1,12 @@
 # Concept: the game design
 
-Conductor becomes a command center for real coding agents. The operator sends teams into their own repositories, the teams split their work into a tree, and the operator steers by exception. This document says what the game is. Evidence for each borrowed pattern is in [RESEARCH.md](RESEARCH.md) sections 3, 4 and 6.
+Coppicer becomes a command center for real coding agents. The operator sends teams into their own repositories, the teams split their work into a tree, and the operator steers by exception. This document says what the game is. Evidence for each borrowed pattern is in [RESEARCH.md](RESEARCH.md) sections 3, 4 and 6.
 
 One rule comes before the rest: **the game is in the structure and the controls, not in the decoration.** What strategy games are good at is letting one person command many units without losing track. That is the part worth taking.
 
 ## 1. The metaphor
 
-| Game idea | In Conductor | What is real underneath |
+| Game idea | In Coppicer | What is real underneath |
 |---|---|---|
 | **Map** | All of the operator's projects on one screen | The repositories repo-pulse knows about |
 | **Territory** | One project | A git repository on disk |
@@ -67,7 +67,7 @@ Ten verbs. Each has a key and a visible button with the key on it ([RESEARCH.md]
 | **Assign goal** | `G` | Give the team its goal and budget, review, confirm. The lead starts. On a running unit the same key redirects it: the operator's message becomes the unit's next instruction | Operator |
 | **Split** | `S` | A unit proposes dividing its task into parts. Each part becomes a child with a slice of the budget | The unit itself, or the operator telling a unit to split |
 | **Spawn** | `W` | Add one child to a unit, in a new worktree branched from the parent's branch | A unit (through `spawn_worker`), or the operator |
-| **Pause** | `P`, `H` | Hold: the unit stops at its next tool call and keeps its session. `P` holds or releases the selection (a unit, a subtree, a team); `H` holds or releases everything | Operator. Conductor holds a team by itself when a cap is reached |
+| **Pause** | `P`, `H` | Hold: the unit stops at its next tool call and keeps its session. `P` holds or releases the selection (a unit, a subtree, a team); `H` holds or releases everything | Operator. Coppicer holds a team by itself when a cap is reached |
 | **Approve** | `A` / `D` | Decide a gated action: approve once, approve for the team, or deny with a note that travels back to the agent | The operator, for a lead's request. A parent answers its own children, within what the operator has permitted the team |
 | **Merge** | `M` | Fold a finished child's branch into its parent's branch. At the top, fold the team branch into a local branch of the operator's choice | A parent merges its own children. Only the operator merges the team result |
 | **Recall** | `R` | End a unit gracefully: it writes its report, its branch and worktree are kept | Operator, or a parent recalling its own child |
@@ -115,7 +115,7 @@ Each project keeps one list of goals in two parts.
 - **Only the operator writes to the queue.** A link from repo-pulse can prefill a goal, and the operator chooses "Add to queue" or "Send now". An agent cannot add a goal, change one or reorder them.
 - **Agents may suggest, and nothing more.** A team that notices work outside its goal lists it in its report as a suggested follow-up. It appears with the result, and one key puts it on the queue. If the operator does nothing, it stays a line in the history.
 
-**Running the queue.** The operator can turn on a run for a project and walk away. Conductor then starts the queued goals one after another, inside bounds set for that run: how many missions, until when, and the usual caps. It never adds a goal. While it runs, the project shows "Queue running", how far it is, and when it ends. When the operator returns, one list says how each goal ended and what was left undone. The rules are in [SAFETY.md](SAFETY.md) limit 11.
+**Running the queue.** The operator can turn on a run for a project and walk away. Coppicer then starts the queued goals one after another, inside bounds set for that run: how many missions, until when, and the usual caps. It never adds a goal. While it runs, the project shows "Queue running", how far it is, and when it ends. When the operator returns, one list says how each goal ended and what was left undone. The rules are in [SAFETY.md](SAFETY.md) limit 11.
 
 The reason for the rules on who writes goals: a system that writes its own goals can take a project somewhere the operator never chose, one reasonable step at a time. Here every goal that runs is one the operator wrote or accepted.
 
@@ -166,7 +166,7 @@ Thirteen states, the same words and icons everywhere. Five need the operator; ei
 
 Ready to review and Paused at budget describe a team; Idle describes a project; the rest describe one agent.
 
-**Through the lead.** Below the lead, an agent that needs approval, is stuck or has failed goes to its parent first. The parent answers an approval or passes it up. It repairs a stuck or failed child itself, by answering, replacing it, taking the piece over or leaving it out as a recorded gap, and passes it up only when it can do none of these. It needs the operator, carries colour and enters the queue only when the lead brings it, or when it is the lead's own. The rule and its limits are in [SAFETY.md](SAFETY.md) limit 6. "Finished" is never inferred from silence: every state comes from an event the session or Conductor produced.
+**Through the lead.** Below the lead, an agent that needs approval, is stuck or has failed goes to its parent first. The parent answers an approval or passes it up. It repairs a stuck or failed child itself, by answering, replacing it, taking the piece over or leaving it out as a recorded gap, and passes it up only when it can do none of these. It needs the operator, carries colour and enters the queue only when the lead brings it, or when it is the lead's own. The rule and its limits are in [SAFETY.md](SAFETY.md) limit 6. "Finished" is never inferred from silence: every state comes from an event the session or Coppicer produced.
 
 What each state holds:
 

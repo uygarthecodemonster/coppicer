@@ -36,7 +36,7 @@
     var nav = [["overview", "Projects", "1"], ["queue", "ledger-api", "2"], ["project", "Payments migration", "3"], ["agent", "refunds", "4"]];
     var other = theme === "dark" ? "light" : "dark";
     return '<header class="top">' +
-      '<span class="brand">CONDUCTOR</span>' +
+      '<span class="brand">COPPICER</span>' +
       '<a class="needs" href="' + href("agent") + '" title="Jump to the oldest unanswered item">' + ic("hand", 15) + "NEEDS YOU <b>" + g.needsYou + "</b>" + key("Space") + "</a>" +
       '<nav class="nav" aria-label="Zoom level">' + nav.map(function (n, i) {
         return (i ? ic("chevron-right", 12) : "") + '<a class="' + (n[0] === view ? "on" : "") + '" href="' + href(n[0]) + '" title="Zoom level ' + n[2] + '">' + esc(n[1]) + "</a>";
@@ -342,9 +342,9 @@
   // Each answer sits beside its consequence, so the decision does not need the transcript.
   var ANSWERS = [
     ["A", "Approve once", "The command runs once in refunds' worktree, and refunds goes on to “Run the refund tests”. The rule still asks next time."],
-    ["Shift A", "Approve for the team", "This command is permitted to lead's whole team until the mission ends. Conductor matches it, and nobody is asked again."],
+    ["Shift A", "Approve for the team", "This command is permitted to lead's whole team until the mission ends. Coppicer matches it, and nobody is asked again."],
     ["D", "Deny with a note", "Your note goes back down through lead and adapter. refunds must find another way or report back."],
-    ["T", "Scratch database", "A denial with the note already written. Conductor creates ledger_dev_refunds for this agent only; ledger_dev is untouched."],
+    ["T", "Scratch database", "A denial with the note already written. Coppicer creates ledger_dev_refunds for this agent only; ledger_dev is untouched."],
     ["P", "Pause agent", "refunds stops at this call and keeps its worktree. The request stays open, and the 14:44 deadline is suspended."]
   ];
   var TRACE_ICON = { ask: "hand", edit: "file-diff", run: "terminal", read: "eye", note: "file-text", spawn: "split" };

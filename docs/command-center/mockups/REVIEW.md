@@ -52,7 +52,7 @@ Yes, partly or no, for the direction as a whole. Where the views differ, the not
 | 4 | Time since last progress on every agent | no | partly | no | A and C show run time, and a waiting time only on flagged agents. B's time lane shows when each agent ran and stopped, but states no "last progress" figure |
 | 5 | State clear with logs hidden | yes | yes | yes | |
 | 6 | Every status implies a next action | partly | yes | partly | B prints the actions on every queue item (open, reply, respawn, review diff, raise cap). A and C show them on the first item only |
-| 7 | What done means, and what was checked | partly | partly | partly | All show a checklist count and the agent's own list. None states the acceptance test or what Conductor verified |
+| 7 | What done means, and what was checked | partly | partly | partly | All show a checklist count and the agent's own list. None states the acceptance test or what Coppicer verified |
 | 8 | Session state apart from result state | no | yes | no | Only B has a result column: merged into which branch and when, or unmerged on its own branch |
 | 9 | Review-queue depth visible | no | no | no | The limit of three unreviewed results in [SAFETY.md](../SAFETY.md) has no meter anywhere |
 | 10 | Cost per agent, total, and what remains | yes | yes | yes | B alone prints what is left ("$8.58 left") beside what is spent |
@@ -191,7 +191,7 @@ These fail in every direction and go into the first build, whichever direction i
 
 1. Time since last progress on every agent (question 4). The stall rule in [SAFETY.md](../SAFETY.md) depends on that figure, so it should be on screen.
 2. A meter for the review queue against its limit of three (question 9).
-3. What done means for each agent, and what Conductor checked (question 7).
+3. What done means for each agent, and what Coppicer checked (question 7).
 4. Actions on every queue item, not just the first (question 6). B already does this.
 5. Motion (question 25). Nothing moves in any mockup. The rule in [CONCEPT.md](../CONCEPT.md) is that motion is reserved for a change that needs a decision; it needs designing, with a reduced-motion fallback.
 6. Measured contrast for icons and borders (question 17).

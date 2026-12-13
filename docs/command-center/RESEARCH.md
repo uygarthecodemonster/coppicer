@@ -7,7 +7,7 @@ How to read it:
 - Every claim carries the link of the page it was read on. Links only: no screenshots or assets are copied here.
 - **Unverified** marks a claim the pass could not confirm on a page it read. Do not build on those without checking.
 - Setting, flag and option names are quoted exactly as documented on the linked page. They change between versions, so re-check them when building.
-- Each section ends with what it means for Conductor. Those lines are our conclusions, not the sources'.
+- Each section ends with what it means for Coppicer. Those lines are our conclusions, not the sources'.
 
 Sections:
 
@@ -113,7 +113,7 @@ Nine tools that run several coding agents at once. Several were renamed or wound
 - **Local isolation is not a security boundary** in any of them; real sandboxing is a cloud feature.
 - **Session durability is a live problem.** Lost sessions are reported for two cloud products, and one tool's hosted data ended with its company. That is an argument for local, exportable state.
 
-### What this means for Conductor
+### What this means for Coppicer
 
 - Use worktree plus branch per agent, as everyone does, and solve the known pain up front: a setup step per worktree, a port per agent, an explicit include list for ignored files.
 - The open ground is the tree: recursive teams on the operator's own machine, with status, spend and merging handled at tree level.
@@ -170,12 +170,12 @@ Notes:
 
 **Only Claude Code has a money cap and an explicit depth cap.** Every other framework bounds work by turns, steps, messages, tokens or time.
 
-### What this means for Conductor
+### What this means for Coppicer
 
 - Same engine either way, so SDK versus `claude -p` is a choice of control surface. The SDK gives an in-process spawn tool, a pending approval callback and a clean interrupt; see [ARCHITECTURE.md](ARCHITECTURE.md).
 - Build the tree ourselves. Built-in nested subagents cannot take a branch per child, have no per-child money cap and no total count cap, and agent teams do not run headless. Turn the built-in `Agent` tool off so there is one tree, not two.
 - Budgets are ours to enforce: `maxBudgetUsd` is per query, estimated and can overshoot.
-- Hooks carry no parent id, so swarm grouping in repo-pulse needs Conductor to supply the tree itself (see [INTEGRATION.md](INTEGRATION.md)).
+- Hooks carry no parent id, so swarm grouping in repo-pulse needs Coppicer to supply the tree itself (see [INTEGRATION.md](INTEGRATION.md)).
 - A parent sees only a child's final message. The report a child writes is therefore the interface; it needs a fixed shape.
 
 ### 2.4 OpenAI Codex CLI as a second engine
@@ -251,9 +251,9 @@ What strategy, colony and factory games do to keep hundreds of units commandable
 - **A spatial minimap.** Minimaps work because position is meaningful and stable. An agent tree has no geography.
 - **One glyph per unit at far zoom, at high counts.** Aggregate into team badges instead.
 
-### What this means for Conductor
+### What this means for Coppicer
 
-| Game pattern | In Conductor |
+| Game pattern | In Coppicer |
 |---|---|
 | Idle-worker button with a count | A "Needs you" counter that cycles through waiting agents and disappears at zero |
 | Space jumps to the last alert | One key walks the attention queue |
@@ -326,7 +326,7 @@ How to keep it stable (design inference from the above):
 - Automatic layout is effortless, but a naive relayout breaks the mental map.
 - The middle path: automatic layout with stable ordering, plus limited overrides (collapse, focus, fit).
 
-### What this means for Conductor
+### What this means for Coppicer
 
 - Two synchronised views of one tree: an outline with state, for "what needs me", and a node-link tree, for structure and steering. Neither replaces the other.
 - A left-to-right tidy tree with variable node sizes, children in spawn order, never re-sorted.
@@ -437,9 +437,9 @@ The "lethal trifecta" (private data, untrusted content, a way to communicate out
 - **Taking the ability away.** Drop `Agent` from a subagent's `tools`, or deny `Agent` in `permissions.deny` ([subagents](https://code.claude.com/docs/en/sub-agents)).
 - **A depth cap alone does not bound breadth**: issue #68110 above ran to hundreds of agents inside the depth limit.
 
-### What this means for Conductor
+### What this means for Coppicer
 
-- Conductor's caps must be enforced in Conductor's own process, at the one place agents are created. No Claude Code setting bounds the total.
+- Coppicer's caps must be enforced in Coppicer's own process, at the one place agents are created. No Claude Code setting bounds the total.
 - "Never push" cannot rest on a deny rule. It needs the agent to have no credentials, plus layered git-level measures as a second line, each of which is known to be bypassable on its own.
 - Worktrees are a workspace convention, not a sandbox. On native Windows the honest statement is: permission rules, a fail-closed hook and a scrubbed environment by default, with WSL2 or a container as the stronger option.
 - Ask rarely. With a 93% approval rate, a gate that fires often protects nothing. Few classes, the exact command shown, and a timeout that means "deny".

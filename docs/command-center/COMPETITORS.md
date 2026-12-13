@@ -25,30 +25,28 @@ Sources for every row are in [RESEARCH.md](RESEARCH.md) section 1. Facts are as 
 5. **The same worktree problems recur**: missing env files and dependencies, port clashes.
 6. **The loudest complaints are about attention, not capability**: too much to review, status that does not say what is happening, cost that surprises.
 
-## What Conductor should do differently
+## What Coppicer should do differently
 
 1. **Make the tree the product.** Recursive teams on the operator's own machine, with state, spend and merging handled per subtree. This is the gap nobody fills.
 2. **Design for the operator's attention before the agents' output.** One queue of what needs a decision, ranked by the action required. Everything else stays quiet. The research on supervising many agents says the operator, not the agents, is the bottleneck, so the interface should cap work in progress rather than celebrate fan-out.
 3. **Treat budgets as hard resources.** Money, tokens, time, depth and agent count are caps enforced where agents are created, inherited down the tree, and always on screen. Among the tools compared, only Devin documents a compute cap for each child; the pages read describe no budget that is inherited down a tree.
-4. **Never touch a remote.** Conductor's output is a local branch with an evidence packet. The operator pushes. This is stricter than every tool above and is the main safety claim.
+4. **Never touch a remote.** Coppicer's output is a local branch with an evidence packet. The operator pushes. This is stricter than every tool above and is the main safety claim.
 5. **Work across all projects from one screen**, and start from what repo-pulse already knows: a failing check or a stale pull request becomes a prefilled goal.
 6. **Keep a durable local record.** Missions, traces, approvals and results stay in SQLite on the operator's machine. Sessions lost to an update or a vendor shutdown are a recurring complaint elsewhere.
 7. **Solve worktree setup up front**: a setup step, a port per agent and an explicit include list for ignored files, since these are known failures.
 8. **Be honest about isolation.** Worktrees are not a sandbox, and on Windows Claude Code has no built-in one. Say so in the product, and offer a stronger mode instead of implying safety.
 
-What Conductor should not try to match: cloud VMs, phone apps, team collaboration, hosting, support for many agent vendors. It is a tool for one operator and one agent runtime.
+What Coppicer should not try to match: cloud VMs, phone apps, team collaboration, hosting, support for many agent vendors. It is a tool for one operator and one agent runtime.
 
 ## Positioning
 
-> Conductor is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can authorise a risky action, merge the result or push.
+> Coppicer is a self-hosted command center where one developer sends teams of Claude Code agents into their own repositories, watches the work grow as a tree, and remains the only one who can authorise a risky action, merge the result or push.
 
 Shorter, for a README line: **Command teams of coding agents across your projects. They split the work; you keep the keys.**
 
-## The name clash
+## The name
 
-### The risk
-
-"Conductor" is already the name of the closest competitor and of several larger projects in the same space.
+This project was called Conductor until 2026-12-13. It was renamed Coppicer before its first public release, because "Conductor" is already the name of the closest competitor and of several larger projects in the same space:
 
 | Existing "Conductor" | What it is | Size or status |
 |---|---|---|
@@ -62,29 +60,24 @@ Shorter, for a README line: **Command teams of coding agents across your project
 
 Star counts are from `gh search repos conductor --match name` on 2026-12-12.
 
-Consequences:
+The overlap that mattered most in practice: conductor.build sets `CONDUCTOR_PORT` in its workspaces, and the swarm markers in [INTEGRATION.md](INTEGRATION.md) would also have been `CONDUCTOR_*`. A machine with both tools would have had two unrelated meanings under one prefix.
 
-- **Search.** Anyone looking for this project finds the Mac app first. Its documentation and issue threads will be mistaken for ours.
-- **Environment variables.** conductor.build sets `CONDUCTOR_PORT` in its workspaces. The swarm markers proposed in [INTEGRATION.md](INTEGRATION.md) are also `CONDUCTOR_*`. A machine with both tools would have two unrelated meanings under one prefix, and repo-pulse could mistake one for the other.
-- **Publishing.** The npm name is unavailable; publishing would need a scope.
-- **Trademark.** Not assessed. A product in the same category with the same name is the case where it matters most. This needs a real check before anything is published under the name.
+### Why Coppicer
 
-While the project stays private and local, the practical cost is confusion in search results and the environment-variable overlap. If it is ever published, the name has to change.
+Coppicing cuts a tree back to its stool so that many new stems grow from one root, and the coppicer decides which stems to keep. Here one repository grows many agent worktrees, and the operator decides which branches to keep and which to cut back.
 
-### Alternatives
+Checked on 2026-12-13:
 
-Checked on 2026-12-12 with `npm view <name>` and `gh search repos <name> --match name`. Not checked: trademarks, domain names, other package registries.
+- GitHub: no repository, user or organisation named `coppicer`.
+- npm: the package `coppicer` and the `@coppicer` scope were free.
+- No product, company or trademark in software found using the word. The nearest are a few products named "Coppice", one of them an AI agent runtime.
+- `coppicer.com` and `coppicer.dev` appeared unregistered.
 
-| Name | Idea | npm | GitHub (name match) | Clash |
-|---|---|---|---|---|
-| **Fieldmarshal** | The one who commands in the field: the operator | Free | A few small unrelated repositories, the largest with 6 stars | Low |
-| **Sortiedeck** | A sortie is a dispatched mission; the deck is where they are launched from | Free | None | None found |
-| **Musterfield** | Where units are mustered before a task | Free | One unrelated repository | None found |
-| **Castellan** | The keeper who runs the castle while others ride out | Free | openstack/castellan, a key manager, 33 stars | Low to moderate |
+This was a search, not a legal trademark clearance.
 
-Recommendation: **Fieldmarshal**. It names the operator's role, which is the point of the product, it reads as one word, and the existing uses are small and unrelated. **Crewmarshal** is the fallback if the military register is unwanted.
+### Names that were rejected
 
-Names that were considered and rejected because the same idea is already in use for agent tools:
+Before the rename, these were checked and rejected because the same idea was already in use for agent tools. An earlier shortlist (Fieldmarshal, Crewmarshal, Sortiedeck, Musterfield, Castellan) was checked on npm and GitHub only and set aside. On 2026-12-13 twenty more were checked on GitHub, npm and for products and trademarks; Helmdeck, MusterDeck, Pitboard, TowerDeck, Crewroom, Belayer, Yardarm, Oarlock and Worktender were all already in use by coding-agent tools, several of them running Claude Code sessions in worktrees.
 
 | Name | Why not |
 |---|---|
@@ -100,7 +93,3 @@ Names that were considered and rejected because the same idea is already in use 
 | Vexillum | On npm, reserved for an agent-pipeline standard |
 | Agent Crew | npm name taken; two AgentCrew projects with over 200 stars each |
 | Warband | The title of a published strategy game |
-
-### If the name changes
-
-Renaming is cheap now and expensive later. The cost today is the `@conductor/*` package scope, the UI strings, the installer scripts and the environment-variable prefix in the repo-pulse contract. The contract is not built yet, so its prefix should be decided together with the name, before repo-pulse implements it. This is the first of the decisions listed in [README.md](README.md).

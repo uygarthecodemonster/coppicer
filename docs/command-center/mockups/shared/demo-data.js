@@ -88,7 +88,7 @@
         live: { used: 6, cap: 6, unit: "live" },
         depth: { used: 3, cap: 3, unit: "levels" }
       },
-      teamBranch: "conductor/m-7f3a/team",
+      teamBranch: "coppicer/m-7f3a/team",
       // What the operator has permitted this team so far. A permission ends with the mission.
       permissions: [{ kind: "command", pattern: "pnpm install --frozen-lockfile --offline", given: "14:02" }]
     },
@@ -101,16 +101,16 @@
   // The live tree for m-7f3a: three levels (lead, specialists, sub-workers). parent = null for the lead.
   // progress = the agent's own checklist (done of total), never an invented percentage.
   var agents = [
-    { id: "lead", parent: null, depth: 1, name: "lead", role: "Lead", state: "working", goal: "Plan the migration, split it, integrate the results.", model: "claude-opus-5-5", progress: [3, 6], now: "Waiting on adapter and tests; reviewing schema result", spendUsd: 1.76, tokensK: 890, elapsed: "38 m", turns: 52, files: 0, add: 0, del: 0, branch: "conductor/m-7f3a/team" },
-    { id: "schema", parent: "lead", depth: 2, name: "schema", role: "Specialist", state: "done", goal: "Add ledger_v2 tables and a backfill script.", model: "claude-sonnet-5-5", progress: [5, 5], now: "Merged into the team branch at 14:09", spendUsd: 0.61, tokensK: 402, elapsed: "13 m", turns: 34, files: 4, add: 186, del: 12, branch: "conductor/m-7f3a/schema" },
-    { id: "adapter", parent: "lead", depth: 2, name: "adapter", role: "Specialist", state: "working", goal: "Replace PaymentsClient with LedgerClient across the service layer.", model: "claude-sonnet-5-5", progress: [2, 5], now: "Split into charges, refunds, webhooks; integrating charges", spendUsd: 0.98, tokensK: 644, elapsed: "29 m", turns: 47, files: 3, add: 74, del: 51, branch: "conductor/m-7f3a/adapter" },
-    { id: "adapter-charges", parent: "adapter", depth: 3, name: "charges", role: "Worker", state: "working", goal: "Port the charge and capture paths to LedgerClient.", model: "claude-sonnet-5-5", progress: [7, 11], now: "Editing src/payments/capture.ts", spendUsd: 0.79, tokensK: 498, elapsed: "17 m", turns: 39, files: 7, add: 241, del: 163, branch: "conductor/m-7f3a/adapter-charges" },
-    { id: "adapter-refunds", parent: "adapter", depth: 3, name: "refunds", role: "Worker", state: "approval", goal: "Port the refund path and its idempotency keys to LedgerClient.", model: "claude-sonnet-5-5", progress: [5, 8], now: "Asked to run a database migration", waiting: "3 m 12 s", spendUsd: 0.87, tokensK: 512, elapsed: "14 m", turns: 41, files: 6, add: 212, del: 88, branch: "conductor/m-7f3a/adapter-refunds" },
-    { id: "adapter-webhooks", parent: "adapter", depth: 3, name: "webhooks", role: "Worker", state: "queued", goal: "Port the webhook handlers to LedgerClient events.", model: "claude-sonnet-5-5", progress: [0, 0], now: "Waiting for a live slot (6 of 6 in use)", spendUsd: 0, tokensK: 0, elapsed: "queued 6 m", turns: 0, files: 0, add: 0, del: 0, branch: "conductor/m-7f3a/adapter-webhooks" },
-    { id: "tests", parent: "lead", depth: 2, name: "tests", role: "Specialist", state: "working", goal: "Write contract tests that pin the public payments behaviour.", model: "claude-sonnet-5-5", progress: [2, 4], now: "Reviewing fixtures result; contract tests blocked", spendUsd: 0.52, tokensK: 351, elapsed: "26 m", turns: 28, files: 2, add: 60, del: 4, branch: "conductor/m-7f3a/tests" },
-    { id: "tests-fixtures", parent: "tests", depth: 3, name: "fixtures", role: "Worker", state: "done", goal: "Record request and response fixtures for ten payment flows.", model: "claude-haiku-5-5", progress: [10, 10], now: "Merged into tests at 14:21", spendUsd: 0.18, tokensK: 286, elapsed: "11 m", turns: 22, files: 12, add: 418, del: 0, branch: "conductor/m-7f3a/tests-fixtures" },
-    { id: "tests-contract", parent: "tests", depth: 3, name: "contract", role: "Worker", state: "blocked", goal: "Run the contract suite against the new adapter.", model: "claude-sonnet-5-5", progress: [1, 6], now: "Blocked until charges lands in adapter", spendUsd: 0.21, tokensK: 139, elapsed: "8 m", turns: 11, files: 1, add: 44, del: 0, branch: "conductor/m-7f3a/tests-contract" },
-    { id: "docs", parent: "lead", depth: 2, name: "docs", role: "Specialist", state: "stuck", goal: "Update the runbook and CHANGELOG for the new client.", model: "claude-haiku-5-5", progress: [2, 4], now: "Same lint error three runs in a row; stopped itself", waiting: "9 m", spendUsd: 0.5, tokensK: 378, elapsed: "19 m", turns: 60, files: 2, add: 97, del: 31, branch: "conductor/m-7f3a/docs" }
+    { id: "lead", parent: null, depth: 1, name: "lead", role: "Lead", state: "working", goal: "Plan the migration, split it, integrate the results.", model: "claude-opus-5-5", progress: [3, 6], now: "Waiting on adapter and tests; reviewing schema result", spendUsd: 1.76, tokensK: 890, elapsed: "38 m", turns: 52, files: 0, add: 0, del: 0, branch: "coppicer/m-7f3a/team" },
+    { id: "schema", parent: "lead", depth: 2, name: "schema", role: "Specialist", state: "done", goal: "Add ledger_v2 tables and a backfill script.", model: "claude-sonnet-5-5", progress: [5, 5], now: "Merged into the team branch at 14:09", spendUsd: 0.61, tokensK: 402, elapsed: "13 m", turns: 34, files: 4, add: 186, del: 12, branch: "coppicer/m-7f3a/schema" },
+    { id: "adapter", parent: "lead", depth: 2, name: "adapter", role: "Specialist", state: "working", goal: "Replace PaymentsClient with LedgerClient across the service layer.", model: "claude-sonnet-5-5", progress: [2, 5], now: "Split into charges, refunds, webhooks; integrating charges", spendUsd: 0.98, tokensK: 644, elapsed: "29 m", turns: 47, files: 3, add: 74, del: 51, branch: "coppicer/m-7f3a/adapter" },
+    { id: "adapter-charges", parent: "adapter", depth: 3, name: "charges", role: "Worker", state: "working", goal: "Port the charge and capture paths to LedgerClient.", model: "claude-sonnet-5-5", progress: [7, 11], now: "Editing src/payments/capture.ts", spendUsd: 0.79, tokensK: 498, elapsed: "17 m", turns: 39, files: 7, add: 241, del: 163, branch: "coppicer/m-7f3a/adapter-charges" },
+    { id: "adapter-refunds", parent: "adapter", depth: 3, name: "refunds", role: "Worker", state: "approval", goal: "Port the refund path and its idempotency keys to LedgerClient.", model: "claude-sonnet-5-5", progress: [5, 8], now: "Asked to run a database migration", waiting: "3 m 12 s", spendUsd: 0.87, tokensK: 512, elapsed: "14 m", turns: 41, files: 6, add: 212, del: 88, branch: "coppicer/m-7f3a/adapter-refunds" },
+    { id: "adapter-webhooks", parent: "adapter", depth: 3, name: "webhooks", role: "Worker", state: "queued", goal: "Port the webhook handlers to LedgerClient events.", model: "claude-sonnet-5-5", progress: [0, 0], now: "Waiting for a live slot (6 of 6 in use)", spendUsd: 0, tokensK: 0, elapsed: "queued 6 m", turns: 0, files: 0, add: 0, del: 0, branch: "coppicer/m-7f3a/adapter-webhooks" },
+    { id: "tests", parent: "lead", depth: 2, name: "tests", role: "Specialist", state: "working", goal: "Write contract tests that pin the public payments behaviour.", model: "claude-sonnet-5-5", progress: [2, 4], now: "Reviewing fixtures result; contract tests blocked", spendUsd: 0.52, tokensK: 351, elapsed: "26 m", turns: 28, files: 2, add: 60, del: 4, branch: "coppicer/m-7f3a/tests" },
+    { id: "tests-fixtures", parent: "tests", depth: 3, name: "fixtures", role: "Worker", state: "done", goal: "Record request and response fixtures for ten payment flows.", model: "claude-haiku-5-5", progress: [10, 10], now: "Merged into tests at 14:21", spendUsd: 0.18, tokensK: 286, elapsed: "11 m", turns: 22, files: 12, add: 418, del: 0, branch: "coppicer/m-7f3a/tests-fixtures" },
+    { id: "tests-contract", parent: "tests", depth: 3, name: "contract", role: "Worker", state: "blocked", goal: "Run the contract suite against the new adapter.", model: "claude-sonnet-5-5", progress: [1, 6], now: "Blocked until charges lands in adapter", spendUsd: 0.21, tokensK: 139, elapsed: "8 m", turns: 11, files: 1, add: 44, del: 0, branch: "coppicer/m-7f3a/tests-contract" },
+    { id: "docs", parent: "lead", depth: 2, name: "docs", role: "Specialist", state: "stuck", goal: "Update the runbook and CHANGELOG for the new client.", model: "claude-haiku-5-5", progress: [2, 4], now: "Same lint error three runs in a row; stopped itself", waiting: "9 m", spendUsd: 0.5, tokensK: 378, elapsed: "19 m", turns: 60, files: 2, add: 97, del: 31, branch: "coppicer/m-7f3a/docs" }
   ];
 
   // What needs the operator, most urgent first. This is the one list that must never be empty of meaning.
@@ -128,8 +128,8 @@
   var detail = {
     agent: "adapter-refunds",
     path: ["ledger-api", "Payments migration", "lead", "adapter", "refunds"],
-    worktree: "~/.conductor/worktrees/ledger-api/m-7f3a/adapter-refunds",
-    base: "conductor/m-7f3a/adapter @ 4e1c9d2",
+    worktree: "~/.coppicer/worktrees/ledger-api/m-7f3a/adapter-refunds",
+    base: "coppicer/m-7f3a/adapter @ 4e1c9d2",
     session: "sess_3b7e…a91f",
     checklist: [
       { text: "Read the refund path and list call sites", done: true },
@@ -154,7 +154,7 @@
       teamOption: { key: "Shift A", label: "Approve for the team" },
       action: "Run a shell command",
       command: "pnpm prisma migrate dev --name ledger_v2_refunds",
-      cwd: "~/.conductor/worktrees/ledger-api/m-7f3a/adapter-refunds",
+      cwd: "~/.coppicer/worktrees/ledger-api/m-7f3a/adapter-refunds",
       rule: "Bash(pnpm prisma migrate:*) → ask",
       riskClass: "Reaches outside the worktree",
       why: "The refund tests need the refund_reversals table. The schema file is updated; the migration has not been applied.",

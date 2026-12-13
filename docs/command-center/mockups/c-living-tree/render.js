@@ -94,7 +94,7 @@
         kbd(s.k) + esc(s.label) + "</a>";
     }).join("");
     return '<header class="top">' +
-      '<span class="mark">Conductor</span>' +
+      '<span class="mark">Coppicer</span>' +
       '<nav class="ladder" aria-label="Zoom level">' + ladder + "</nav>" +
       '<span class="sp"></span>' +
       '<div class="meter" title="Spend today against the daily cap"><span class="cap">Spend today</span><span class="val">' + usd(g.spend.usedUsd) + " <small>/ " + usd(g.spend.capUsd) + "</small></span>" + bar(g.spend.usedUsd, g.spend.capUsd) + "</div>" +
