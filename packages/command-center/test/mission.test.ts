@@ -1,0 +1,125 @@
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { mockDriver, type MockStep } from "../src/mock-driver.js";
+import { runMission, type MissionRequest } from "../src/mission.js";
+import { memoryTrace } from "../src/trace.js";
+import { WorktreeError, listMissionWorktrees, type MissionPlace } from "../src/worktrees.js";
+import { scratchRepositories } from "./scratch.js";
+
+const { run, fresh } = scratchRepositories("mission");
+
+const BRANCH = "conductor/m-7f3a/team";
+let place: MissionPlace;
+
+const mission = (steps: MockStep[] | null, overrides: Partial<MissionRequest> = {}) => runMission({
+  place, baseRef: "main", goal: "Move refunds to the new adapter.",
+  driver: steps ? mockDriver({ script: () => steps }) : mockDriver(), gate: async () => ({ allow: true }),
+  limits: { turns: 40, tokens: 1_000_000, usd: 5, runningMs: 60_000 }, trace: memoryTrace().sink, ...overrides,
+});
+const work: MockStep[] = [
+  { do: "write", file: "src/refunds.ts", content: "export const refund = () => 1;\n" },
+  { do: "write", file: "src/refunds.test.ts", content: "test('refund', () => {});\n" },
+  { do: "commit", message: "refunds: add the adapter" },
+];
+
+beforeEach(() => {
+  const made = fresh();
+  place = { repoPath: made.repoPath, home: made.home, projectSlug: "ledger-api", missionRef: "m-7f3a" };
+});
+
+describe("a mission of one agent", () => {
+  it("ends complete when the lead reports done with nothing left out", async () => {
+    const base = run(place.repoPath, "rev-parse", "main");
+    const result = await mission([...work, { do: "report", input: { status: "done", summary: "Moved refunds.", checks: ["pnpm test: passed"] } }]);
+
+    expect(result).toMatchObject({
+      ending: "complete",
+      account: `Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files.`,
+      branch: BRANCH, baseCommit: base, commits: 1, filesChanged: ["src/refunds.test.ts", "src/refunds.ts"], uncommitted: [], gaps: [],
+      lead: { slug: "lead", state: "done" },
+    });
+    expect(result.headCommit).toBe(run(place.repoPath, "rev-parse", BRANCH));
+    // The team branch is left for the operator: main has not moved and the checkout is as it was.
+    expect(run(place.repoPath, "rev-parse", "main")).toBe(base);
+    expect(run(place.repoPath, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(run(place.repoPath, "status", "--porcelain")).toBe("");
+    // The worktree stays until the mission is archived.
+    expect((await listMissionWorktrees(place)).map((entry) => entry.slug)).toEqual(["lead"]);
+    expect(result.worktree).toBe(path.join(place.home, "worktrees", "ledger-api", "m-7f3a", "lead"));
+  });
+
+  it("ends complete with gaps when the lead reports done and names what it left out", async () => {
+    const result = await mission([...work, {
+      do: "report",
+      input: { status: "done", summary: "Moved refunds, except two cases.", gaps: [
+        { piece: "Refunds in a foreign currency", why: "The sandbox has one currency.", tried: "A EUR refund; it answered 422." },
+        { piece: "The old client's removal", why: "Billing still imports it." },
+      ] },
+    }]);
+    expect(result).toMatchObject({
+      ending: "complete_with_gaps",
+      account: `Complete with gaps. The lead reported done and left 2 pieces undone: Refunds in a foreign currency; The old client's removal. 1 commit on ${BRANCH} changes 2 files.`,
+      gaps: [{ piece: "Refunds in a foreign currency" }, { piece: "The old client's removal", tried: null }],
+    });
+  });
+
+  it("ends not completed when a cap stops the lead, and says how far it got", async () => {
+    const result = await mission([
+      ...work,
+      { do: "write", file: "src/half-done.ts", content: "// not finished\n" },
+      ...Array.from({ length: 10 }, (_, index): MockStep => ({ do: "say", text: `Thinking (${index}).` })),
+    ], { limits: { turns: 6, tokens: 1_000_000, usd: 5, runningMs: 60_000 } });
+
+    expect(result).toMatchObject({
+      ending: "not_completed",
+      account: `Not completed. It reached its turn cap (6 of 6 turns). It had not reported. 1 commit on ${BRANCH} changes 2 files. 1 file in the lead's worktree is not committed and not on the branch.`,
+      commits: 1, uncommitted: ["src/half-done.ts"], gaps: [],
+      lead: { state: "stuck", report: null },
+    });
+  });
+
+  it("ends not completed when the lead reports blocked or failed, in the lead's words", async () => {
+    const blocked = await mission([{ do: "report", input: { status: "blocked", summary: "The schema this needs is not on main yet." } }]);
+    expect(blocked).toMatchObject({
+      ending: "not_completed", commits: 0, filesChanged: [],
+      account: `Not completed. The lead reported blocked: The schema this needs is not on main yet. Nothing was committed to ${BRANCH}.`,
+    });
+  });
+
+  it("ends not completed when the engine fails or the lead never reports", async () => {
+    const crashed = await mission([...work, { do: "crash", message: "connection reset by peer" }]);
+    expect(crashed.account).toBe(`Not completed. The engine failed before the agent reported: connection reset by peer 1 commit on ${BRANCH} changes 2 files.`);
+    place = { ...place, missionRef: "m-0e47" };
+    const silent = await mission([{ do: "say", text: "Looks fine to me." }]);
+    expect(silent).toMatchObject({ ending: "not_completed", account: "Not completed. It stopped 3 times without calling report_result, so there is no report. Nothing was committed to conductor/m-0e47/team." });
+  });
+
+  it("ends not completed when the operator stops it", async () => {
+    const stop = new AbortController();
+    const trace = memoryTrace();
+    const result = await mission([...work, { do: "pause", ms: 30_000 }, { do: "report", input: { status: "done", summary: "x" } }], {
+      signal: stop.signal,
+      trace: (event) => {
+        trace.sink(event);
+        if (event.kind === "tool" && event.name === "Bash") setTimeout(() => stop.abort(), 50);
+      },
+    });
+    expect(result).toMatchObject({ ending: "not_completed", lead: { state: "stopped" }, commits: 1 });
+    expect(result.account).toBe(`Not completed. Stopped before it reported. Its session can be resumed. 1 commit on ${BRANCH} changes 2 files.`);
+  });
+
+  it("runs in mock mode with no script and no keys, and says that no real work was done", async () => {
+    const result = await mission(null);
+    expect(result).toMatchObject({ ending: "complete_with_gaps", commits: 1, filesChanged: ["conductor-mock-note.md"], gaps: [{ piece: "The goal itself" }] });
+    expect(run(place.repoPath, "show", `${BRANCH}:conductor-mock-note.md`)).toContain("Move refunds to the new adapter.");
+    expect(result.lead.report?.summary).toContain("no model ran");
+  });
+
+  it("does not start when the mission cannot be given a worktree, and says what to change", async () => {
+    const error = await mission(work, { baseRef: "no-such-branch" }).then(() => null, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(WorktreeError);
+    expect((error as WorktreeError).message).toBe(`The base "no-such-branch" does not exist in ${place.repoPath}. Choose an existing branch, tag or commit.`);
+    expect(fs.existsSync(place.home)).toBe(false);
+  });
+});

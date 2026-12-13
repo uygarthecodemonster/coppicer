@@ -1,0 +1,76 @@
+import { git } from "./git.js";
+import type { AgentDriver, GateDecision, ToolCall } from "./driver.js";
+import type { ReportGap } from "./report.js";
+import { runAgent, type AgentLimits, type AgentOutcome } from "./run-agent.js";
+import type { TraceSink } from "./trace.js";
+import { createLeadWorktree, type MissionPlace } from "./worktrees.js";
+
+/**
+ * A mission of one agent: the lead, in its own worktree, on the team branch. This is phase 1 of
+ * docs/command-center/ARCHITECTURE.md section 10; the tree of workers grows from here in phase 2.
+ *
+ * Every mission ends with an account. There are three endings and no fourth (section 4), and the account is written
+ * by Conductor from what is in the repository and the trace, not copied from what the agent says about itself.
+ */
+
+export type MissionEnding = "complete" | "complete_with_gaps" | "not_completed";
+
+export type MissionRequest = {
+  place: MissionPlace;
+  /** The branch, tag or commit the operator chose to start from. */
+  baseRef: string;
+  goal: string;
+  driver: AgentDriver;
+  gate: (call: ToolCall) => Promise<GateDecision>;
+  limits: AgentLimits;
+  trace: TraceSink;
+  signal?: AbortSignal;
+};
+
+export type MissionResult = {
+  ending: MissionEnding;
+  /** Conductor's own summary of how the mission ended and what is on the team branch. */
+  account: string;
+  lead: AgentOutcome;
+  /** The team branch. It is left in place for the operator to merge; nothing is merged or pushed. */
+  branch: string;
+  worktree: string;
+  baseCommit: string;
+  headCommit: string;
+  /** Commits on the team branch that the base does not have. */
+  commits: number;
+  filesChanged: string[];
+  /** Files in the lead's worktree that are not committed, and so are not on the team branch. */
+  uncommitted: string[];
+  gaps: ReportGap[];
+};
+
+/** Throws a WorktreeError, with what to change, when the mission cannot be given a worktree. */
+export async function runMission(request: MissionRequest): Promise<MissionResult> {
+  const lead = await createLeadWorktree(request.place, request.baseRef);
+  const outcome = await runAgent({
+    slug: lead.slug, cwd: lead.path, branch: lead.branch, goal: request.goal,
+    driver: request.driver, gate: request.gate, limits: request.limits, trace: request.trace, signal: request.signal,
+  });
+
+  const headCommit = await git(request.place.repoPath, ["rev-parse", "--verify", `refs/heads/${lead.branch}`]);
+  const commits = Number(await git(request.place.repoPath, ["rev-list", "--count", `${lead.baseCommit}..${headCommit}`]));
+  const lines = (output: string) => output.split(/\r?\n/).filter(Boolean);
+  const filesChanged = lines(await git(request.place.repoPath, ["diff", "--name-only", lead.baseCommit, headCommit]));
+  const uncommitted = lines(await git(lead.path, ["status", "--porcelain"])).map((line) => line.slice(3));
+  const gaps = outcome.report?.gaps ?? [];
+
+  const ending: MissionEnding = outcome.state !== "done" ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
+  const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+  const onBranch = commits === 0
+    ? `Nothing was committed to ${lead.branch}.`
+    : `${count(commits, "commit", "commits")} on ${lead.branch} ${commits === 1 ? "changes" : "change"} ${count(filesChanged.length, "file", "files")}.`;
+  const left = uncommitted.length === 0 ? "" : ` ${count(uncommitted.length, "file", "files")} in the lead's worktree ${uncommitted.length === 1 ? "is" : "are"} not committed and not on the branch.`;
+  const account = ending === "complete"
+    ? `Complete. The lead reported done with nothing left out. ${onBranch}`
+    : ending === "complete_with_gaps"
+      ? `Complete with gaps. The lead reported done and left ${count(gaps.length, "piece", "pieces")} undone: ${gaps.map((gap) => gap.piece).join("; ")}. ${onBranch}`
+      : `Not completed. ${outcome.report ? `The lead reported ${outcome.report.status}: ${outcome.report.summary}` : outcome.reason} ${onBranch}${left}`;
+
+  return { ending, account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit, commits, filesChanged, uncommitted, gaps };
+}
