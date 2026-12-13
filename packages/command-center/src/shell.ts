@@ -23,6 +23,8 @@ export type SimpleCommand = {
   /** Joined to a neighbour by a pipe. The shell runs such a command in a shell of its own, so a `cd` in it changes nothing. */
   piped: boolean;
   after: Connector;
+  /** Written inside a loop, so it may run many times or never. */
+  inLoop: boolean;
 };
 export type ParsedCommand = {
   commands: SimpleCommand[];
@@ -33,6 +35,7 @@ export type ParsedCommand = {
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)([\s\S]*)$/;
 /** Words that only shape when and how often the commands between them run. They are dropped so that those commands are judged. */
 const CONTROL_WORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}"]);
+const LOOP_WORDS = new Set(["while", "until", "for", "select"]);
 /** Words that start a construct the reader does not follow. They stay, so the command asks. */
 const CONSTRUCT_WORDS = new Set(["for", "case", "select", "function", "coproc", "[[", "]]", "((", "))", "in"]);
 /** What may follow a dollar sign for the shell to put something else in its place: a name, $( ), ${ }, $[ ], $@ and the like. */
@@ -78,7 +81,13 @@ function heredocMessage(source: string, at: number): { text: string; end: number
 export function parseShell(source: string): ParsedCommand {
   const commands: SimpleCommand[] = [];
   let unchecked: string | null = null;
-  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false, after: "start" };
+  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false, after: "start", inLoop: false };
+  /**
+   * After a keyword, a group or a command sent to the background, whether a command runs, and in which shell, depends
+   * on others. Every command from there on is then marked as one that may not run, as after &&.
+   */
+  let conditional = false;
+  let inLoop = false;
   let word: Word | null = null;
   /** The word as written outside quotes, with one placeholder for each quoted part: braces count only here. */
   let shadow = "";
@@ -115,11 +124,18 @@ export function parseShell(source: string): ParsedCommand {
       return;
     }
     const first = current.words.length === 0 && current.assignments.length === 0 && !finished.quoted;
+    if (first && LOOP_WORDS.has(finished.text)) inLoop = true;
     if (first && CONTROL_WORDS.has(finished.text)) {
       flag("a shell keyword (if, then, while, do and the like), so whether a command runs depends on the others");
+      conditional = true;
+      current.inLoop = inLoop;
       return;
     }
-    if (first && CONSTRUCT_WORDS.has(finished.text)) flag("a shell construct (for, case, [[ ]] and the like)");
+    if (first && CONSTRUCT_WORDS.has(finished.text)) {
+      flag("a shell construct (for, case, [[ ]] and the like)");
+      conditional = true;
+    }
+    current.inLoop = inLoop;
     // NAME=value and NAME+=value set a variable only when the name and the sign are written plainly: FOO="a b"
     // does, "FOO=a" does not.
     const assignment = current.words.length === 0 ? ASSIGNMENT.exec(finished.text) : null;
@@ -142,8 +158,9 @@ export function parseShell(source: string): ParsedCommand {
       return;
     }
     if (next === "|") current.piped = true;
+    if (conditional && (current.after === "start" || current.after === ";")) current.after = "&&";
     commands.push(current);
-    current = { assignments: [], words: [], redirects: [], piped: next === "|", after: next };
+    current = { assignments: [], words: [], redirects: [], piped: next === "|", after: next, inLoop };
   };
   /** Reads a dollar sign: true when it stands for the last exit code, which is only a number. */
   const dollar = (next: string | undefined, inQuotes: boolean): boolean => {
@@ -182,6 +199,9 @@ export function parseShell(source: string): ParsedCommand {
         i += pending === ">>" ? 2 : 1;
       } else {
         flag("a command left running in the background (&)");
+        // It runs in a shell of its own, as in a pipe, and what follows does not wait for it.
+        current.piped = true;
+        conditional = true;
         endCommand(";");
       }
     } else if (char === "|") {
@@ -280,12 +300,13 @@ export function parseShell(source: string): ParsedCommand {
       flag("command substitution (backticks)");
       plain(char);
     } else if (char === "(" || char === ")") {
+      conditional = true;
       flag("a group or subshell ( )");
       endWord();
     } else if (char === "#" && !unfinished()) {
       const lineEnd = source.indexOf("\n", i);
       i = lineEnd < 0 ? source.length : lineEnd - 1;
-    } else if (char === "!" && !unfinished() && current.words.length === 0 && current.assignments.length === 0 && (next === " " || next === undefined)) {
+    } else if (char === "!" && !unfinished() && current.words.length === 0 && current.assignments.length === 0 && (next === " " || next === "\t" || next === undefined)) {
       // Only where a command starts does ! turn its exit code around: find . ! -name x is an argument.
       flag("a negated command (!)");
     } else {

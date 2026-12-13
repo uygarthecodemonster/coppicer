@@ -28,7 +28,7 @@ const CREDENTIAL_FILES = new Set([
   "credentials.json", ".credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "terraform.tfstate", "terraform.tfvars", "settings-security.xml",
 ]);
 /** Folders that hold nothing but credentials, at any depth. */
-const CREDENTIAL_FOLDERS = new Set([".ssh", ".gnupg", ".aws"]);
+const CREDENTIAL_FOLDERS = new Set([".ssh", ".gnupg", ".aws", ".kube", ".azure"]);
 /**
  * Credential stores that are known by where they sit, not by a name of their own: gh's token is in a hosts.yml,
  * which in a repository is an ordinary inventory file. Each is a run of path parts that must appear in a row.
@@ -45,10 +45,11 @@ const CREDENTIAL_AT_TOP = new Set(["auth.json", "token.json"]);
 const CI_FILES = new Set([".gitlab-ci.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "jenkinsfile", ".travis.yml"]);
 const CI_FOLDERS = new Set([".circleci", ".buildkite"]);
 const AGENT_SETTINGS = new Set([".claude", ".codex", ".mcp.json"]);
-const HOOK_FOLDERS = new Set([".husky", ".githooks"]);
+const HOOK_FOLDERS = new Set([".husky", ".githooks", ".lefthook", ".lefthook-local"]);
 /** Files that installed hook managers read every time a hook fires, so they decide what a commit runs. */
 const HOOK_FILES = new Set([
-  "lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".lefthook.yaml", "lefthook-local.yml", ".lefthook-local.yml", ".pre-commit-config.yaml", ".pre-commit-config.yml", ".overcommit.yml",
+  ...["lefthook", "lefthook-local"].flatMap((name) => ["yml", "yaml", "json", "jsonc", "toml"].flatMap((ending) => [`${name}.${ending}`, `.${name}.${ending}`])),
+  ".pre-commit-config.yaml", ".pre-commit-config.yml", ".overcommit.yml",
 ]);
 
 /** The parts of a path as Windows would open them: lower case, without the trailing dots and spaces it ignores. */
@@ -99,8 +100,6 @@ export function protectedKind(relative: string): string | null {
   const segments = parts(relative);
   const name = segments.at(-1) ?? "";
   if (segments.includes(".git")) return "git's own files";
-  // Git takes a folder that holds a HEAD file (with objects and refs beside it) for a repository, and runs what its config says.
-  if (name === "head") return "a file named HEAD, which would make its folder a git repository";
   if (segments.some((segment) => HOOK_FOLDERS.has(segment)) || HOOK_FILES.has(name)) return "git hooks";
   const hosting = segments.indexOf(".github");
   if (hosting >= 0 && (segments[hosting + 1] === "workflows" || segments[hosting + 1] === "actions")) return "a CI workflow";
@@ -154,6 +153,9 @@ export function inspectPath(raw: string, cwd: string, worktree: string, use: Use
       const what = protectedKind(within(view, base) ?? view);
       if (what) return { kind: "protected", resolved, what };
     }
+    // Git takes a folder that holds a HEAD file (with objects and refs beside it) for a repository, and runs what its
+    // config says. Only writing such a file matters: a folder named Head, or deleting one, makes no repository.
+    if (use === "write" && /^head$/i.test(path.basename(resolved))) return { kind: "protected", resolved, what: "a file named HEAD, which would make its folder a git repository" };
     if (use === "write" && sharedByHardLink(resolved)) return { kind: "linked", resolved };
   }
   return { kind: "ok", resolved };

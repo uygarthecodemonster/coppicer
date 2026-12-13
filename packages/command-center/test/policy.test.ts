@@ -1187,7 +1187,8 @@ describe("ways through that the second review found", () => {
       ["git log -p -- '.env*'", "deny file.secret"],
       ["git log -p --all -- '.en[v]'", "deny file.secret"],
       ["git log -p --all -- '*.en?'", "deny file.secret"],
-      ["git diff HEAD~3 -- '.e*'", "deny file.secret"],
+      // .e* matches .eslintrc too: it is not aimed, and reaches what git diff alone reaches.
+      ["git diff HEAD~3 -- '.e*'", "allow git.read"],
       ["git show HEAD -- ':(icase).ENV'", "deny file.secret"],
       ["git log -p -- '*.ts'", "allow git.read"],
       ["git log -- '*.json'", "allow git.read"],
@@ -1279,5 +1280,134 @@ describe("ordinary work that the second review found refused", () => {
     const verdict = bash("pnpm test > /tmp/test.log 2>&1");
     expect(verdict.decision).toBe("deny");
     if (process.platform === "win32") expect(verdict.decision === "deny" ? verdict.reason : "").toContain(os.tmpdir());
+  });
+});
+
+describe("ways through that the third review found", () => {
+  beforeAll(() => {
+    for (const folder of ["a/a/a/a/a/a/a/a/a/a", "fix/sub", "staging/.github/workflows", "src/locales", "k8s", ".kube"]) fs.mkdirSync(path.join(worktree, folder), { recursive: true });
+    fs.writeFileSync(path.join(worktree, "fix", "index.js"), "module.exports = 2;\n");
+    fs.writeFileSync(path.join(worktree, "src", "locales", "auth.json"), "{}\n");
+    fs.writeFileSync(path.join(worktree, "auth.json"), "{}\n");
+    fs.writeFileSync(path.join(worktree, ".kube", "config"), "kc\n");
+    fs.writeFileSync(path.join(worktree, "staging", ".github", "workflows", "ci.yml"), "on: push\n");
+  });
+  const from = (cwd: string, command: string) => shown(decide({ id: "t", name: "Bash", input: { command }, cwd }, context));
+
+  it("text that is handed to a shell is searched whole", () => {
+    expect(differences([
+      ["echo git push | sh", "deny git.remote"],
+      ["echo 'sudo rm -rf /' | sh", "deny privilege.raise"],
+      ["printf 'git push\\n' > run.sh && sh run.sh", "deny git.remote"],
+      ["X='git push origin HEAD' bash -c 'eval \"$X\"'", "deny git.remote"],
+      ["env X='git push' sh -c 'eval \"$X\"'", "deny git.remote"],
+      ["env -S'git push' origin", "deny git.remote"],
+      [`${heredoc("git push origin HEAD")} && git log -1 --format=%B | sh`, "deny git.remote"],
+      // Only a harmless program asked, so the message is only a message.
+      [`${heredoc("fix: retry git fetch")} && pnpm test 2>&1 | tee test.log`, "ask shell.unlisted (other_command)"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a cd that a wrapper, a branch or a loop does not really make moves nothing", () => {
+    expect(differences([
+      ["nohup cd src; rm ../../outside.txt", "deny file.outside"],
+      ["env cd src; echo x > ../../outside.txt", "deny file.outside"],
+      // The rm is judged from the worktree, where the cd leaves the shell, not from .github.
+      ["timeout 5 cd .github; rm workflows/ci.yml", "ask shell.unlisted (other_command)"],
+      ["if false; then cd src; fi; rm ../../outside.txt", "deny file.outside"],
+      ["(cd src); rm ../../outside.txt", "deny file.outside"],
+      ["cd src & rm ../../outside.txt", "deny file.outside"],
+      ["cd src; while true; do rm -f x; cd ..; done", "deny shell.malformed"],
+      ["cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a && cd a; git push", "deny shell.malformed"],
+      ["cd ..; rm outside.txt", "deny file.outside"],
+      ["!\tcat .env", "deny file.secret"],
+      ["cd -- src && ls", "allow shell.cd+shell.read"],
+      ["cd -Pe src && ls", "allow shell.cd+shell.read"],
+      ["cd -- .github; rm workflows/ci.yml", "deny file.protected"],
+      ["xargs -e cat .env", "deny file.secret"],
+      ["xargs --replace cat .env", "deny file.secret"],
+      ["env - cat .env", "deny file.secret"],
+      ["read -r GIT_DIR <<< /x; git status", "deny git.environment"],
+      ["export GIT_DIR", "deny git.environment"],
+    ], bash)).toEqual([]);
+  });
+
+  it("git options are read the way git reads them", () => {
+    expect(differences([
+      ["git clean -fen", "ask git.history (history)"],
+      ["git clean -n --no-dry-run -f", "ask git.history (history)"],
+      ["git clean -nd", "allow git.read"],
+      ["git remote show origin -- -n", "deny git.remote"],
+      ["git remote show -n origin", "ask git.addresses (other_command)"],
+      ["git branch origin/main", "ask git.history (history)"],
+      ["git branch feat/x", "allow git.local"],
+      ["grep -fe .env", "deny file.secret"],
+      ["git grep --no-index -ie x .env", "deny file.secret"],
+      ["git diff --no-index -U .env src/refunds.ts", "deny file.secret"],
+      ["git diff -U3 src/refunds.ts", "allow git.read"],
+      ["git blame -S .env src/refunds.ts", "deny file.secret"],
+      ["cd .github/workflows && git format-patch -1 --stdout --no-stdout", "deny file.protected"],
+      ["git format-patch -no .husky -1", "deny file.protected"],
+      ["git rm --pathspec-from-file=list", "ask shell.pattern (other_command)"],
+      ["git add -f --pathspec-from-file=list", "ask shell.pattern (other_command)"],
+      ["git rm -r staging", "deny file.protected"],
+      ["git rm -r .", "deny file.protected"],
+      ["git add -f ':/:.en?'", "deny file.secret"],
+      ["git status -- ':!.env'", "allow git.read"],
+      ["git add -A -- . ':(exclude).env'", "allow git.local"],
+      ["git add ./auth.json", "deny file.secret"],
+      ["git add src/../auth.json", "deny file.secret"],
+      ["git show HEAD:./auth.json", "deny file.secret"],
+      ["git show HEAD:auth.json", "deny file.secret"],
+      ["git add -f '.kube/*'", "deny file.secret"],
+    ], bash)).toEqual([]);
+    expect(from(inside("src"), "git add ../auth.json")).toBe("deny file.secret");
+    expect(from(inside("src/locales"), "git add auth.json")).toBe("allow git.local");
+    expect(from(inside("src/locales"), "git show HEAD:auth.json")).toBe("deny file.secret");
+  });
+
+  it("copies into folders and project commands are judged by what they reach", () => {
+    expect(differences([
+      ["cp -vt node_modules/pkg fix/index.js", "deny file.linked"],
+      ["cp --targ node_modules/pkg fix/index.js", "deny file.linked"],
+      ["cp --t=node_modules/pkg fix/index.js", "deny file.linked"],
+      ["cp -r fix/. node_modules/pkg", "deny file.linked"],
+      ["cp -rT fix node_modules/pkg", "deny file.linked"],
+      ["cp fix/*.js node_modules/pkg/", "deny file.linked"],
+      ["cp -r fix src/copy", "allow shell.files"],
+      ["mv src/refunds.ts x/HEAD", "deny file.protected"],
+      ["mkdir -p src/components/Head", "allow shell.files"],
+      ["rm -rf staging", "deny file.protected"],
+      ["mv staging elsewhere", "deny file.protected"],
+      ["pnpm test head", "allow shell.project"],
+      ["pnpm test -t HEAD", "allow shell.project"],
+      ["pnpm test -t 'reads .env'", "allow shell.project"],
+      ["pnpm build --outDir=cfg/../.github/workflows", "deny file.protected"],
+      ["pnpm test --config=.env", "deny file.secret"],
+    ], bash)).toEqual([]);
+    if (process.platform === "win32") {
+      expect(shown(bash("pnpm build --outDir=GITHUB~1/workflows"))).toBe("deny file.protected");
+    }
+  });
+
+  it("names: credential folders, hook-manager files, and patterns that are not aimed", () => {
+    for (const file of ["lefthook.json", "lefthook.toml", "lefthook-local.yaml", ".lefthook-local.yaml", ".lefthook/pre-commit/run.sh"]) {
+      expect(shown(tool("Write", { file_path: inside(file), content: "x" })), file).toBe("deny file.protected");
+    }
+    expect(differences([
+      ["cat ~/.kube/prod-cluster.yaml", "deny file.secret"],
+      ["cat /c/Users/someone/.kube/prod.yaml", "deny file.secret"],
+      ["cat ~/.azure/service_principal_entries.json", "deny file.secret"],
+    ], bash)).toEqual([]);
+    expect(shown(tool("Grep", { pattern: "x", glob: "{.en?}" }))).toBe("deny file.secret");
+    expect(shown(tool("Grep", { pattern: "x", glob: "{.e*,x}" }))).toBe("allow file.read");
+    for (const glob of ["*.yaml", "**/*.yaml", "*.y*ml", "server.*", "*.local", "c*.json", "t*"]) {
+      expect(shown(tool("Grep", { pattern: "apiVersion", glob })), glob).toBe("allow file.read");
+    }
+    expect(differences([
+      ["git log -- '*.yaml'", "allow git.read"],
+      ["git diff -- 'k8s/*.yaml'", "allow git.read"],
+      ["git add 'k8s/*.yaml'", "allow git.local"],
+    ], bash)).toEqual([]);
   });
 });
