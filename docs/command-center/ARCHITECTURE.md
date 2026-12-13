@@ -424,8 +424,11 @@ flowchart TD
   P3["Phase 3: the command center<br/>all-projects view, attention queue,<br/>formations, selection and keys,<br/>project queue and history,<br/>repo-pulse read, deep link, swarm marks,<br/>status API for repo-pulse"]
   P4["Phase 4: hardening<br/>stronger isolation mode, queue runs,<br/>codex driver for the ChatGPT plan,<br/>stall rule tuning, timeline lens,<br/>landing flows"]
 
+  R["Milestone: full adversarial review<br/>of the whole safety layer"]
+
   P0 -->|operator settles the decisions<br/>listed in README.md| P1
-  P1 -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2
+  P1 -->|safety layer complete| R
+  R -->|one real agent finishes a small task<br/>under every limit in SAFETY.md| P2
   P2 -->|a three-level mock tree and<br/>one approved small live tree| P3
   P3 -->|operator runs it daily| P4
 ```
@@ -438,5 +441,15 @@ flowchart TD
 | 4 | A stronger isolation mode and the lenses that were deferred | A review of real approvals: how many fired, how many were denied |
 
 Phase 1 comes first because every limit in [SAFETY.md](SAFETY.md) can be built and tested on a single agent. Spawning is added only on top of limits that already hold.
+
+**Milestone: a full adversarial review of the whole safety layer, before the first real mission on a real repository.** During the build each piece got at most one review; from worktree preparation on, pieces are built without a review round of their own, so this one covers everything together, by fresh reviewers given the code and the threat model in [SAFETY.md](SAFETY.md), each finding run again by a verifier. It covers:
+
+- the tool rules: paths, secrets, the files that decide how the repository behaves, and the shell reading;
+- the strict shell check;
+- the `git add` check against what git would stage;
+- worktree preparation: the include copy, the setup command and the ports;
+- the four fixes from the strict check's review that have not been attacked since: patterns in an option's value or in grep's search slot, `git add` after an earlier command on the same line changed files, ignore rules only the operator's global git config names, and names listed from a subfolder.
+
+Its real holes are fixed and the rest recorded in SAFETY.md before any real mission runs, including the minimal live run of phase 1's proof.
 
 The verification rules in `AGENTS.md` apply throughout: recorded end-to-end tests with realistic, messy output; every rejection says what to fix; one bad agent never fails the mission; an independent review before merging; no live run without approval and an estimate.
