@@ -8,3 +8,4 @@ export { memoryTrace, type TraceEntry, type TraceEvent, type TraceSink } from ".
 export { runAgent, type AgentLimits, type AgentOutcome, type AgentState, type AgentTask, type AgentUsage } from "./run-agent.js";
 export { decide, policyGate, type AskRequest, type PolicyContext, type RiskClass, type Verdict } from "./policy.js";
 export { runMission, type MissionEnding, type MissionRequest, type MissionResult } from "./mission.js";
+export { EnvironmentError, agentEnvironment, agentGitConfig, type AgentEnvironmentOptions } from "./environment.js";
