@@ -6,4 +6,5 @@ export { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentRun, type AgentStart
 export { demonstrationScript, mockDriver, type MockOptions, type MockStep, type TurnUsage } from "./mock-driver.js";
 export { memoryTrace, type TraceEntry, type TraceEvent, type TraceSink } from "./trace.js";
 export { runAgent, type AgentLimits, type AgentOutcome, type AgentState, type AgentTask, type AgentUsage } from "./run-agent.js";
+export { decide, policyGate, type AskRequest, type PolicyContext, type RiskClass, type Verdict } from "./policy.js";
 export { runMission, type MissionEnding, type MissionRequest, type MissionResult } from "./mission.js";
