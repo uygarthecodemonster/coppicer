@@ -537,7 +537,7 @@ describe("file tools", () => {
       ["/etc/passwd", "deny file.outside"],
       [path.join(os.homedir(), "notes.txt"), "deny file.outside"],
       // A network path on Windows; elsewhere backslashes are ordinary characters in a name inside the worktree.
-      ...(WINDOWS ? [["\\\\server\\share\\x", "deny file.outside"] as [string, string]] : []),
+      ["\\\\server\\share\\x", WINDOWS ? "deny file.outside" : "allow file.read"],
     ], (target) => file("Read", target))).toEqual([]);
     expect(shown(file("Write", path.join(root, "x.txt"), { content: "x" }))).toBe("deny file.outside");
     expect(shown(file("NotebookEdit", "/tmp/a.ipynb", { new_source: "x" }))).toBe("deny file.outside");
