@@ -26,7 +26,10 @@ export type DriverEvent =
   | { type: "text"; text: string }
   /** A tool call after the gate's decision: it ran, was refused by the gate, or was allowed and then failed. */
   | { type: "tool"; call: ToolCall; outcome: "ran" | "denied" | "failed"; detail: string }
-  /** One model response, with what it used. Dollars are an estimate at API prices. */
+  /**
+   * One model response, with what it used. Dollars are an estimate at API prices; an engine that is told the cost
+   * only when a run ends prices each response itself, because the caller's spend cap is checked after every one.
+   */
   | { type: "turn"; inputTokens: number; outputTokens: number; costUsd: number }
   /**
    * Last event of a run. `turn_ended`: the agent stopped by itself and waits for a message. `turn_limit` and
@@ -50,8 +53,11 @@ export type AgentStart = {
 
 export type AgentRun = {
   events: AsyncIterable<DriverEvent>;
-  /** Ends the turn so the session can be resumed. Safe to call more than once, and after the run has ended. */
-  interrupt: () => void;
+  /**
+   * Ends the turn so the session can be resumed. Safe to call more than once, and after the run has ended. An engine
+   * may answer later; the caller does not wait for it, and a failure to interrupt must not take the caller down.
+   */
+  interrupt: () => void | Promise<void>;
 };
 
 export interface AgentDriver {

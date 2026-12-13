@@ -73,6 +73,8 @@ describe("an agent that does its work and reports", () => {
   it("can report blocked or failed with work left uncommitted", async () => {
     const blocked = await go([{ do: "write", file: "half.ts", content: "x\n" }, { do: "report", input: { status: "blocked", summary: "The schema I need is not merged yet." } }]);
     expect(blocked.outcome).toMatchObject({ state: "blocked", reason: "It reported blocked." });
+    const failed = await go([{ do: "write", file: "other.ts", content: "x\n" }, { do: "report", input: { status: "failed", summary: "Two tests still fail.", checks: ["pnpm test: failed"] } }]);
+    expect(failed.outcome).toMatchObject({ state: "failed", reason: "It reported failed.", report: { checks: [{ outcome: "failed" }] } });
   });
 
   it("gets no further tool call after its report", async () => {
@@ -132,6 +134,30 @@ describe("a report that is not in order", () => {
     expect(run(repoPath, "ls-tree", "--name-only", BRANCH).split(/\r?\n/)).toEqual(["README.md", "notes.md", "refunds.ts"]);
   });
 
+  it("lists every uncommitted file, also those in a folder git has never seen", async () => {
+    const { events } = await go([
+      { do: "write", file: "newpkg/a.ts", content: "x\n" }, { do: "write", file: "newpkg/deep/b.ts", content: "y\n" },
+      { do: "report", input: goodReport, otherwise: [{ do: "report", input: { status: "blocked", summary: "Not sure these belong." } }] },
+    ]);
+    expect(of(events, "report_refused")[0].problems).toEqual(["2 files are not committed: newpkg/a.ts, newpkg/deep/b.ts. Commit what belongs to your work and remove the rest, then report again."]);
+  });
+
+  it("cannot make a failed check disappear by leaving it out of the next report", async () => {
+    const failing = { status: "done", summary: "Added it.", checks: ["pnpm test: passed", { command: "pnpm lint", outcome: "failed" }] };
+    const silent = { status: "done", summary: "Added it.", checks: ["pnpm test: passed"] };
+    const honest = { status: "done", summary: "Added it, lint aside.", checks: ["pnpm test: passed"], gaps: [{ piece: "Lint errors in refunds.ts", why: "The rule conflicts with the generated client." }] };
+    const { outcome, events } = await go([{ do: "report", input: failing, otherwise: [{ do: "report", input: silent, otherwise: [{ do: "report", input: honest }] }] }]);
+
+    expect(of(events, "report_refused").map((event) => event.problems)).toEqual([
+      [`You reported "done", but the check "pnpm lint" failed. Fix it and report it as passed, or report "failed", or describe what does not work under gaps and leave this check out.`],
+      [`An earlier report of yours said the check "pnpm lint" failed. Show it as passed under checks, or describe what does not work under gaps.`],
+    ]);
+    expect(outcome).toMatchObject({ state: "done", report: { gaps: [{ piece: "Lint errors in refunds.ts" }] } });
+
+    const fixed = await go([{ do: "report", input: failing, otherwise: [{ do: "report", input: { status: "done", summary: "Fixed lint.", checks: ["PNPM LINT: passed"] } }] }]);
+    expect(fixed.outcome.state).toBe("done");
+  });
+
   it("is refused when the agent has left its branch, and says how to get back", async () => {
     // The mock does not carry Bash out, so the gate plays git for these two calls.
     const gate = async (call: ToolCall): Promise<GateDecision> => {
@@ -165,6 +191,17 @@ describe("an agent that stops without reporting", () => {
     expect(outcome.state).toBe("done");
     expect(kinds(events)).toEqual(["session_started", "said", "usage", "reminded", "session_started", "reported", "tool:mcp__conductor__report_result:ran", "usage", "ended"]);
     expect(of(events, "session_started").map((event) => event.resumed)).toEqual([false, true]);
+  });
+
+  it("is told again what was wrong with its report, and the reason says so when it never fixes it", async () => {
+    const prompts: string[] = [];
+    const inner = mockDriver({ script: () => [{ do: "write", file: "a.ts", content: "x\n" }, { do: "report", input: goodReport }] });
+    const listening: AgentDriver = { name: "listening", start: (request) => (prompts.push(request.prompt), inner.start(request)) };
+    const { outcome } = await go([], { driver: listening });
+
+    const problem = "1 file is not committed: a.ts. Commit what belongs to your work and remove the rest, then report again.";
+    expect(prompts.slice(1)).toEqual(Array.from({ length: 2 }, () => `Your report was not accepted, so your work is not recorded as finished. Fix this and call report_result again:\n- ${problem}\nIf you cannot, call it with status "blocked" or "failed" and say why.`));
+    expect(outcome).toMatchObject({ state: "failed", report: null, reason: `It stopped 3 times without a report that could be accepted. Its last one was refused: ${problem}` });
   });
 
   it("is given up on after two reminders, as failed and without a report", async () => {
@@ -201,6 +238,26 @@ describe("an agent that reaches a cap", () => {
     expect(Date.now() - startedAt).toBeLessThan(10_000);
     expect(outcome).toMatchObject({ state: "stuck", reason: "It reached its time cap (300 ms of work). It had not reported." });
     expect(outcome.usage.runningMs).toBeGreaterThanOrEqual(250);
+  });
+
+  it("is ended at its time cap while the check that decides on a call is still deciding", async () => {
+    const startedAt = Date.now();
+    const slowGate = () => new Promise<GateDecision>((resolve) => setTimeout(() => resolve({ allow: true }), 30_000).unref());
+    const { outcome, events } = await go([{ do: "write", file: "late.ts", content: "x\n" }, { do: "report", input: goodReport }], { gate: slowGate, limits: { ...ROOMY, runningMs: 300 } });
+    expect(Date.now() - startedAt).toBeLessThan(10_000);
+    expect(outcome).toMatchObject({ state: "stuck", reason: "It reached its time cap (300 ms of work). It had not reported." });
+    expect(of(events, "tool")).toMatchObject([{ name: "Write", outcome: "denied", detail: "This agent has reached a cap and is being stopped." }]);
+    expect(fs.existsSync(path.join(lead.path, "late.ts"))).toBe(false);
+  });
+
+  it("refuses limits that are not positive numbers, instead of running without a bound", async () => {
+    for (const [name, value] of [["runningMs", Infinity], ["turns", 0], ["tokens", Number.NaN], ["usd", -1]] as const) {
+      const { outcome, events } = await go([said("x")], { limits: { ...ROOMY, [name]: value } });
+      expect(outcome, name).toMatchObject({ state: "failed", sessionId: null, reason: `The limits given to this agent are not valid (${name}: ${String(value)}). Each of turns, tokens, usd and runningMs must be a positive number.` });
+      expect(kinds(events)).toEqual(["ended"]);
+    }
+    // A cap longer than a timer can hold is a long cap, not an instant one.
+    expect((await go([{ do: "report", input: goodReport }], { limits: { ...ROOMY, runningMs: 2 ** 40 } })).outcome.state).toBe("done");
   });
 
   it("keeps what it committed before the cap", async () => {
@@ -243,12 +300,49 @@ describe("stopping an agent and resuming it", () => {
     expect(fs.existsSync(path.join(lead.path, "b.ts"))).toBe(false);
   });
 
+  it("stops while the check that decides on a call is still deciding, and the call does not happen", async () => {
+    const stop = new AbortController();
+    const startedAt = Date.now();
+    const slowGate = () => {
+      setTimeout(() => stop.abort(), 50);
+      return new Promise<GateDecision>((resolve) => setTimeout(() => resolve({ allow: true }), 30_000).unref());
+    };
+    const { outcome, events } = await go([{ do: "write", file: "late.ts", content: "x\n" }, { do: "report", input: goodReport }], { gate: slowGate, signal: stop.signal });
+    expect(Date.now() - startedAt).toBeLessThan(10_000);
+    expect(outcome.state).toBe("stopped");
+    expect(of(events, "tool")).toMatchObject([{ name: "Write", outcome: "denied", detail: "This agent has been stopped." }]);
+    expect(fs.existsSync(path.join(lead.path, "late.ts"))).toBe(false);
+  });
+
+  it("does not count a report that arrives after the stop", async () => {
+    const stop = new AbortController();
+    const answers: string[] = [];
+    // An engine that is slow to notice the interrupt and still delivers the agent's report.
+    const deaf: AgentDriver = {
+      name: "deaf",
+      start: (request) => ({
+        interrupt: () => undefined,
+        events: (async function* () {
+          yield { type: "session", sessionId: "s-1", credential: "none" } as const;
+          stop.abort();
+          answers.push((await request.tools.report_result(goodReport)).text);
+          yield { type: "end", reason: "interrupted" } as const;
+        })(),
+      }),
+    };
+    const { outcome, events } = await go([], { driver: deaf, signal: stop.signal });
+    expect(answers).toEqual(["This agent has been stopped."]);
+    expect(outcome).toMatchObject({ state: "stopped", report: null });
+    expect(of(events, "reported")).toEqual([]);
+  });
+
   it("carries on in the same session, and counts what it had already used", async () => {
     const { driver, first } = await stoppedAfterFirstCommit();
     const { outcome, events } = await go(script, { driver, resume: { sessionId: first.sessionId!, usage: first.usage, message: "Carry on." } });
     expect(outcome).toMatchObject({ state: "done", sessionId: "mock-1", usage: { turns: 5 } });
     expect(of(events, "session_started")).toMatchObject([{ sessionId: "mock-1", resumed: true }]);
-    expect(outcome.usage.runningMs).toBeGreaterThanOrEqual(first.usage.runningMs);
+    expect(first.usage.runningMs).toBeGreaterThan(0);
+    expect(outcome.usage.runningMs).toBeGreaterThan(first.usage.runningMs);
     expect(run(repoPath, "log", "--format=%s", BRANCH).split(/\r?\n/)).toEqual(["b", "a", "first commit"]);
   });
 
@@ -313,6 +407,33 @@ describe("an engine that fails", () => {
     const { outcome, events } = await go([], { driver: absent });
     expect(outcome).toMatchObject({ state: "failed", sessionId: null, reason: "The engine could not be started: the engine's program was not found" });
     expect(kinds(events)).toEqual(["ended"]);
+  });
+
+  it("is not taken down by an engine whose interrupt fails", async () => {
+    const stubborn: AgentDriver = {
+      name: "stubborn",
+      start: () => {
+        let wake: () => void = () => undefined;
+        const interrupted = new Promise<void>((resolve) => { wake = resolve; });
+        return {
+          interrupt: () => { wake(); return Promise.reject(new Error("interrupt is not supported")); },
+          events: (async function* () {
+            yield { type: "session", sessionId: "s-1", credential: "none" } as const;
+            await interrupted;
+            yield { type: "end", reason: "interrupted" } as const;
+          })(),
+        };
+      },
+    };
+    const { outcome } = await go([], { driver: stubborn, limits: { ...ROOMY, runningMs: 200 } });
+    expect(outcome).toMatchObject({ state: "stuck", reason: "It reached its time cap (200 ms of work). It had not reported." });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  it("refuses the call when the check that decides gives no usable answer", async () => {
+    const { events } = await go([{ do: "write", file: "a.ts", content: "x\n" }, { do: "report", input: { status: "blocked", summary: "Writes are refused." } }], { gate: (async () => undefined) as unknown as AgentTask["gate"] });
+    expect(of(events, "tool")[0]).toMatchObject({ outcome: "denied", detail: "The call was refused: the check that decides on it gave no answer." });
+    expect(fs.existsSync(path.join(lead.path, "a.ts"))).toBe(false);
   });
 
   it("keeps the report of an agent whose engine fails after it reported", async () => {
