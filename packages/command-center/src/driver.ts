@@ -11,7 +11,13 @@
 /** The prefix of the tools Conductor itself gives an agent, as the engine names them. */
 export const CONDUCTOR_TOOL_PREFIX = "mcp__conductor__";
 
-export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
+export type ToolCall = {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  /** Where the session's shell is, when the engine knows. A `cd` in one command carries over to the next. */
+  cwd?: string;
+};
 
 /**
  * A refusal carries the reason the agent is shown, so it can do something else. `rule` names the rule that

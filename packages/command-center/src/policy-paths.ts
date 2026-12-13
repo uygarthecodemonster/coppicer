@@ -46,12 +46,31 @@ export function secretKind(file: string): string | null {
   return null;
 }
 
-/** Why changing this path, given relative to the worktree, would change how the repository behaves, or null. */
+/**
+ * Whether a pattern for file names is one that picks out secret files, such as *.pem or .env* or a list in braces of such endings. A pattern
+ * that matches everything matches them too; this is about a search aimed at them.
+ */
+export function secretPattern(pattern: string): string | null {
+  const group = /\{([^{}]*)\}/.exec(pattern);
+  const variants = group ? group[1].split(",").map((choice) => pattern.replace(group[0], choice)) : [pattern];
+  for (const variant of variants) {
+    const what = secretKind(variant) ?? secretKind(variant.replace(/[*?]/g, ""));
+    if (what) return what;
+  }
+  return null;
+}
+
+/**
+ * Why changing this path, given relative to the worktree, would change how the repository behaves, or null. The
+ * names count at any depth, so that a folder cannot be prepared somewhere else and moved into place.
+ */
 export function protectedKind(relative: string): string | null {
   const segments = parts(relative);
   if (segments.includes(".git")) return "git's own files";
   if (segments.some((segment) => HOOK_FOLDERS.has(segment))) return "git hooks";
-  if (segments[0] === ".github" && segments[1] === "workflows") return "a CI workflow";
+  const hosting = segments.indexOf(".github");
+  if (hosting >= 0 && segments[hosting + 1] === "workflows") return "a CI workflow";
+  if (hosting >= 0 && hosting === segments.length - 1) return "the folder that holds the CI workflows";
   if (segments.some((segment) => CI_FOLDERS.has(segment)) || CI_FILES.has(segments.at(-1) ?? "")) return "a CI workflow";
   if (segments.some((segment) => AGENT_SETTINGS.has(segment))) return "agent settings";
   if (segments.at(-1) === ".gitmodules") return "the list of submodules, which names remotes";
@@ -60,14 +79,16 @@ export function protectedKind(relative: string): string | null {
 
 /**
  * Judges one path for reading or for writing. `raw` is as the agent wrote it, relative paths against `cwd`.
- * The order is fixed: a path outside the worktree is reported as outside, whatever else it is.
+ * The order is fixed: a secret is reported as a secret wherever it is, then what is outside the worktree as outside.
  */
 export function inspectPath(raw: string, cwd: string, worktree: string, use: "read" | "write"): PathFinding {
   if (raw.trim() === "" || raw.includes("\0")) return { kind: "malformed", why: "it is empty or holds a character no file name has" };
   // On Windows a colon after the drive letter names a hidden stream of a file, which no check here would see.
   if (process.platform === "win32" && raw.replace(/^[A-Za-z]:/, "").includes(":")) return { kind: "malformed", why: "it has a colon in it, which on Windows names a hidden stream of a file" };
+  // A tool may trim a path or put the home folder in place of ~ before it opens the file. Neither is guessed at.
+  if (raw !== raw.trim()) return { kind: "malformed", why: "it starts or ends with a space" };
+  if (raw.startsWith("~")) return secretKind(raw) ? { kind: "secret", resolved: raw, what: secretKind(raw)! } : { kind: "outside", resolved: raw };
   const resolved = path.resolve(cwd, raw);
-  if (!isInside(resolved, worktree)) return { kind: "outside", resolved };
 
   // As written, and as the file system resolves it: through links, and from the short names Windows keeps for
   // folders (GITHUB~1), as far as the path exists.
@@ -76,6 +97,7 @@ export function inspectPath(raw: string, cwd: string, worktree: string, use: "re
     const what = secretKind(view);
     if (what) return { kind: "secret", resolved, what };
   }
+  if (!isInside(resolved, worktree)) return { kind: "outside", resolved };
   if (use === "write") {
     for (const [view, base] of views) {
       const what = protectedKind(path.relative(base, view));
