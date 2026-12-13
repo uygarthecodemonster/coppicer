@@ -134,11 +134,11 @@ describe("preparing a worktree", () => {
     await listenOn(41_300);
     const result = await prepareWorktree(request({
       ports: { from: 41_300, to: 41_310 },
-      setupCommand: "node -e \"require('fs').writeFileSync('setup.txt', process.env.CONDUCTOR_AGENT_PORT + ' ' + (process.env.ANTHROPIC_API_KEY ?? 'no key'))\"",
+      setupCommand: "node -e \"require('fs').writeFileSync('setup.txt', process.env.COPPICER_AGENT_PORT + ' ' + (process.env.ANTHROPIC_API_KEY ?? 'no key'))\"",
     }));
     expect(result).toMatchObject({ ready: true, copied: ["config/settings.local.json"], notes: [], port: 41_301, setup: { state: "passed" } });
-    expect(result.env.CONDUCTOR_AGENT_PORT).toBe("41301");
-    expect(result.summary).toMatch(/^Conductor prepared the worktree: it copied 1 included file, ran node -e .*, gave the agent port 41301\.$/);
+    expect(result.env.COPPICER_AGENT_PORT).toBe("41301");
+    expect(result.summary).toMatch(/^Coppicer prepared the worktree: it copied 1 included file, ran node -e .*, gave the agent port 41301\.$/);
     expect(fs.readFileSync(path.join(lead.path, "setup.txt"), "utf8")).toBe("41301 no key");
   });
 
@@ -146,7 +146,7 @@ describe("preparing a worktree", () => {
     const { request } = await project();
     const result = await prepareWorktree(request({ setupCommand: "node -e \"console.error('ERR_PNPM_NO_OFFLINE_TARBALL left-pad'); process.exit(1)\"" }));
     expect(result.ready).toBe(false);
-    expect(result.summary).toBe("Conductor could not prepare the worktree. Conductor ran node -e \"console.error('ERR_PNPM_NO_OFFLINE_TARBALL left-pad'); process.exit(1)\" in the worktree and it failed (exit 1). Its last line: \"ERR_PNPM_NO_OFFLINE_TARBALL left-pad\".");
+    expect(result.summary).toBe("Coppicer could not prepare the worktree. Coppicer ran node -e \"console.error('ERR_PNPM_NO_OFFLINE_TARBALL left-pad'); process.exit(1)\" in the worktree and it failed (exit 1). Its last line: \"ERR_PNPM_NO_OFFLINE_TARBALL left-pad\".");
   });
 
   it("holds the setup command when the branch changed what defines it", async () => {
@@ -169,6 +169,6 @@ describe("preparing a worktree", () => {
   it("keeps the port it gave before when the worktree is prepared again", async () => {
     const { request } = await project();
     const result = await prepareWorktree(request({ port: 41_400, include: [] }));
-    expect(result).toMatchObject({ ready: true, port: 41_400, summary: "Conductor prepared the worktree: it gave the agent port 41400." });
+    expect(result).toMatchObject({ ready: true, port: 41_400, summary: "Coppicer prepared the worktree: it gave the agent port 41400." });
   });
 });

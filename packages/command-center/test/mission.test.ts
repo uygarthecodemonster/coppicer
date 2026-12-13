@@ -10,8 +10,8 @@ import { scratchRepositories } from "./scratch.js";
 
 const { run, fresh } = scratchRepositories("mission");
 
-const BRANCH = "conductor/m-7f3a/team";
-const VERIFIED = "Conductor checked that the work is committed on the branch; it has not run the project's checks itself.";
+const BRANCH = "coppicer/m-7f3a/team";
+const VERIFIED = "Coppicer checked that the work is committed on the branch; it has not run the project's checks itself.";
 let place: MissionPlace;
 
 const mission = (steps: MockStep[] | null, overrides: Partial<MissionRequest> = {}) => runMission({
@@ -94,7 +94,7 @@ describe("a mission of one agent", () => {
     expect(crashed.account).toBe(`Not completed. The engine failed before the agent reported: connection reset by peer 1 commit on ${BRANCH} changes 2 files.`);
     place = { ...place, missionRef: "m-0e47" };
     const silent = await mission([{ do: "say", text: "Looks fine to me." }]);
-    expect(silent).toMatchObject({ ending: "not_completed", account: "Not completed. It stopped 3 times without calling report_result, so there is no report. Nothing was committed to conductor/m-0e47/team." });
+    expect(silent).toMatchObject({ ending: "not_completed", account: "Not completed. It stopped 3 times without calling report_result, so there is no report. Nothing was committed to coppicer/m-0e47/team." });
   });
 
   it("gives its own reason, not the lead's words, when the run did not end the way the lead said", async () => {
@@ -137,13 +137,13 @@ describe("a mission of one agent", () => {
       },
     });
     expect(result).toMatchObject({ ending: "not_completed", commits: 0, filesChanged: [], lead: { state: "failed" } });
-    expect(result.account).toMatch(new RegExp(`^Not completed\\. The engine failed before the agent reported: connection reset by peer Also, Conductor could not read ${BRANCH} or the lead's worktree afterwards \\(.+\\), so what the mission produced is unknown\\.$`));
+    expect(result.account).toMatch(new RegExp(`^Not completed\\. The engine failed before the agent reported: connection reset by peer Also, Coppicer could not read ${BRANCH} or the lead's worktree afterwards \\(.+\\), so what the mission produced is unknown\\.$`));
   });
 
   it("runs in mock mode with no script and no keys, and says that no real work was done", async () => {
     const result = await mission(null);
-    expect(result).toMatchObject({ ending: "complete_with_gaps", commits: 1, filesChanged: ["conductor-mock-note.md"], gaps: [{ piece: "The goal itself" }] });
-    expect(run(place.repoPath, "show", `${BRANCH}:conductor-mock-note.md`)).toContain("Move refunds to the new adapter.");
+    expect(result).toMatchObject({ ending: "complete_with_gaps", commits: 1, filesChanged: ["coppicer-mock-note.md"], gaps: [{ piece: "The goal itself" }] });
+    expect(run(place.repoPath, "show", `${BRANCH}:coppicer-mock-note.md`)).toContain("Move refunds to the new adapter.");
     expect(result.lead?.report?.summary).toContain("no model ran");
   });
 
@@ -166,10 +166,10 @@ describe("the project's check at the end of a mission", () => {
   };
   const done = { do: "report", input: { status: "done", summary: "Moved refunds.", checks: ["pnpm test: passed"] } } as const;
 
-  it("accepts done when the check passes, and says Conductor ran it", async () => {
+  it("accepts done when the check passes, and says Coppicer ran it", async () => {
     const result = await mission([...work, done], { check: withCheck("console.log('ok');\n") });
     expect(result.ending).toBe("complete");
-    expect(result.account).toBe(`Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files. Conductor checked that the work is committed on the branch. Conductor ran node check.cjs in the worktree and it passed.`);
+    expect(result.account).toBe(`Complete. The lead reported done with nothing left out. 1 commit on ${BRANCH} changes 2 files. Coppicer checked that the work is committed on the branch. Coppicer ran node check.cjs in the worktree and it passed.`);
     expect(result.check?.state).toBe("passed");
   });
 
@@ -177,7 +177,7 @@ describe("the project's check at the end of a mission", () => {
     const check = withCheck("const fs = require('fs');\nif (fs.existsSync('src/refunds.ts')) { console.error('FAIL refunds: expected 2, got 1'); process.exit(1); }\n");
     const result = await mission([...work, done], { check });
     expect(result.ending).toBe("not_completed");
-    expect(result.account).toBe(`Not completed. The lead reported done, but the check did not agree. Conductor ran node check.cjs in the worktree and it failed (exit 1). Its last line: "FAIL refunds: expected 2, got 1". 1 commit on ${BRANCH} changes 2 files.`);
+    expect(result.account).toBe(`Not completed. The lead reported done, but the check did not agree. Coppicer ran node check.cjs in the worktree and it failed (exit 1). Its last line: "FAIL refunds: expected 2, got 1". 1 commit on ${BRANCH} changes 2 files.`);
   });
 
   it("holds the check when the lead changed what defines it, and does not call the work complete", async () => {
@@ -190,7 +190,7 @@ describe("the project's check at the end of a mission", () => {
     ], { check });
     expect(result.ending).toBe("not_completed");
     expect(result.check).toMatchObject({ state: "held", changedDefinitions: ["package.json"] });
-    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Conductor did not run node check.cjs: the agent changed package.json, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
+    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Coppicer did not run node check.cjs: the agent changed package.json, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
   });
 
   it("says the work is not checked, not that the check disagreed, when the check did not finish", async () => {
@@ -243,7 +243,7 @@ describe("preparing the lead's worktree", () => {
     });
     expect(result).toMatchObject({ ending: "complete", preparation: { ready: true, copied: ["config/settings.local.json"] } });
     const port = result.preparation!.port!;
-    expect(brief).toContain(`- Port ${port} is yours for a dev server (CONDUCTOR_AGENT_PORT).`);
+    expect(brief).toContain(`- Port ${port} is yours for a dev server (COPPICER_AGENT_PORT).`);
     expect(brief).toMatch(/Preparing this worktree left something out; work around it or list it under gaps:\n  - config\/missing\.local\.json was not copied: there is no such file in /);
   });
 
@@ -256,7 +256,7 @@ describe("preparing the lead's worktree", () => {
     });
     expect(started).toBe(false);
     expect(result).toMatchObject({ ending: "not_completed", lead: null, commits: 0 });
-    expect(result.account).toBe(`Not completed. Conductor could not prepare the worktree. Conductor ran node -e "console.error('ERR_PNPM_NO_OFFLINE_TARBALL dep'); process.exit(1)" in the worktree and it failed (exit 1). Its last line: "ERR_PNPM_NO_OFFLINE_TARBALL dep". The lead was not started. Nothing was committed to ${BRANCH}.`);
+    expect(result.account).toBe(`Not completed. Coppicer could not prepare the worktree. Coppicer ran node -e "console.error('ERR_PNPM_NO_OFFLINE_TARBALL dep'); process.exit(1)" in the worktree and it failed (exit 1). Its last line: "ERR_PNPM_NO_OFFLINE_TARBALL dep". The lead was not started. Nothing was committed to ${BRANCH}.`);
   });
 
   it("checks the branch on dependencies and settings prepared afresh, not on ones the lead changed in place", async () => {
@@ -269,13 +269,13 @@ describe("preparing the lead's worktree", () => {
     ].join("\n"));
     const result = await mission([
       ...work,
-      // Ignored, so never on the branch, but present when the check runs unless Conductor clears them.
+      // Ignored, so never on the branch, but present when the check runs unless Coppicer clears them.
       { do: "write", file: "node_modules/dep/index.js", content: "changed by the lead" },
       { do: "write", file: "node_modules/planted.js", content: "planted" },
       { do: "write", file: "config/settings.local.json", content: "changed by the lead" },
       done,
     ], { check, prepare });
-    expect(result.check?.summary).toBe("Conductor ran node check.cjs in the worktree and it passed.");
+    expect(result.check?.summary).toBe("Coppicer ran node check.cjs in the worktree and it passed.");
     expect(result.ending).toBe("complete");
   });
 
@@ -288,7 +288,7 @@ describe("preparing the lead's worktree", () => {
       done,
     ], { check, prepare: { ...prepare, setupCommand: "node setup.cjs" } });
     expect(result.check).toMatchObject({ state: "held", changedDefinitions: ["setup.cjs"] });
-    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Conductor did not run node check.cjs: the worktree could not be prepared for it first. Conductor did not run node setup.cjs: the agent changed setup.cjs, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
+    expect(result.account).toBe(`Not completed. The lead reported done, but the work is not checked yet. Coppicer did not run node check.cjs: the worktree could not be prepared for it first. Coppicer did not run node setup.cjs: the agent changed setup.cjs, which decides what it does, so it waits for your approval. 1 commit on ${BRANCH} changes 3 files.`);
     expect(fs.existsSync(path.join(result.worktree, "ran.txt"))).toBe(false);
   });
 });

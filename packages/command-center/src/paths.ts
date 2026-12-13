@@ -54,6 +54,6 @@ export function canonicalThrough(p: string): string {
 /** Whether `child` is `parent` or lies inside it. `child` may not exist yet, so its existing ancestor is resolved. */
 export function isInside(child: string, parent: string): boolean {
   const relative = path.relative(canonical(parent), canonicalThrough(child));
-  // A folder whose own name begins with two dots ("..conductor") is inside; only ".." itself leads out.
+  // A folder whose own name begins with two dots ("..coppicer") is inside; only ".." itself leads out.
   return relative === "" || !(relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative));
 }

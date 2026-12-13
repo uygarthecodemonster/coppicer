@@ -9,7 +9,7 @@ import { afterAll, beforeAll } from "vitest";
  * hooks, identity) is kept out, so the tests behave the same on every machine and never touch it.
  */
 export function scratchRepositories(label: string) {
-  const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `conductor-${label}-`)));
+  const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), `coppicer-${label}-`)));
   const saved: Record<string, string | undefined> = {};
   const isolated: Record<string, string> = {
     GIT_CONFIG_GLOBAL: path.join(scratch, "empty-gitconfig"),

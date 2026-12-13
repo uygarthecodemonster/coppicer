@@ -10,7 +10,7 @@ import { scratchRepositories } from "./scratch.js";
 
 const { run, fresh } = scratchRepositories("run-agent");
 
-const BRANCH = "conductor/m-7f3a/team";
+const BRANCH = "coppicer/m-7f3a/team";
 const ROOMY: AgentLimits = { turns: 40, tokens: 1_000_000, usd: 5, runningMs: 60_000 };
 const allow = async (): Promise<GateDecision> => ({ allow: true });
 const goodReport = { status: "done", summary: "Added the refunds adapter.", checks: ["pnpm test: passed"] };
@@ -52,7 +52,7 @@ describe("an agent that does its work and reports", () => {
     expect(outcome.usage.costUsd).toBeCloseTo(0.08, 10);
     expect(kinds(events)).toEqual([
       "session_started", "said", "usage", "tool:Write:ran", "usage", "tool:Bash:ran", "usage",
-      "reported", "tool:mcp__conductor__report_result:ran", "usage", "ended",
+      "reported", "tool:mcp__coppicer__report_result:ran", "usage", "ended",
     ]);
     expect(events.every((event) => event.agent === "lead" && typeof event.at === "number")).toBe(true);
     expect(events.at(-1)).toMatchObject({ kind: "ended", state: "done", reason: "It reported done." });
@@ -82,7 +82,7 @@ describe("an agent that does its work and reports", () => {
     expect(outcome.state).toBe("done");
     expect(of(events, "tool").slice(1)).toMatchObject([
       { name: "Write", outcome: "denied", detail: "You have reported, so this session is over. Do not call more tools." },
-      { name: "mcp__conductor__report_result", outcome: "denied" },
+      { name: "mcp__coppicer__report_result", outcome: "denied" },
     ]);
     expect(fs.existsSync(path.join(lead.path, "late.ts"))).toBe(false);
     expect(of(events, "reported")).toHaveLength(1);
@@ -112,7 +112,7 @@ describe("an action that is not allowed", () => {
 
     expect(of(events, "tool")[0]).toMatchObject({ name: "Write", outcome: "denied", detail: "The call was refused because the check that decides on it failed (policy file unreadable)." });
     expect(fs.existsSync(path.join(lead.path, "src", "refunds.ts"))).toBe(false);
-    // Conductor's own tool does not go through the project's gate, so the agent can still say what happened.
+    // Coppicer's own tool does not go through the project's gate, so the agent can still say what happened.
     expect(outcome.state).toBe("blocked");
   });
 });
@@ -127,7 +127,7 @@ describe("a report that is not in order", () => {
 
     expect(of(events, "report_refused")).toMatchObject([{ problems: ["2 files are not committed: notes.md, refunds.ts. Commit what belongs to your work and remove the rest, then report again."] }]);
     expect(of(events, "tool")[2]).toMatchObject({
-      name: "mcp__conductor__report_result", outcome: "failed",
+      name: "mcp__coppicer__report_result", outcome: "failed",
       detail: "Report not accepted. Fix this and call report_result again:\n- 2 files are not committed: notes.md, refunds.ts. Commit what belongs to your work and remove the rest, then report again.",
     });
     expect(outcome.state).toBe("done");
@@ -189,7 +189,7 @@ describe("an agent that stops without reporting", () => {
   it("is reminded, and its report then counts", async () => {
     const { outcome, events } = await go([said("All done, I think."), { do: "end_turn" }, { do: "report", input: goodReport }]);
     expect(outcome.state).toBe("done");
-    expect(kinds(events)).toEqual(["session_started", "said", "usage", "reminded", "session_started", "reported", "tool:mcp__conductor__report_result:ran", "usage", "ended"]);
+    expect(kinds(events)).toEqual(["session_started", "said", "usage", "reminded", "session_started", "reported", "tool:mcp__coppicer__report_result:ran", "usage", "ended"]);
     expect(of(events, "session_started").map((event) => event.resumed)).toEqual([false, true]);
   });
 
@@ -469,7 +469,7 @@ describe("the trace of tool calls", () => {
       ["Bash", "denied", "git.remote"],
       // A gate that names no rule leaves none in the trace.
       ["Glob", "ran", undefined],
-      ["mcp__conductor__report_result", "ran", "conductor.tool"],
+      ["mcp__coppicer__report_result", "ran", "coppicer.tool"],
       ["Read", "denied", "run.reported"],
     ]);
   });

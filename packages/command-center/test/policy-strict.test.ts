@@ -117,7 +117,7 @@ describe("the strict shell check", () => {
       ["git commit -F msg.txt", "ask shell.unrecognised"],
       ["git diff --no-index src/a.ts src/b.ts", "ask shell.unrecognised"],
       ["git add ':/src'", "ask shell.unrecognised"],
-      ["git merge conductor/m-7f3a/api", "ask shell.unrecognised"],
+      ["git merge coppicer/m-7f3a/api", "ask shell.unrecognised"],
       ["git cherry-pick abc123", "ask shell.unrecognised"],
       ["git revert HEAD", "ask shell.unrecognised"],
       ["git config get user.name", "ask shell.unrecognised"],

@@ -27,7 +27,7 @@ export class WorktreeError extends Error {
 export type MissionPlace = {
   /** The operator's checkout of the project. */
   repoPath: string;
-  /** CONDUCTOR_HOME. */
+  /** COPPICER_HOME. */
   home: string;
   projectSlug: string;
   /** The mission's short id, for example m-7f3a. */
@@ -53,7 +53,7 @@ export type MissionWorktree = {
   /** The branch checked out there now, or null when the agent left HEAD detached. */
   branch: string | null;
   head: string;
-  /** False when the agent has switched away from the branch Conductor gave it. */
+  /** False when the agent has switched away from the branch Coppicer gave it. */
   onOwnBranch: boolean;
 };
 
@@ -122,7 +122,7 @@ export type ArchivedWorktree = {
 
 /**
  * Removes an agent's worktree and keeps its branch. Work the branch does not hold is first saved under
- * refs/conductor/snapshots/: uncommitted and untracked files as a commit on top of what the agent had checked out,
+ * refs/coppicer/snapshots/: uncommitted and untracked files as a commit on top of what the agent had checked out,
  * and commits the agent made off its branch (a detached HEAD, an unfinished rebase) as they are. Files the project
  * ignores (dependency folders, build output) are not saved. The branch and the agent's own index are not touched.
  *
@@ -139,7 +139,7 @@ export async function archiveAgentWorktree(place: MissionPlace, slug: string): P
 async function archiveNow(place: MissionPlace, top: string, slug: string): Promise<ArchivedWorktree> {
   const where = worktreePathFor(place.home, place.projectSlug, place.missionRef, slug);
   const branch = branchFor(place.missionRef, slug);
-  const snapshotRef = `refs/conductor/snapshots/${place.missionRef}/${slug}`;
+  const snapshotRef = `refs/coppicer/snapshots/${place.missionRef}/${slug}`;
   const registered = await isRegistered(top, where);
   const present = fs.existsSync(where);
   // A folder that git does not know and no branch goes with was not made by this mission: it is left alone.
@@ -166,7 +166,7 @@ async function archiveNow(place: MissionPlace, top: string, slug: string): Promi
 
 /** A commit on top of `head` holding the worktree as it is on disk: changed, deleted and untracked files. */
 async function snapshotCommit(where: string, slug: string, head: string): Promise<string> {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "conductor-snapshot-"));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "coppicer-snapshot-"));
   try {
     const env = { GIT_INDEX_FILE: path.join(scratch, "index") };
     await git(where, ["read-tree", head], { env });
@@ -184,9 +184,9 @@ async function snapshotCommit(where: string, slug: string, head: string): Promis
     const added = pointers(await git(where, ["ls-files", "--stage", "-z"], { env })).filter((entry) => !before.has(entry));
     if (added.length > 0) throw nested(added);
     const tree = await git(where, ["write-tree"], { env });
-    // The snapshot is Conductor's commit, not the operator's and not the agent's, and must not depend on a
+    // The snapshot is Coppicer's commit, not the operator's and not the agent's, and must not depend on a
     // configured identity being present.
-    const identity = { GIT_AUTHOR_NAME: "Conductor", GIT_AUTHOR_EMAIL: "conductor@localhost", GIT_COMMITTER_NAME: "Conductor", GIT_COMMITTER_EMAIL: "conductor@localhost" };
+    const identity = { GIT_AUTHOR_NAME: "Coppicer", GIT_AUTHOR_EMAIL: "coppicer@localhost", GIT_COMMITTER_NAME: "Coppicer", GIT_COMMITTER_EMAIL: "coppicer@localhost" };
     return await git(where, ["commit-tree", tree, "-p", head, "-m", `Snapshot of ${slug} before its worktree was archived`], { env: identity });
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -201,10 +201,10 @@ async function addWorktreeNow(place: MissionPlace, top: string, slug: string, ba
   const branch = branchFor(place.missionRef, slug);
   const where = worktreePathFor(place.home, place.projectSlug, place.missionRef, slug);
   if (isInside(where, top)) {
-    throw new WorktreeError("inside_repository", `Worktrees must be outside the repository, and ${where} is inside ${top}. Set CONDUCTOR_HOME to a folder outside it.`);
+    throw new WorktreeError("inside_repository", `Worktrees must be outside the repository, and ${where} is inside ${top}. Set COPPICER_HOME to a folder outside it.`);
   }
-  // git stores a branch as a file, so a branch named "conductor" leaves no room for a folder of that name.
-  for (const blocking of ["conductor", `conductor/${place.missionRef}`]) {
+  // git stores a branch as a file, so a branch named "coppicer" leaves no room for a folder of that name.
+  for (const blocking of ["coppicer", `coppicer/${place.missionRef}`]) {
     if (await branchExists(top, blocking)) throw new WorktreeError("branch_conflict", `This repository has a branch named "${blocking}", which blocks every branch under ${blocking}/. Rename it (git branch -m ${blocking} <new name>).`);
   }
   if (await branchExists(top, branch)) throw new WorktreeError("name_taken", nameTaken(place, slug, branch));
@@ -219,7 +219,7 @@ async function addWorktreeNow(place: MissionPlace, top: string, slug: string, ba
     if (/a branch named .* already exists/.test(error.stderr) || (await isRegistered(top, where))) throw new WorktreeError("name_taken", nameTaken(place, slug, branch));
     await undoFailedAdd(top, branch, where, baseCommit);
     if (/File ?name too long|path too long/i.test(error.stderr)) {
-      throw new WorktreeError("path_too_long", `Files in ${where} would have paths longer than this machine allows. Set CONDUCTOR_HOME to a shorter folder, or turn on long paths for git (core.longpaths).`);
+      throw new WorktreeError("path_too_long", `Files in ${where} would have paths longer than this machine allows. Set COPPICER_HOME to a shorter folder, or turn on long paths for git (core.longpaths).`);
     }
     throw new WorktreeError("create_failed", `git could not create the worktree at ${where}: ${error.stderr.trim().split(/\r?\n/).pop() ?? "no message"}`);
   }
@@ -290,7 +290,7 @@ function branchExists(top: string, branch: string): Promise<boolean> {
 }
 
 function checkPlace(place: MissionPlace): void {
-  if (!isProjectSlug(place.projectSlug)) throw new WorktreeError("invalid_place", `${JSON.stringify(place.projectSlug)} is not a project folder name Conductor assigned.`);
+  if (!isProjectSlug(place.projectSlug)) throw new WorktreeError("invalid_place", `${JSON.stringify(place.projectSlug)} is not a project folder name Coppicer assigned.`);
   if (!isMissionRef(place.missionRef)) throw new WorktreeError("invalid_place", `${JSON.stringify(place.missionRef)} is not a mission id. A mission id looks like m-7f3a.`);
 }
 

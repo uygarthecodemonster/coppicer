@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CONDUCTOR_TOOL_PREFIX, type GateDecision, type ToolCall } from "./driver.js";
+import { COPPICER_TOOL_PREFIX, type GateDecision, type ToolCall } from "./driver.js";
 import { GitError, gitSync } from "./git.js";
 import { canonicalThrough, isInside, samePath } from "./paths.js";
 import { inspectPath, protectedKind, secretKind, secretPattern, type Use } from "./policy-paths.js";
@@ -93,8 +93,8 @@ function decideCall(call: ToolCall, context: PolicyContext): Verdict {
   // Where the session's shell is, when the engine says. A `cd` in one command carries over to the next.
   const cwd = typeof call?.cwd === "string" && call.cwd !== "" ? call.cwd : context.worktree;
   if (name === "") return deny("tool.unlisted", "The call was refused: it names no tool.");
-  if (name.startsWith(CONDUCTOR_TOOL_PREFIX)) return allow("conductor.tool");
-  if (name.startsWith("mcp__")) return deny("mcp.other", `${name} was refused: agents use no MCP tools except Conductor's own. Do the work with the built-in tools.`);
+  if (name.startsWith(COPPICER_TOOL_PREFIX)) return allow("coppicer.tool");
+  if (name.startsWith("mcp__")) return deny("mcp.other", `${name} was refused: agents use no MCP tools except Coppicer's own. Do the work with the built-in tools.`);
   if (READ_TOOLS.has(name) || WRITE_TOOLS.has(name)) return decideFile(name, input, cwd, context);
   if (name === "Bash") return typeof input.command === "string" ? decideShell(input.command, cwd, context) : deny("shell.malformed", "Bash was refused: the call has no command.");
   if (name === "PowerShell") return deny("shell.powershell", "PowerShell was refused: its commands cannot be checked here. Use the Bash tool.");
@@ -371,7 +371,7 @@ const GIT_ENVIRONMENT = /^(GIT_.*|HOME|USERPROFILE|XDG_CONFIG_HOME)$/i;
 const RISKY_ENVIRONMENT = new RegExp(
   "^(PATH|PATHEXT|COMSPEC|SHELL|CDPATH|GLOBIGNORE|IFS|PS4|PROMPT_COMMAND|ENV|SHELLOPTS|BASHOPTS|BASH_.*|ZDOTDIR|INPUTRC|TERMINFO|LD_.*|DYLD_.*|XDG_.*|APPDATA|LOCALAPPDATA|TMPDIR|"
   + "NODE_OPTIONS|NODE_PATH|NPM_.*|PNPM_.*|YARN_.*|COREPACK_.*|BUN_.*|DENO_.*|PYTHON.*|PIP_.*|PERL.*|RUBY.*|GEM_.*|BUNDLE_.*|CARGO_.*|RUST.*|GO[A-Z]+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|MAVEN_.*|GRADLE_.*|"
-  + "CC|CXX|MAKEFLAGS|RIPGREP_CONFIG_PATH|GREP_OPTIONS|LESS.*|PAGER|EDITOR|VISUAL|BROWSER|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSH_.*|DOCKER_.*|KUBECONFIG|ANTHROPIC_.*|OPENAI_.*|CLAUDE_.*|CODEX_.*|AWS_.*|CONDUCTOR_.*)$",
+  + "CC|CXX|MAKEFLAGS|RIPGREP_CONFIG_PATH|GREP_OPTIONS|LESS.*|PAGER|EDITOR|VISUAL|BROWSER|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSH_.*|DOCKER_.*|KUBECONFIG|ANTHROPIC_.*|OPENAI_.*|CLAUDE_.*|CODEX_.*|AWS_.*|COPPICER_.*)$",
   "i",
 );
 
@@ -1338,7 +1338,7 @@ function gitWords(sub: string, rest: Word[]): GitWords {
 
 function decideGit(args: Word[], state: ShellState, context: PolicyContext): Verdict {
   const remote = (what: string) => deny("git.remote", `Bash was refused: git ${what} contacts a remote or handles its credentials, and agents never do. Leave the branch where it is; getting it to a remote is the operator's step.`);
-  const settings = (what: string) => deny("git.settings", `Bash was refused: git ${what} changes git's configuration, hooks or worktrees, and agents never do. Conductor manages those.`);
+  const settings = (what: string) => deny("git.settings", `Bash was refused: git ${what} changes git's configuration, hooks or worktrees, and agents never do. Coppicer manages those.`);
   const history = (what: string) => ask("git.history", "history", `git ${what} rewrites history, discards work or leaves your branch.`);
   const outside = (what: string) => ask("shell.outside", "outside", `git ${what} points git at another folder or repository.`);
   const notListed = (what: string) => ask("shell.unlisted", "other_command", `git ${what} is not on the list of commands that run without asking.`);
@@ -1570,7 +1570,7 @@ function stagesUnnamed(words: GitWords, long: (...names: string[]) => boolean, c
 let emptyConfig: string | null = null;
 function emptyGitConfig(): string {
   if (emptyConfig === null || !fs.existsSync(emptyConfig)) {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "conductor-git-"));
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "coppicer-git-"));
     emptyConfig = path.join(folder, "empty.gitconfig");
     fs.writeFileSync(emptyConfig, "");
   }

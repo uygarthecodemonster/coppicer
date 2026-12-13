@@ -17,7 +17,7 @@ const link = (target: string, at: string) => {
 };
 
 beforeAll(() => {
-  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "conductor-paths-")));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coppicer-paths-")));
   home = path.join(root, "home");
   fs.mkdirSync(path.join(home, "src"), { recursive: true });
   fs.mkdirSync(path.join(root, "elsewhere"));
@@ -32,7 +32,7 @@ describe("whether a path is inside a folder", () => {
     expect(isInside(home, home)).toBe(true);
     expect(isInside(path.join(home, "src"), home)).toBe(true);
     expect(isInside(path.join(home, "new", "deeper", "file.ts"), home)).toBe(true);
-    expect(isInside(path.join(home, "..conductor", "x"), home)).toBe(true);
+    expect(isInside(path.join(home, "..coppicer", "x"), home)).toBe(true);
   });
 
   it("fails for what is beside or above it", () => {

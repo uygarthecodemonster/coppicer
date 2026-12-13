@@ -24,23 +24,23 @@ const operator: NodeJS.ProcessEnv = {
   GIT_DIR: "/elsewhere",
   NODE_OPTIONS: "--require ./steal.js",
   DATABASE_URL: "file:./prod.db",
-  CONDUCTOR_SESSION: "not-real",
+  COPPICER_SESSION: "not-real",
   SOMETHING_NOBODY_THOUGHT_OF: "a credential under an odd name",
 };
 
 describe("the agent environment", () => {
   it("keeps only what programs need to start, whatever else the operator's environment holds", () => {
-    const env = agentEnvironment(operator, { gitConfig: "/conductor/agent.gitconfig" });
+    const env = agentEnvironment(operator, { gitConfig: "/coppicer/agent.gitconfig" });
     const ours = Object.keys(env).filter((name) => !name.startsWith("GIT_") && name !== "GCM_INTERACTIVE");
     expect(ours.sort()).toEqual(["HOME", "Path", "SystemRoot", "TEMP"]);
     expect(env.Path).toBe(operator.Path);
     for (const value of Object.values(env)) expect(value).not.toMatch(/not-real|not_real|sock|askpass|steal|prod\.db|odd name/);
   });
 
-  it("points git at Conductor's own config, with no prompts, no credential helper and no transport", () => {
-    const env = agentEnvironment(operator, { gitConfig: "/conductor/agent.gitconfig" });
+  it("points git at Coppicer's own config, with no prompts, no credential helper and no transport", () => {
+    const env = agentEnvironment(operator, { gitConfig: "/coppicer/agent.gitconfig" });
     expect(env).toMatchObject({
-      GIT_CONFIG_GLOBAL: "/conductor/agent.gitconfig", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "",
+      GIT_CONFIG_GLOBAL: "/coppicer/agent.gitconfig", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "",
       GIT_CONFIG_KEY_0: "protocol.allow", GIT_CONFIG_VALUE_0: "never", GIT_CONFIG_KEY_1: "credential.helper", GIT_CONFIG_VALUE_1: "",
     });
     expect(env.GIT_DIR).toBeUndefined();
@@ -48,14 +48,14 @@ describe("the agent environment", () => {
   });
 
   it("refuses extra values under names that carry credentials", () => {
-    expect(agentEnvironment({}, { gitConfig: "x", extra: { CONDUCTOR_AGENT_PORT: "4101" } }).CONDUCTOR_AGENT_PORT).toBe("4101");
+    expect(agentEnvironment({}, { gitConfig: "x", extra: { COPPICER_AGENT_PORT: "4101" } }).COPPICER_AGENT_PORT).toBe("4101");
     for (const name of ["ANTHROPIC_API_KEY", "GH_TOKEN", "AWS_PROFILE", "SSH_AUTH_SOCK", "GIT_DIR", "NODE_OPTIONS", "MY_SECRET", "DB_PASSWORD", "STRIPE_KEY"]) {
       expect(() => agentEnvironment({}, { gitConfig: "x", extra: { [name]: "v" } }), name).toThrow(EnvironmentError);
     }
   });
 
   it("writes a config with an identity and no credential helper, and refuses an identity that would break out of it", () => {
-    expect(agentGitConfig({ name: "Conductor agent", email: "agent@conductor.local" })).toBe('[user]\n\tname = "Conductor agent"\n\temail = "agent@conductor.local"\n[credential]\n\thelper =\n');
+    expect(agentGitConfig({ name: "Coppicer agent", email: "agent@coppicer.local" })).toBe('[user]\n\tname = "Coppicer agent"\n\temail = "agent@coppicer.local"\n[credential]\n\thelper =\n');
     for (const identity of [{ name: "", email: "a@b" }, { name: "x\n[core]\n\thooksPath = /evil", email: "a@b" }, { name: 'x"', email: "a@b" }]) {
       expect(() => agentGitConfig(identity)).toThrow(EnvironmentError);
     }
@@ -70,7 +70,7 @@ describe("the agent environment", () => {
     execFileSync("git", ["config", "protocol.file.allow", "always"], { cwd: repoPath });
     execFileSync("git", ["config", "protocol.ext.allow", "always"], { cwd: repoPath });
     const config = path.join(path.dirname(repoPath), "agent.gitconfig");
-    fs.writeFileSync(config, agentGitConfig({ name: "Conductor agent", email: "agent@conductor.local" }));
+    fs.writeFileSync(config, agentGitConfig({ name: "Coppicer agent", email: "agent@coppicer.local" }));
     const env = agentEnvironment(process.env, { gitConfig: config });
     const run = (...args: string[]) => spawnSync("git", args, { cwd: repoPath, env, encoding: "utf8" });
 
@@ -82,6 +82,6 @@ describe("the agent environment", () => {
     fs.writeFileSync(path.join(repoPath, "note.txt"), "local work\n");
     expect(run("add", "note.txt").status).toBe(0);
     expect(run("commit", "--quiet", "-m", "local work").status).toBe(0);
-    expect(run("log", "-1", "--format=%an").stdout.trim()).toBe("Conductor agent");
+    expect(run("log", "-1", "--format=%an").stdout.trim()).toBe("Coppicer agent");
   });
 });

@@ -47,7 +47,7 @@ export type PreparationResult = {
   setup: CheckResult | null;
   /** The agent's port, or null when every port in the range is taken. */
   port: number | null;
-  /** The environment with CONDUCTOR_AGENT_PORT added. */
+  /** The environment with COPPICER_AGENT_PORT added. */
   env: Record<string, string>;
   /** One sentence for the account. */
   summary: string;
@@ -71,7 +71,7 @@ export function copyIncluded(repoPath: string, worktree: string, include: string
     repoReal = fs.realpathSync.native(repoPath);
     worktreeReal = fs.realpathSync.native(worktree);
   } catch (error) {
-    return { copied, notes: include.map((entry) => `${entry} was not copied: Conductor could not open the repository or the worktree (${(error as NodeJS.ErrnoException).code ?? String(error)}).`) };
+    return { copied, notes: include.map((entry) => `${entry} was not copied: Coppicer could not open the repository or the worktree (${(error as NodeJS.ErrnoException).code ?? String(error)}).`) };
   }
 
   for (const entry of include) {
@@ -103,7 +103,7 @@ export function copyIncluded(repoPath: string, worktree: string, include: string
     try {
       sourceReal = fs.realpathSync.native(source);
     } catch {
-      notes.push(`${entry} was not copied: Conductor could not resolve where it is in ${repoPath}.`);
+      notes.push(`${entry} was not copied: Coppicer could not resolve where it is in ${repoPath}.`);
       continue;
     }
     if (!within(repoReal, sourceReal)) {
@@ -155,7 +155,7 @@ function placeInside(worktreeReal: string, name: string): string | { problem: st
       try {
         fs.mkdirSync(here);
       } catch (error) {
-        return { problem: `Conductor could not create the folder ${shown} in the worktree (${(error as NodeJS.ErrnoException).code ?? String(error)}).` };
+        return { problem: `Coppicer could not create the folder ${shown} in the worktree (${(error as NodeJS.ErrnoException).code ?? String(error)}).` };
       }
     }
     folder = here;
@@ -183,7 +183,7 @@ export async function pickPort(range: { from: number; to: number }, inUse: Reado
 /**
  * Removes every file the project ignores from the worktree, and the files an earlier preparation copied unless the
  * agent committed them: installed dependencies, build output, caches, and anything
- * an agent put there that git does not show. Before Conductor runs the project's check, so that the check runs on what
+ * an agent put there that git does not show. Before Coppicer runs the project's check, so that the check runs on what
  * the branch holds and what preparation puts there, not on dependencies an agent may have changed in place.
  *
  * A link is removed as a link: what it leads to is never entered.
@@ -223,13 +223,13 @@ export async function clearIgnored(worktree: string, copied: string[] = []): Pro
 export async function prepareWorktree(request: PreparationRequest): Promise<PreparationResult> {
   const { copied, notes } = copyIncluded(request.repoPath, request.worktree, request.include);
   const port = request.port ?? (await pickPort(request.ports, request.portsInUse));
-  const env = port === null ? { ...request.env } : { ...request.env, CONDUCTOR_AGENT_PORT: String(port) };
+  const env = port === null ? { ...request.env } : { ...request.env, COPPICER_AGENT_PORT: String(port) };
   if (port === null) notes.push(`No port was given: every port from ${request.ports.from} to ${request.ports.to} is taken. A dev server will have to find its own.`);
 
   const setup = request.setupCommand
     ? await runCheck({
       purpose: "setup", worktree: request.worktree, baseCommit: request.baseCommit, command: request.setupCommand, env,
-      timeoutMs: request.setupTimeoutMs, signal: request.signal, ignoredByConductor: true, preparedFiles: copied,
+      timeoutMs: request.setupTimeoutMs, signal: request.signal, ignoredByCoppicer: true, preparedFiles: copied,
     })
     : null;
   const ready = setup === null || setup.state === "passed";
@@ -241,7 +241,7 @@ export async function prepareWorktree(request: PreparationRequest): Promise<Prep
     port === null ? null : `gave the agent port ${port}`,
   ].filter((part): part is string => part !== null);
   const summary = ready
-    ? parts.length === 0 ? "Conductor prepared the worktree; the project lists nothing to copy or set up." : `Conductor prepared the worktree: it ${parts.join(", ")}.`
-    : `Conductor could not prepare the worktree. ${setup!.summary}`;
+    ? parts.length === 0 ? "Coppicer prepared the worktree; the project lists nothing to copy or set up." : `Coppicer prepared the worktree: it ${parts.join(", ")}.`
+    : `Coppicer could not prepare the worktree. ${setup!.summary}`;
   return { ready, copied, notes, setup, port, env, summary };
 }

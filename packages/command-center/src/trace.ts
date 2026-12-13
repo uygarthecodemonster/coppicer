@@ -1,7 +1,7 @@
 import type { Report } from "./report.js";
 
 /**
- * What an agent did, in order (docs/command-center/SAFETY.md limit 8). Everything Conductor later shows or decides
+ * What an agent did, in order (docs/command-center/SAFETY.md limit 8). Everything Coppicer later shows or decides
  * about an agent comes from these events, not from the agent's own account of itself.
  */
 export type TraceEvent = { at: number; agent: string } & (

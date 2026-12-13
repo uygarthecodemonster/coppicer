@@ -72,7 +72,7 @@ export function isProjectSlug(slug: string): boolean {
 }
 
 /**
- * The folder name Conductor assigns to a project when it is added: the repository's name, made safe, with a number
+ * The folder name Coppicer assigns to a project when it is added: the repository's name, made safe, with a number
  * when another project already has it (two owners can each have a repository called "api").
  */
 export function projectSlugFor(repositoryName: string, taken: Iterable<string> = []): string {
@@ -88,15 +88,15 @@ export function projectSlugFor(repositoryName: string, taken: Iterable<string> =
   }
 }
 
-/** conductor/<mission>/team for the lead, conductor/<mission>/<slug> for every other agent. */
+/** coppicer/<mission>/team for the lead, coppicer/<mission>/<slug> for every other agent. */
 export function branchFor(missionRef: string, slug: string): string {
   assertParts({ missionRef, slug });
-  return `conductor/${missionRef}/${slug === LEAD_SLUG ? TEAM_BRANCH_LEAF : slug}`;
+  return `coppicer/${missionRef}/${slug === LEAD_SLUG ? TEAM_BRANCH_LEAF : slug}`;
 }
 
 /** The agent slug a mission branch belongs to, or null when the branch is not one of that mission's. */
 export function slugOfBranch(missionRef: string, branch: string): string | null {
-  const prefix = `conductor/${missionRef}/`;
+  const prefix = `coppicer/${missionRef}/`;
   if (!isMissionRef(missionRef) || !branch.startsWith(prefix)) return null;
   const leaf = branch.slice(prefix.length);
   if (leaf === TEAM_BRANCH_LEAF) return LEAD_SLUG;
@@ -109,10 +109,10 @@ export function worktreePathFor(home: string, projectSlug: string, missionRef: s
   return path.join(path.resolve(home), "worktrees", projectSlug, missionRef, slug);
 }
 
-/** Where Conductor keeps worktrees and manifests: CONDUCTOR_HOME, or .conductor in the operator's home folder. */
-export function conductorHome(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.CONDUCTOR_HOME?.trim();
-  return path.resolve(configured || path.join(os.homedir(), ".conductor"));
+/** Where Coppicer keeps worktrees and manifests: COPPICER_HOME, or .coppicer in the operator's home folder. */
+export function coppicerHome(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.COPPICER_HOME?.trim();
+  return path.resolve(configured || path.join(os.homedir(), ".coppicer"));
 }
 
 function assertParts(parts: { projectSlug?: string; missionRef?: string; slug?: string }): void {

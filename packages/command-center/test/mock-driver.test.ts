@@ -102,7 +102,7 @@ describe("the scripted engine", () => {
     expect(run(cwd, "log", "--format=%s")).toBe("first commit");
   });
 
-  it("calls Conductor's own tool with the report, and follows the script when it is not accepted", async () => {
+  it("calls Coppicer's own tool with the report, and follows the script when it is not accepted", async () => {
     const received: unknown[] = [];
     const events = await collect(scripted([
       { do: "report", input: { status: "partial" }, otherwise: [{ do: "report", input: { status: "done", summary: "x" } }] },
@@ -110,8 +110,8 @@ describe("the scripted engine", () => {
 
     expect(received).toEqual([{ status: "partial" }, { status: "done", summary: "x" }]);
     expect(events.filter((event) => event.type === "tool")).toMatchObject([
-      { call: { name: "mcp__conductor__report_result" }, outcome: "failed", detail: "Not accepted." },
-      { call: { name: "mcp__conductor__report_result" }, outcome: "ran", detail: "Recorded." },
+      { call: { name: "mcp__coppicer__report_result" }, outcome: "failed", detail: "Not accepted." },
+      { call: { name: "mcp__coppicer__report_result" }, outcome: "ran", detail: "Recorded." },
     ]);
     const without = await collect(scripted([{ do: "report", input: { status: "done", summary: "x" } }]).start(request()));
     expect(without[1]).toMatchObject({ outcome: "failed", detail: "This session was not given the tool report_result." });

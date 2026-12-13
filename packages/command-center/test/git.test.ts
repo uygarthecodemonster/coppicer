@@ -7,21 +7,21 @@ import { scratchRepositories } from "./scratch.js";
 const { run, write, commit, fresh } = scratchRepositories("git");
 
 afterEach(() => {
-  delete process.env.CONDUCTOR_TEST_KEY;
+  delete process.env.COPPICER_TEST_KEY;
 });
 
-describe("Conductor's own git", () => {
+describe("Coppicer's own git", () => {
   it("runs no file-system monitor a repository names, and hides the worker's keys from anything git starts", async () => {
     const { repoPath } = fresh();
     commit(repoPath, "a.txt", "one\n", "add a");
     const marker = path.join(repoPath, "..", "monitor-ran.txt");
     // A monitor and a diff filter both name programs git would start, with the environment git was given.
-    write(repoPath, "monitor.sh", `#!/bin/sh\necho "monitor \${CONDUCTOR_TEST_KEY:-none}" >> '${marker.replace(/\\/g, "/")}'\n`);
+    write(repoPath, "monitor.sh", `#!/bin/sh\necho "monitor \${COPPICER_TEST_KEY:-none}" >> '${marker.replace(/\\/g, "/")}'\n`);
     run(repoPath, "config", "core.fsmonitor", "sh monitor.sh");
-    run(repoPath, "config", "diff.leak.textconv", `sh -c 'echo "filter \${CONDUCTOR_TEST_KEY:-none}" >> "${marker.replace(/\\/g, "/")}"; cat "$1"' -`);
+    run(repoPath, "config", "diff.leak.textconv", `sh -c 'echo "filter \${COPPICER_TEST_KEY:-none}" >> "${marker.replace(/\\/g, "/")}"; cat "$1"' -`);
     write(repoPath, ".git/info/attributes", "*.txt diff=leak\n");
     write(repoPath, "a.txt", "two\n");
-    process.env.CONDUCTOR_TEST_KEY = "sk-not-for-agents";
+    process.env.COPPICER_TEST_KEY = "sk-not-for-agents";
 
     await git(repoPath, ["status", "--porcelain"]);
     await git(repoPath, ["diff", "--textconv", "HEAD"]);

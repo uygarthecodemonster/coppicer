@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { LEAD_SLUG, MAX_SLUG_LENGTH, branchFor, checkShortName, childSlug, conductorHome, isAgentSlug, isMissionRef, isProjectSlug, projectSlugFor, slugOfBranch, worktreePathFor } from "../src/names.js";
+import { LEAD_SLUG, MAX_SLUG_LENGTH, branchFor, checkShortName, childSlug, coppicerHome, isAgentSlug, isMissionRef, isProjectSlug, projectSlugFor, slugOfBranch, worktreePathFor } from "../src/names.js";
 
 describe("worker names a model may write", () => {
   // The kinds of names a lead writes when it splits a task. Both lists are pinned: too strict stops work, too loose
@@ -81,15 +81,15 @@ describe("slugs, branches and folders", () => {
   });
 
   it("puts the lead on the team branch and every other agent on a branch of its own", () => {
-    expect(branchFor("m-7f3a", LEAD_SLUG)).toBe("conductor/m-7f3a/team");
-    expect(branchFor("m-7f3a", "adapter-refunds")).toBe("conductor/m-7f3a/adapter-refunds");
-    expect(slugOfBranch("m-7f3a", "conductor/m-7f3a/team")).toBe("lead");
-    expect(slugOfBranch("m-7f3a", "conductor/m-7f3a/adapter-refunds")).toBe("adapter-refunds");
-    for (const branch of ["main", "conductor/m-9999/team", "conductor/m-7f3a/lead", "conductor/m-7f3a/Adapter", "conductor/m-7f3a/a/b"]) expect(slugOfBranch("m-7f3a", branch), branch).toBeNull();
+    expect(branchFor("m-7f3a", LEAD_SLUG)).toBe("coppicer/m-7f3a/team");
+    expect(branchFor("m-7f3a", "adapter-refunds")).toBe("coppicer/m-7f3a/adapter-refunds");
+    expect(slugOfBranch("m-7f3a", "coppicer/m-7f3a/team")).toBe("lead");
+    expect(slugOfBranch("m-7f3a", "coppicer/m-7f3a/adapter-refunds")).toBe("adapter-refunds");
+    for (const branch of ["main", "coppicer/m-9999/team", "coppicer/m-7f3a/lead", "coppicer/m-7f3a/Adapter", "coppicer/m-7f3a/a/b"]) expect(slugOfBranch("m-7f3a", branch), branch).toBeNull();
   });
 
   it("builds the folder from checked parts only", () => {
-    const home = path.join(os.tmpdir(), "conductor-home");
+    const home = path.join(os.tmpdir(), "coppicer-home");
     expect(worktreePathFor(home, "ledger-api", "m-7f3a", "adapter-refunds")).toBe(path.join(path.resolve(home), "worktrees", "ledger-api", "m-7f3a", "adapter-refunds"));
     expect(() => worktreePathFor(home, "ledger-api", "m-7f3a", "../../x")).toThrow("Invalid agent slug");
     expect(() => worktreePathFor(home, "..", "m-7f3a", "lead")).toThrow("Invalid project slug");
@@ -126,11 +126,11 @@ describe("the folder name of a project", () => {
   });
 });
 
-describe("where Conductor keeps its files", () => {
-  it("uses CONDUCTOR_HOME when it is set and .conductor in the home folder otherwise", () => {
+describe("where Coppicer keeps its files", () => {
+  it("uses COPPICER_HOME when it is set and .coppicer in the home folder otherwise", () => {
     const custom = path.join(os.tmpdir(), "elsewhere");
-    expect(conductorHome({ CONDUCTOR_HOME: custom })).toBe(path.resolve(custom));
-    expect(conductorHome({ CONDUCTOR_HOME: "   " })).toBe(path.join(os.homedir(), ".conductor"));
-    expect(conductorHome({})).toBe(path.join(os.homedir(), ".conductor"));
+    expect(coppicerHome({ COPPICER_HOME: custom })).toBe(path.resolve(custom));
+    expect(coppicerHome({ COPPICER_HOME: "   " })).toBe(path.join(os.homedir(), ".coppicer"));
+    expect(coppicerHome({})).toBe(path.join(os.homedir(), ".coppicer"));
   });
 });

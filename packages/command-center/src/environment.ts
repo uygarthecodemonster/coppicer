@@ -12,7 +12,7 @@ const ALLOWED = new Set([
   "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
 ]);
 
-/** Only what programs need to start: the allowlist, without anything Conductor adds for agents. */
+/** Only what programs need to start: the allowlist, without anything Coppicer adds for agents. */
 export function programEnvironment(from: NodeJS.ProcessEnv): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(from)) {
@@ -22,9 +22,9 @@ export function programEnvironment(from: NodeJS.ProcessEnv): Record<string, stri
 }
 
 export type AgentEnvironmentOptions = {
-  /** The git config file Conductor owns for agents: an identity and nothing else. It replaces the operator's own. */
+  /** The git config file Coppicer owns for agents: an identity and nothing else. It replaces the operator's own. */
   gitConfig: string;
-  /** Extra values Conductor sets itself, such as CONDUCTOR_AGENT_PORT. Names that carry credentials are refused. */
+  /** Extra values Coppicer sets itself, such as COPPICER_AGENT_PORT. Names that carry credentials are refused. */
   extra?: Record<string, string>;
 };
 
@@ -42,7 +42,7 @@ const GIT_SETTINGS: [string, string][] = [
 
 export class EnvironmentError extends Error {}
 
-/** The environment for an agent's session and for the commands Conductor runs in a worktree. */
+/** The environment for an agent's session and for the commands Coppicer runs in a worktree. */
 export function agentEnvironment(from: NodeJS.ProcessEnv, options: AgentEnvironmentOptions): Record<string, string> {
   // Windows names are not case-sensitive (Path, SystemRoot); the name is kept as the operator's system wrote it.
   const result = programEnvironment(from);
@@ -65,7 +65,7 @@ export function agentEnvironment(from: NodeJS.ProcessEnv, options: AgentEnvironm
   return result;
 }
 
-/** The text of the git config file Conductor writes for agents: who commits, and that no credential helper runs. */
+/** The text of the git config file Coppicer writes for agents: who commits, and that no credential helper runs. */
 export function agentGitConfig(identity: { name: string; email: string }): string {
   for (const value of [identity.name, identity.email]) {
     if (value.trim() === "" || /[\r\n"\\]/.test(value)) throw new EnvironmentError("The commit identity for agents must be one line without quotes or backslashes.");

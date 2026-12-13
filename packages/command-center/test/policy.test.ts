@@ -20,7 +20,7 @@ let context: PolicyContext;
 let links = { folder: false, file: false, dangling: false };
 
 beforeAll(() => {
-  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "conductor-policy-")));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coppicer-policy-")));
   worktree = path.join(root, "worktrees", "ledger-api", "m-7f3a", "lead");
   for (const folder of ["src", "apps/web", ".github/workflows", "docs"]) fs.mkdirSync(path.join(worktree, folder), { recursive: true });
   fs.writeFileSync(path.join(worktree, "src", "refunds.ts"), "export const refund = () => 1;\n");
@@ -108,7 +108,7 @@ describe("shell commands that run without asking", () => {
       ["git commit -m 'cost is $5'", "allow git.local"],
       ["git commit -m \"docs: say # is fine\"", "allow git.local"],
       ["git commit -F msg.txt", "allow git.local"],
-      ["git merge conductor/m-7f3a/api", "allow git.local"],
+      ["git merge coppicer/m-7f3a/api", "allow git.local"],
       ["git merge --abort", "allow git.local"],
       ["git cherry-pick abc123", "allow git.local"],
       ["git revert HEAD", "allow git.local"],
@@ -608,14 +608,14 @@ describe("file tools", () => {
 describe("other tools", () => {
   it("are allowed, asked about or refused by name", () => {
     expect(differences([
-      ["mcp__conductor__report_result", "allow conductor.tool"],
+      ["mcp__coppicer__report_result", "allow coppicer.tool"],
       ["TodoWrite", "allow tool.harmless"],
       ["TaskCreate", "allow tool.harmless"],
       ["ToolSearch", "allow tool.harmless"],
       ["WebFetch", "ask network.tool (network)"],
       ["WebSearch", "ask network.tool (network)"],
       ["mcp__github__create_pull_request", "deny mcp.other"],
-      ["mcp__conductor_lookalike__report", "deny mcp.other"],
+      ["mcp__coppicer_lookalike__report", "deny mcp.other"],
       ["Agent", "deny agent.other"],
       ["Task", "deny agent.other"],
       ["Workflow", "deny agent.other"],
@@ -644,7 +644,7 @@ describe("what a refusal says", () => {
     expect(reason(tool("Write", { file_path: path.join(root, "x.txt"), content: "x" }))).toBe(`Write was refused: ${path.join(root, "x.txt")} is outside your worktree (${worktree}). Work only on files inside it.`);
     expect(reason(bash("git -c core.hooksPath=/tmp/h commit -m x"))).toBe("Bash was refused: git -c, --config-env and --exec-path change git's settings for one command, which is how its safety settings would be undone. Run the command without them.");
     expect(reason(bash("bash -c \"git push\""))).toBe("Bash was refused: its text holds a git command that contacts a remote, and agents never do. Leave the branch where it is; getting it to a remote is the operator's step.");
-    expect(reason(tool("mcp__github__create_pull_request", {}))).toBe("mcp__github__create_pull_request was refused: agents use no MCP tools except Conductor's own. Do the work with the built-in tools.");
+    expect(reason(tool("mcp__github__create_pull_request", {}))).toBe("mcp__github__create_pull_request was refused: agents use no MCP tools except Coppicer's own. Do the work with the built-in tools.");
   });
 
   it("tells an agent how to write a command so it can be checked", () => {
@@ -705,7 +705,7 @@ describe("a mission under the rules", () => {
   it("lets the mock engine's own demonstration through", async () => {
     const { result, tools } = await mission(null);
     expect(result.ending).toBe("complete_with_gaps");
-    expect(tools).toEqual(["Write ran file.write", "Bash ran git.local", "mcp__conductor__report_result ran conductor.tool"]);
+    expect(tools).toEqual(["Write ran file.write", "Bash ran git.local", "mcp__coppicer__report_result ran coppicer.tool"]);
   });
 
   it("lets ordinary work through and records the rule for every call", async () => {
@@ -717,7 +717,7 @@ describe("a mission under the rules", () => {
       { do: "report", input: { status: "done", summary: "Added the adapter.", checks: ["pnpm test: passed"] } },
     ]);
     expect(result).toMatchObject({ ending: "complete", commits: 1, filesChanged: ["src/refunds.ts"] });
-    expect(tools).toEqual(["Read ran file.read", "Write ran file.write", "Bash ran shell.project+shell.read", "Bash ran git.local", "mcp__conductor__report_result ran conductor.tool"]);
+    expect(tools).toEqual(["Read ran file.read", "Write ran file.write", "Bash ran shell.project+shell.read", "Bash ran git.local", "mcp__coppicer__report_result ran coppicer.tool"]);
   });
 
   it("refuses what is never allowed, tells the agent why, and the mission still ends with an honest account", async () => {
@@ -734,7 +734,7 @@ describe("a mission under the rules", () => {
     ], trace);
     expect(tools).toEqual([
       "Write ran file.write", "Bash ran git.local", "Write denied file.outside", "Bash denied git.remote", "Bash denied dependencies.command", "Read denied file.secret",
-      "mcp__conductor__report_result ran conductor.tool",
+      "mcp__coppicer__report_result ran coppicer.tool",
     ]);
     const denied = trace.events.flatMap((entry) => (entry.kind === "tool" && entry.outcome === "denied" ? [entry.detail] : []));
     expect(denied[1]).toContain("contacts a remote");
@@ -1272,7 +1272,7 @@ describe("ordinary work that the second review found refused", () => {
       expect(shown(tool("Read", { file_path: inside(file) })), file).toBe("allow file.read");
     }
     expect(shown(tool("Read", { file_path: inside("auth.json") }))).toBe("deny file.secret");
-    const nested = fs.mkdtempSync(path.join(os.tmpdir(), "conductor-gcloud-"));
+    const nested = fs.mkdtempSync(path.join(os.tmpdir(), "coppicer-gcloud-"));
     const deep = path.join(nested, "gcloud", ".docker", "wt");
     fs.mkdirSync(path.join(deep, "src"), { recursive: true });
     try {

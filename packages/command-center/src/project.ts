@@ -4,8 +4,8 @@ import { gitOk, git } from "./git.js";
 import { protectedKind, secretKind } from "./policy-paths.js";
 
 /**
- * A project the operator has added: one repository on this machine and the commands Conductor runs in it. See
- * docs/command-center/ARCHITECTURE.md section 3 (preparing a worktree) and section 6 (Conductor verifies).
+ * A project the operator has added: one repository on this machine and the commands Coppicer runs in it. See
+ * docs/command-center/ARCHITECTURE.md section 3 (preparing a worktree) and section 6 (Coppicer verifies).
  *
  * The commands are the operator's, registered here, and never read from a worktree, where an agent could change them.
  */
@@ -17,7 +17,7 @@ export type ProjectSettings = {
   defaultBranch: string;
   /** Run in a new worktree before an agent starts, such as an offline install. Optional. */
   setupCommand: string | null;
-  /** What tells Conductor the work holds, such as `pnpm test`. Run in the agent's worktree before "done" is accepted. */
+  /** What tells Coppicer the work holds, such as `pnpm test`. Run in the agent's worktree before "done" is accepted. */
   checkCommand: string;
   /** How long the check may run before it is stopped and counted as not passed. */
   checkTimeoutMs: number;
@@ -92,7 +92,7 @@ export async function checkProjectSettings(settings: ProjectSettings): Promise<P
     if (top !== null && !same(path.resolve(top), path.resolve(fs.realpathSync.native(settings.path)))) {
       add("path", `${settings.path} is inside a repository whose top folder is ${path.resolve(top)}. Give the top folder.`);
     } else if (top !== null && !same(path.resolve(gitDir), path.resolve(commonDir))) {
-      add("path", `${settings.path} is a worktree of the repository at ${path.dirname(path.resolve(commonDir))}. Give that repository's own folder; Conductor makes the worktrees.`);
+      add("path", `${settings.path} is a worktree of the repository at ${path.dirname(path.resolve(commonDir))}. Give that repository's own folder; Coppicer makes the worktrees.`);
     } else if (top !== null && !(await gitOk(settings.path, ["check-ref-format", "--branch", settings.defaultBranch]))) {
       add("defaultBranch", `"${settings.defaultBranch}" is not a branch name git accepts.`);
     } else if (top !== null && !branches.includes(settings.defaultBranch)) {
@@ -103,7 +103,7 @@ export async function checkProjectSettings(settings: ProjectSettings): Promise<P
 
   for (const [field, command, required] of [["checkCommand", settings.checkCommand, true], ["setupCommand", settings.setupCommand, false]] as const) {
     if (command === null || command.trim() === "") {
-      if (required) add(field, "Give the command that tells you the work holds, such as pnpm test. Conductor runs it in the agent's worktree before it accepts done.");
+      if (required) add(field, "Give the command that tells you the work holds, such as pnpm test. Coppicer runs it in the agent's worktree before it accepts done.");
     } else if (NOT_ONE_LINE.test(command)) {
       add(field, "Give one line of plain text, without line breaks or control characters. To run several commands, put them in a script in the repository and name the script.");
     }

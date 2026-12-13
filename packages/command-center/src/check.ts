@@ -4,7 +4,7 @@ import path from "node:path";
 import { git } from "./git.js";
 
 /**
- * Conductor runs the project's own check in an agent's worktree before it accepts "done", so that "complete" rests on
+ * Coppicer runs the project's own check in an agent's worktree before it accepts "done", so that "complete" rests on
  * more than the agent's word (docs/command-center/ARCHITECTURE.md section 6, step 3).
  *
  * The check runs code an agent may have changed: the tests themselves, and whatever the manifest's scripts say. The
@@ -30,14 +30,14 @@ export type CheckRequest = {
   env: Record<string, string>;
   timeoutMs: number;
   signal?: AbortSignal;
-  /** Files Conductor itself copied into the worktree just before, from the operator's checkout: not the agent's changes. */
+  /** Files Coppicer itself copied into the worktree just before, from the operator's checkout: not the agent's changes. */
   preparedFiles?: string[];
   /**
-   * True when every ignored file in the worktree was put there by Conductor's preparation (a new worktree, or one
+   * True when every ignored file in the worktree was put there by Coppicer's preparation (a new worktree, or one
    * whose ignored files were cleared before it was prepared again). Then ignored files are not compared: what the
    * setup command produced is not the agent's.
    */
-  ignoredByConductor?: boolean;
+  ignoredByCoppicer?: boolean;
 };
 
 export type CheckState = "passed" | "failed" | "timed_out" | "held" | "stopped" | "not_started";
@@ -138,20 +138,20 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
       ...names(await git(request.worktree, ["diff", "--name-only", "-z", "--no-renames", request.baseCommit])),
       ...names(await git(request.worktree, ["ls-files", "-z", "--others", "--exclude-standard"])),
       // Ignored files as well, folders the project ignores whole (node_modules) as one entry.
-      ...(request.ignoredByConductor ? [] : names(await git(request.worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).filter((name) => !name.endsWith("/"))),
+      ...(request.ignoredByCoppicer ? [] : names(await git(request.worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])).filter((name) => !name.endsWith("/"))),
     ];
     const prepared = new Set((request.preparedFiles ?? []).map((file) => file.toLowerCase()));
     changed = changed.filter((file) => !prepared.has(file.toLowerCase()));
     tracked = names(await git(request.worktree, ["ls-files", "-z"]));
   } catch (error) {
-    return result("not_started", `Conductor did not run ${request.command}: it could not compare the worktree with the mission's start (${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}).`);
+    return result("not_started", `Coppicer did not run ${request.command}: it could not compare the worktree with the mission's start (${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}).`);
   }
   let changedDefinitions = definingFiles(changed, request.command);
   if (changedDefinitions.length === 0) changedDefinitions = definingFiles(changed, request.command, scriptFiles(request.worktree, tracked));
   if (changedDefinitions.length > 0) {
-    return result("held", `Conductor did not run ${request.command}: the agent changed ${changedDefinitions.join(", ")}, which ${changedDefinitions.length === 1 ? "decides" : "decide"} what it does, so it waits for your approval.`, { changedDefinitions });
+    return result("held", `Coppicer did not run ${request.command}: the agent changed ${changedDefinitions.join(", ")}, which ${changedDefinitions.length === 1 ? "decides" : "decide"} what it does, so it waits for your approval.`, { changedDefinitions });
   }
-  if (request.signal?.aborted) return result("stopped", `Conductor did not run ${request.command}: the mission was stopped.`);
+  if (request.signal?.aborted) return result("stopped", `Coppicer did not run ${request.command}: the mission was stopped.`);
 
   return new Promise<CheckResult>((resolve) => {
     let output = "";
@@ -167,7 +167,7 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
         detached: process.platform !== "win32",
       });
     } catch (error) {
-      resolve(result("not_started", `Conductor could not start the ${purpose}: ${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}.`));
+      resolve(result("not_started", `Coppicer could not start the ${purpose}: ${String(error instanceof Error ? error.message : error).split(/\r?\n/)[0]}.`));
       return;
     }
     const keep = (chunk: string) => {
@@ -211,13 +211,13 @@ export async function runCheck(request: CheckRequest): Promise<CheckResult> {
       resolve(value);
     };
     const conclude = () => {
-      const left = lingering ? " Something it started was still running and holding its output; Conductor stopped waiting for it." : "";
+      const left = lingering ? " Something it started was still running and holding its output; Coppicer stopped waiting for it." : "";
       if (why === "timed_out") finish(result("timed_out", `${request.command} did not finish within ${Math.round(request.timeoutMs / 1000)} seconds and was stopped, so ${purpose === "check" ? "the work is not checked" : "the worktree is not set up"}.${left}`, { output, exitCode }));
       else if (why === "stopped") finish(result("stopped", `${request.command} was stopped with the mission.${left}`, { output, exitCode }));
-      else if (exitCode === 0) finish(result("passed", `Conductor ran ${request.command} in the worktree and it passed.${left}`, { output, exitCode }));
-      else finish(result("failed", `Conductor ran ${request.command} in the worktree and it failed (exit ${exitCode ?? "unknown"}). ${lastLine(output, exitCode)}${left}`, { output, exitCode }));
+      else if (exitCode === 0) finish(result("passed", `Coppicer ran ${request.command} in the worktree and it passed.${left}`, { output, exitCode }));
+      else finish(result("failed", `Coppicer ran ${request.command} in the worktree and it failed (exit ${exitCode ?? "unknown"}). ${lastLine(output, exitCode)}${left}`, { output, exitCode }));
     };
-    child.on("error", (error) => finish(result("not_started", `Conductor could not start ${request.command}: ${error.message}.`, { output })));
+    child.on("error", (error) => finish(result("not_started", `Coppicer could not start ${request.command}: ${error.message}.`, { output })));
     child.on("exit", (code) => {
       exitCode = typeof code === "number" ? code : null;
       giveUpOnOutput();

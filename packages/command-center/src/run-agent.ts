@@ -1,5 +1,5 @@
 import { GitError, git } from "./git.js";
-import { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentRun, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
+import { COPPICER_TOOL_PREFIX, type AgentDriver, type AgentRun, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
 import { parseReport, type Report } from "./report.js";
 import type { TraceEntry, TraceEvent, TraceSink } from "./trace.js";
 
@@ -31,7 +31,7 @@ export type AgentState = "done" | "blocked" | "failed" | "stuck" | "stopped";
 export type AgentOutcome = {
   slug: string;
   state: AgentState;
-  /** In Conductor's words: why the run ended as it did. */
+  /** In Coppicer's words: why the run ended as it did. */
   reason: string;
   report: Report | null;
   /** Totals over every run of this agent, to hand back in on a resume. */
@@ -47,7 +47,7 @@ export type AgentTask = {
   branch: string;
   goal: string;
   driver: AgentDriver;
-  /** Decides every tool call that is not one of Conductor's own. There is no default: allowing is a decision. */
+  /** Decides every tool call that is not one of Coppicer's own. There is no default: allowing is a decision. */
   gate: (call: ToolCall) => Promise<GateDecision>;
   limits: AgentLimits;
   trace: TraceSink;
@@ -149,7 +149,7 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
     const before = halted();
     if (before) return { allow: false, reason: before, rule: "run.halted" };
     if (report) return { allow: false, reason: "You have reported, so this session is over. Do not call more tools.", rule: "run.reported" };
-    if (call.name.startsWith(CONDUCTOR_TOOL_PREFIX)) return { allow: true, rule: "conductor.tool" };
+    if (call.name.startsWith(COPPICER_TOOL_PREFIX)) return { allow: true, rule: "coppicer.tool" };
     let decision: GateDecision | null;
     try {
       // The check may take long (an approval, later). A stop or a cap does not wait for it.
@@ -220,7 +220,7 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
           usage.outputTokens += event.outputTokens;
           usage.costUsd += event.costUsd;
           record({ kind: "usage", turns: usage.turns, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costUsd: usage.costUsd });
-          // Conductor's own meter is the authority; the engine's limits are a second line behind it.
+          // Coppicer's own meter is the authority; the engine's limits are a second line behind it.
           if (!capped() && !reported()) {
             cap = capReached(usage, task.limits);
             if (cap) halt();
@@ -326,7 +326,7 @@ async function unfinishedWork(task: Pick<AgentTask, "cwd" | "branch">): Promise<
       problems.push(`${changed.length === 1 ? "1 file is" : `${changed.length} files are`} not committed: ${shown}${changed.length > 10 ? `, and ${changed.length - 10} more` : ""}. Commit what belongs to your work and remove the rest, then report again.`);
     }
   } catch (error) {
-    problems.push(`Conductor could not check your worktree (${error instanceof Error ? error.message : String(error)}). Make sure ${task.cwd} is still a git worktree, then report again.`);
+    problems.push(`Coppicer could not check your worktree (${error instanceof Error ? error.message : String(error)}). Make sure ${task.cwd} is still a git worktree, then report again.`);
   }
   return problems;
 }
@@ -344,7 +344,7 @@ function briefFor(task: Pick<AgentTask, "goal" | "cwd" | "branch" | "prepared">)
     "- When you are finished, or cannot go on, call the tool report_result. It is the only way to finish.",
     "  Fields: status (\"done\", \"blocked\" or \"failed\"), summary, checks (each { command, outcome: \"passed\" | \"failed\" | \"not_run\" }), gaps (each { piece, why, tried }), follow_ups, questions.",
     "- \"done\" is accepted only when everything is committed. List anything you left undone under gaps instead of leaving it out.",
-    ...(port ? [`- Port ${port} is yours for a dev server (CONDUCTOR_AGENT_PORT). Other agents have other ports.`] : []),
+    ...(port ? [`- Port ${port} is yours for a dev server (COPPICER_AGENT_PORT). Other agents have other ports.`] : []),
     ...(notes.length > 0 ? ["- Preparing this worktree left something out; work around it or list it under gaps:", ...notes.map((note) => `  - ${note}`)] : []),
   ].join("\n");
 }

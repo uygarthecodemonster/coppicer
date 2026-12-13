@@ -1,5 +1,5 @@
 /**
- * The one interface every agent engine sits behind (docs/command-center/ARCHITECTURE.md section 2). Conductor's own
+ * The one interface every agent engine sits behind (docs/command-center/ARCHITECTURE.md section 2). Coppicer's own
  * code talks to an engine only through this, so the engine stays replaceable: the scripted mock here, the Claude
  * Agent SDK and the Codex CLI later.
  *
@@ -8,8 +8,8 @@
  * caller's.
  */
 
-/** The prefix of the tools Conductor itself gives an agent, as the engine names them. */
-export const CONDUCTOR_TOOL_PREFIX = "mcp__conductor__";
+/** The prefix of the tools Coppicer itself gives an agent, as the engine names them. */
+export const COPPICER_TOOL_PREFIX = "mcp__coppicer__";
 
 export type ToolCall = {
   id: string;
@@ -25,9 +25,9 @@ export type ToolCall = {
  */
 export type GateDecision = { allow: true; rule?: string } | { allow: false; reason: string; rule?: string };
 
-/** What one of Conductor's own tools answers the agent. */
+/** What one of Coppicer's own tools answers the agent. */
 export type ToolAnswer = { ok: boolean; text: string };
-export type ConductorTool = (input: unknown) => Promise<ToolAnswer>;
+export type CoppicerTool = (input: unknown) => Promise<ToolAnswer>;
 
 export type DriverEvent =
   /** First event of a run whose session exists. `credential` is what the engine says it is signed in with; "none" means a plan sign-in. */
@@ -56,8 +56,8 @@ export type AgentStart = {
   /** What is left for this run. The caller keeps the totals across runs. */
   limits: { turns: number; usd: number };
   gate: (call: ToolCall) => Promise<GateDecision>;
-  /** Conductor's own tools, by their short name (for example report_result). */
-  tools: Record<string, ConductorTool>;
+  /** Coppicer's own tools, by their short name (for example report_result). */
+  tools: Record<string, CoppicerTool>;
 };
 
 export type AgentRun = {

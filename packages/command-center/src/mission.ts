@@ -12,7 +12,7 @@ import { createLeadWorktree, type MissionPlace } from "./worktrees.js";
  * docs/command-center/ARCHITECTURE.md section 10; the tree of workers grows from here in phase 2.
  *
  * Every mission ends with an account. There are three endings and no fourth (section 4), and the account is written
- * by Conductor from what is in the repository and the trace, not copied from what the agent says about itself.
+ * by Coppicer from what is in the repository and the trace, not copied from what the agent says about itself.
  */
 
 export type MissionEnding = "complete" | "complete_with_gaps" | "not_completed";
@@ -28,7 +28,7 @@ export type MissionRequest = {
   trace: TraceSink;
   signal?: AbortSignal;
   /**
-   * The project's check, run by Conductor in the lead's worktree when the lead reports done. Without it the account
+   * The project's check, run by Coppicer in the lead's worktree when the lead reports done. Without it the account
    * says the checks are the lead's word.
    */
   check?: { command: string; env: Record<string, string>; timeoutMs: number };
@@ -50,7 +50,7 @@ export type MissionRequest = {
 
 export type MissionResult = {
   ending: MissionEnding;
-  /** Conductor's own summary of how the mission ended and what is on the team branch. */
+  /** Coppicer's own summary of how the mission ended and what is on the team branch. */
   account: string;
   /** The lead's run, or null when its worktree could not be prepared and it was not started. */
   lead: AgentOutcome | null;
@@ -103,11 +103,11 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
   } catch (error) {
     if (!(error instanceof GitError)) throw error;
     // The branch or the worktree is gone or unreadable, so nothing the lead said about it can be checked.
-    const account = `Not completed. ${outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}, but` : `${outcome.reason} Also,`} Conductor could not read ${lead.branch} or the lead's worktree afterwards (${error.stderr.trim().split(/\r?\n/).pop() || "git gave no message"}), so what the mission produced is unknown.`;
+    const account = `Not completed. ${outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}, but` : `${outcome.reason} Also,`} Coppicer could not read ${lead.branch} or the lead's worktree afterwards (${error.stderr.trim().split(/\r?\n/).pop() || "git gave no message"}), so what the mission produced is unknown.`;
     return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps, check: null, preparation };
   }
 
-  // "Done" is accepted only if the project's check passes. "Complete" means Conductor's checks passed (section 4), so a
+  // "Done" is accepted only if the project's check passes. "Complete" means Coppicer's checks passed (section 4), so a
   // check that was held, stopped or never ran leaves the mission not completed, with the account saying why.
   const check = outcome.state === "done" && request.check
     ? await checkLead(request, lead.path, lead.baseCommit, preparation)
@@ -119,11 +119,11 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     ? `Nothing was committed to ${lead.branch}.`
     : `${count(commits, "commit", "commits")} on ${lead.branch} ${commits === 1 ? "changes" : "change"} ${count(filesChanged.length, "file", "files")}.`;
   const left = uncommitted.length === 0 ? "" : ` ${count(uncommitted.length, "file", "files")} in the lead's worktree ${uncommitted.length === 1 ? "is" : "are"} not committed and not on the branch.`;
-  // What Conductor itself established, so "complete" is not read as more than it is.
+  // What Coppicer itself established, so "complete" is not read as more than it is.
   const verified = check === null
-    ? "Conductor checked that the work is committed on the branch; it has not run the project's checks itself."
-    : `Conductor checked that the work is committed on the branch. ${check.summary}`;
-  // The lead's own words are used only when the run ended the way the lead said. Otherwise the reason is Conductor's.
+    ? "Coppicer checked that the work is committed on the branch; it has not run the project's checks itself."
+    : `Coppicer checked that the work is committed on the branch. ${check.summary}`;
+  // The lead's own words are used only when the run ended the way the lead said. Otherwise the reason is Coppicer's.
   const how = checkFailed
     ? `The lead reported done, ${checkWords(check)} ${check.summary}`
     : outcome.report && outcome.report.status === outcome.state ? `The lead reported ${outcome.report.status}: ${outcome.report.summary}` : outcome.reason;
@@ -149,21 +149,21 @@ async function checkLead(request: MissionRequest, worktree: string, baseCommit: 
   try {
     cleared = await clearIgnored(worktree, preparation.copied);
   } catch (error) {
-    return notRun(`Conductor did not run ${check.command}: it could not list the worktree's ignored files to clear them (${error instanceof GitError ? error.stderr.trim().split(/\r?\n/).pop() || "git gave no message" : String(error)}).`);
+    return notRun(`Coppicer did not run ${check.command}: it could not list the worktree's ignored files to clear them (${error instanceof GitError ? error.stderr.trim().split(/\r?\n/).pop() || "git gave no message" : String(error)}).`);
   }
   if (cleared.problems.length > 0) {
-    return notRun(`Conductor did not run ${check.command}: it could not clear the worktree's ignored files first, so the check would not run on what the branch holds. ${cleared.problems.join(" ")}`);
+    return notRun(`Coppicer did not run ${check.command}: it could not clear the worktree's ignored files first, so the check would not run on what the branch holds. ${cleared.problems.join(" ")}`);
   }
   const again = await prepareWorktree({ repoPath: request.place.repoPath, worktree, baseCommit, ...request.prepare, port: preparation.port, signal: request.signal });
   if (!again.ready) {
     const setup = again.setup!;
     // A held or stopped setup is the check's state too: the same files decide both, and the same stop ends both.
     const state = setup.state === "held" || setup.state === "stopped" ? setup.state : "not_started";
-    return { ...notRun(`Conductor did not run ${check.command}: the worktree could not be prepared for it first. ${setup.summary}`), state, changedDefinitions: setup.changedDefinitions };
+    return { ...notRun(`Coppicer did not run ${check.command}: the worktree could not be prepared for it first. ${setup.summary}`), state, changedDefinitions: setup.changedDefinitions };
   }
   return runCheck({
-    worktree, baseCommit, ...check, env: { ...check.env, ...(again.port === null ? {} : { CONDUCTOR_AGENT_PORT: String(again.port) }) },
-    signal: request.signal, ignoredByConductor: true, preparedFiles: again.copied,
+    worktree, baseCommit, ...check, env: { ...check.env, ...(again.port === null ? {} : { COPPICER_AGENT_PORT: String(again.port) }) },
+    signal: request.signal, ignoredByCoppicer: true, preparedFiles: again.copied,
   });
 }
 

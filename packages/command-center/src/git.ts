@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import os from "node:os";
 import { programEnvironment } from "./environment.js";
 
-/** The operator's own git settings that Conductor's git keeps: where the config is, and who commits. */
+/** The operator's own git settings that Coppicer's git keeps: where the config is, and who commits. */
 const OPERATOR_GIT = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"];
 
 /** A git command that exited with an error. `stderr` is git's own message. */
@@ -20,7 +20,7 @@ export type GitOptions = { env?: NodeJS.ProcessEnv; timeoutMs?: number };
  * newline. It never prompts: a command that would ask for a password fails instead of hanging the worker.
  *
  * It also runs no hooks and no file-system monitor, and it runs with only what programs need to start, not the
- * worker's environment. Conductor's own git commands work on trees an agent may have changed, and a repository's
+ * worker's environment. Coppicer's own git commands work on trees an agent may have changed, and a repository's
  * config can name programs git runs (hooks, core.fsmonitor, filters); those must not see the worker's keys. Agents'
  * own git commands, in their sessions, are a separate matter and are not run through here.
  */

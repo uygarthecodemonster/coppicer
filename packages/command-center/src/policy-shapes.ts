@@ -177,7 +177,7 @@ function recogniseGit(args: Word[], shown: string, isPath: (word: Word) => boole
   // Patch output reads whole files out of history; it is shown for files the command names, not for everything.
   if (sub === "log" && rest.some((word) => word.text === "-p" || word.text === "--patch") && !operands.some(isPath)) return no(`git log -p`, "Show patches only for files you name: git log -p -- src/file.ts.");
   if (sub === "stash" && operands[0]?.text !== "list") return no(`git stash ${operands[0]?.text ?? ""}`.trim(), "Commit your work instead of stashing it.");
-  if (sub === "worktree" && operands[0]?.text !== "list") return no(`git worktree ${operands[0]?.text ?? ""}`.trim(), "Conductor manages the worktrees.");
+  if (sub === "worktree" && operands[0]?.text !== "list") return no(`git worktree ${operands[0]?.text ?? ""}`.trim(), "Coppicer manages the worktrees.");
   if (sub === "config" && !(rest[0]?.text === "--get" || rest.length === 1)) return no(shown, "Read one setting by name: git config --get user.name.");
   return yes;
 }

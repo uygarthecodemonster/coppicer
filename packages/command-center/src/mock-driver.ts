@@ -2,12 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { GitError, git } from "./git.js";
 import { isInside } from "./paths.js";
-import { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentStart, type DriverEvent, type ToolCall } from "./driver.js";
+import { COPPICER_TOOL_PREFIX, type AgentDriver, type AgentStart, type DriverEvent, type ToolCall } from "./driver.js";
 
 /**
  * A scripted agent engine. It uses no model and no usage, so MOCK_MODE and the tests run with zero keys. It is not a
  * pretend engine in what matters: every action goes through the gate as the tool call a real agent would make, files
- * are really written and really committed in the agent's worktree, and Conductor's own tools are really called.
+ * are really written and really committed in the agent's worktree, and Coppicer's own tools are really called.
  */
 
 export type TurnUsage = { inputTokens: number; outputTokens: number; costUsd: number };
@@ -21,7 +21,7 @@ export type MockStep =
   | (Scripted & { do: "commit"; message: string; otherwise?: MockStep[] })
   /** Any other tool call. It is put to the gate and has no effect when allowed. */
   | (Scripted & { do: "call"; tool: string; input: Record<string, unknown>; otherwise?: MockStep[] })
-  /** Conductor's report_result. `otherwise` runs when the report is not accepted. */
+  /** Coppicer's report_result. `otherwise` runs when the report is not accepted. */
   | (Scripted & { do: "report"; input: unknown; otherwise?: MockStep[] })
   /** The engine is busy for a while without a response. Costs nothing. */
   | { do: "pause"; ms: number }
@@ -44,13 +44,13 @@ const MOCK_IDENTITY = { GIT_AUTHOR_NAME: "Mock agent", GIT_AUTHOR_EMAIL: "mock-a
 export function demonstrationScript(request: { prompt: string }): MockStep[] {
   return [
     { do: "say", text: "Mock mode: no model is running. I will record the goal in a note and report." },
-    { do: "write", file: "conductor-mock-note.md", content: `# Mock agent note\n\nNo model ran and no code was changed. The goal was:\n\n${request.prompt.trim()}\n` },
+    { do: "write", file: "coppicer-mock-note.md", content: `# Mock agent note\n\nNo model ran and no code was changed. The goal was:\n\n${request.prompt.trim()}\n` },
     { do: "commit", message: "mock: record the goal" },
     {
       do: "report",
       input: {
         status: "done",
-        summary: "Mock mode: no model ran. The goal is recorded in conductor-mock-note.md on this branch; nothing else was changed.",
+        summary: "Mock mode: no model ran. The goal is recorded in coppicer-mock-note.md on this branch; nothing else was changed.",
         checks: [],
         gaps: [{ piece: "The goal itself", why: "Mock mode runs no model, so no real work was done.", tried: "Nothing; this is what the mock engine does." }],
       },
@@ -175,7 +175,7 @@ export function mockDriver(options: MockOptions = {}): AgentDriver {
             done = await attempt(step.tool, step.input, async () => ({ ok: true, detail: "Allowed. The mock engine does not carry this tool out." }));
           } else {
             const input = typeof step.input === "object" && step.input !== null && !Array.isArray(step.input) ? step.input as Record<string, unknown> : { value: step.input };
-            done = await attempt(`${CONDUCTOR_TOOL_PREFIX}report_result`, input, async () => {
+            done = await attempt(`${COPPICER_TOOL_PREFIX}report_result`, input, async () => {
               const tool = request.tools.report_result;
               if (!tool) return { ok: false, detail: "This session was not given the tool report_result." };
               const answer = await tool(step.input);
