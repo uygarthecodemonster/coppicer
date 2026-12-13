@@ -157,7 +157,8 @@ export function mockDriver(options: MockOptions = {}): AgentDriver {
             done = await attempt("Bash", { command: `git add --all && git commit -m ${JSON.stringify(step.message)}` }, async () => {
               try {
                 await git(request.cwd, ["add", "--all"]);
-                await git(request.cwd, ["commit", "--quiet", "-m", step.message], { env: MOCK_IDENTITY });
+                // The mock is not the operator and has no key of theirs, so its commits are never signed.
+                await git(request.cwd, ["commit", "--quiet", "--no-gpg-sign", "-m", step.message], { env: MOCK_IDENTITY });
                 return { ok: true, detail: `Committed ${await git(request.cwd, ["rev-parse", "--short", "HEAD"])}` };
               } catch (error) {
                 if (!(error instanceof GitError)) throw error;

@@ -303,6 +303,16 @@ describe("archiving a worktree", () => {
     expect(run(place.repoPath, "log", "-1", "--format=%an <%ae>", archived.snapshotRef!)).toBe("Conductor <conductor@localhost>");
   });
 
+  it("saves the snapshot in a repository that signs every commit, without the operator's key", async () => {
+    run(place.repoPath, "config", "commit.gpgsign", "true");
+    run(place.repoPath, "config", "gpg.program", "no-such-signing-program");
+    await createLeadWorktree(place, "main");
+    const worker = await createChildWorktree(place, "lead", "refunds");
+    write(worker.path, "unsaved.txt", "work in progress\n");
+    const archived = await archiveAgentWorktree(place, "refunds");
+    expect(run(place.repoPath, "show", `${archived.snapshotRef}:unsaved.txt`)).toBe("work in progress");
+  });
+
   it("keeps commits an agent made off its branch, which nothing else would point to", async () => {
     await createLeadWorktree(place, "main");
     const worker = await createChildWorktree(place, "lead", "refunds");

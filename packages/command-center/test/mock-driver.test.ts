@@ -65,6 +65,14 @@ describe("the scripted engine", () => {
     expect(fs.existsSync(outside)).toBe(false);
   });
 
+  it("commits in a repository that signs every commit, without the operator's key", async () => {
+    run(cwd, "config", "commit.gpgsign", "true");
+    run(cwd, "config", "gpg.program", "no-such-signing-program");
+    const events = await collect(scripted([{ do: "write", file: "a.ts", content: "x\n" }, { do: "commit", message: "a" }]).start(request()));
+    expect(events.filter((event) => event.type === "tool")).toMatchObject([{ outcome: "ran" }, { outcome: "ran" }]);
+    expect(run(cwd, "log", "-1", "--format=%s")).toBe("a");
+  });
+
   it("reports a commit with nothing in it as failed", async () => {
     const events = await collect(scripted([{ do: "commit", message: "nothing" }]).start(request()));
     expect(events[1]).toMatchObject({ type: "tool", outcome: "failed" });
