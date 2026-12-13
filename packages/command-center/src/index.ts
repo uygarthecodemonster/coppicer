@@ -4,3 +4,5 @@ export { WorktreeError, archiveAgentWorktree, createChildWorktree, createLeadWor
 export { parseReport, type CheckOutcome, type Report, type ReportCheck, type ReportGap, type ReportResult, type ReportStatus } from "./report.js";
 export { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentRun, type AgentStart, type ConductorTool, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
 export { demonstrationScript, mockDriver, type MockOptions, type MockStep, type TurnUsage } from "./mock-driver.js";
+export { memoryTrace, type TraceEntry, type TraceEvent, type TraceSink } from "./trace.js";
+export { runAgent, type AgentLimits, type AgentOutcome, type AgentState, type AgentTask, type AgentUsage } from "./run-agent.js";
