@@ -456,7 +456,7 @@ Phase 1 comes first because every limit in [SAFETY.md](SAFETY.md) can be built a
 - the `git add` check against what git would stage;
 - worktree preparation: the include copy, the setup command and the ports;
 - the four fixes from the strict check's review that have not been attacked since: patterns in an option's value or in grep's search slot, `git add` after an earlier command on the same line changed files, ignore rules only the operator's global git config names, and names listed from a subfolder.
-- how the rules differ by operating system, which the first runs on Linux showed: git stages a link to a folder as a link outside Windows and reads through a junction on Windows, a backslash path is a network path only on Windows, and git on Windows does not list a junction that leads nowhere, so clearing before the check cannot see one.
+- how the rules differ by operating system, which the first runs on Linux showed: git stages a link to a folder as a link outside Windows and reads through a junction on Windows, a backslash path is a network path only on Windows, and outside Windows a tracked link that leads out of the worktree can be staged without an ask and is not cleared before the check.
 
 Its real holes are fixed and the rest recorded in SAFETY.md before any real mission runs, including the minimal live run of phase 1's proof.
 
