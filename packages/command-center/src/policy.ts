@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONDUCTOR_TOOL_PREFIX, type GateDecision, type ToolCall } from "./driver.js";
+import { GitError, gitSync } from "./git.js";
 import { canonicalThrough, isInside, samePath } from "./paths.js";
 import { inspectPath, protectedKind, secretKind, secretPattern, type Use } from "./policy-paths.js";
 import { parseShell, type Connector, type Redirect, type SimpleCommand, type Word } from "./shell.js";
@@ -1452,6 +1453,10 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     }
     return allow("git.local");
   }
+  if (sub === "add") {
+    const problem = stagesUnnamed(words, long, cwd);
+    if (problem) return problem;
+  }
   if (GIT_LOCAL_WRITES.has(sub)) return allow("git.local");
   if (sub === "branch") {
     // A new branch where HEAD is: nothing is rewritten, and the agent stays on its own branch.
@@ -1481,6 +1486,41 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
   if (sub === "clean" && dryRun && !words.letters.has("i") && !long("interactive")) return allow("git.read");
   if (GIT_HISTORY.has(sub)) return history(sub);
   return notListed(sub);
+}
+
+/**
+ * What git add would stage beyond the files it names: with -A, ".", a folder or a pattern it picks up untracked files,
+ * and a secret among them would be committed. The command alone cannot say which files those are, so git is asked:
+ * it lists the untracked files the same pathspecs match (and the ignored ones too, with --force).
+ */
+function stagesUnnamed(words: GitWords, long: (...names: string[]) => boolean, cwd: string): Verdict | null {
+  // -u stages only files git already tracks.
+  if (words.letters.has("u") || long("update")) return null;
+  const all = words.letters.has("A") || long("all", "no-ignore-removal");
+  const named = [...words.operands, ...words.paths];
+  const specs = named.map((word) => word.text);
+  if (specs.length === 0 && !all) return null;
+  // Files named one by one are all it stages, and each was judged by name already.
+  const oneFile = (word: Word) => {
+    const file = shellPath(word);
+    if (word.glob || file === null || /^:|[*?[]/.test(word.text)) return false;
+    const full = path.resolve(cwd, file);
+    return fs.existsSync(full) && fs.statSync(full).isFile();
+  };
+  if (!all && named.every(oneFile)) return null;
+  const listed = specs.length === 0 ? [":/"] : specs;
+  const list = (extra: string[]) => gitSync(cwd, ["ls-files", "-z", "--others", "--exclude-standard", ...extra, "--", ...listed]).split("\0").filter(Boolean);
+  let files: string[];
+  try {
+    files = [...list([]), ...(words.letters.has("f") || long("force") ? list(["--ignored"]) : [])];
+  } catch (error) {
+    const why = error instanceof GitError ? error.stderr.trim().split(/\r?\n/).pop() : String(error);
+    return ask("git.unlisted-files", "other_command", `git add would stage files it does not name, and git could not list them (${why || "no message"}). Add your files by name.`);
+  }
+  const secrets = files.filter((file) => secretKind(path.posix.normalize(file.replace(/^(\.\.\/)+/, ""))) !== null);
+  if (secrets.length === 0) return null;
+  const shown = secrets.slice(0, 5).join(", ") + (secrets.length > 5 ? ` and ${secrets.length - 5} more` : "");
+  return deny("file.secret", `Bash was refused: git add would stage ${shown}, which ${secrets.length === 1 ? "is a secret file" : "are secret files"}, and agents never commit those. Add your own files by name and leave ${secrets.length === 1 ? "it" : "them"} out.`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

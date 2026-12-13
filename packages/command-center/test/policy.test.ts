@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,8 +26,10 @@ beforeAll(() => {
   fs.writeFileSync(path.join(worktree, "src", "refunds.ts"), "export const refund = () => 1;\n");
   fs.writeFileSync(path.join(worktree, ".github", "workflows", "ci.yml"), "on: push\n");
   fs.writeFileSync(path.join(worktree, ".env"), "TOKEN=not-a-real-one\n");
-  // In a worktree .git is a file that points into the repository.
-  fs.writeFileSync(path.join(worktree, ".git"), "gitdir: elsewhere\n");
+  // In a worktree .git is a file that points into the repository. It is a real one, so git can list what is untracked,
+  // and .env is ignored, as an operator's repository has it.
+  execFileSync("git", ["init", "--quiet", "--separate-git-dir", path.join(root, "repository.git"), worktree]);
+  fs.writeFileSync(path.join(worktree, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(root, "outside.txt"), "not yours\n");
   const link = (target: string, name: string, type: "junction" | "file") => {
     try {
@@ -1355,7 +1358,9 @@ describe("ways through that the third review found", () => {
       ["git rm -r .", "deny file.protected"],
       ["git add -f ':/:.en?'", "deny file.secret"],
       ["git status -- ':!.env'", "allow git.read"],
-      ["git add -A -- . ':(exclude).env'", "allow git.local"],
+      ["git add -A -- docs ':(exclude).env'", "allow git.local"],
+      // Everything: an earlier test left auth.json untracked here, and git add -A would stage it.
+      ["git add -A -- . ':(exclude).env'", "deny file.secret"],
       ["git add ./auth.json", "deny file.secret"],
       ["git add src/../auth.json", "deny file.secret"],
       ["git show HEAD:./auth.json", "deny file.secret"],
