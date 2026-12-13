@@ -15,15 +15,40 @@ export function samePath(a: string, b: string): boolean {
   return canonical(a) === canonical(b);
 }
 
-/** Whether `child` is `parent` or lies inside it. `child` may not exist yet, so its existing ancestor is resolved. */
-export function isInside(child: string, parent: string): boolean {
-  let existing = path.resolve(child);
+/** Where a link that leads to nothing yet would lead, or null when `p` is not such a link. */
+function danglingTarget(p: string): string | null {
+  try {
+    return fs.lstatSync(p).isSymbolicLink() ? path.resolve(path.dirname(p), fs.readlinkSync(p)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A path as the file system would resolve it, for a file that may not exist yet: the part that exists is resolved
+ * and the rest is appended. A link whose target does not exist yet is followed too, because writing to it would
+ * create the target.
+ */
+export function canonicalThrough(p: string): string {
+  let existing = path.resolve(p);
   const missing: string[] = [];
+  let followed = 0;
   while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
+    const target = followed < 40 ? danglingTarget(existing) : null;
+    if (target) {
+      followed += 1;
+      existing = target;
+      continue;
+    }
     missing.unshift(path.basename(existing));
     existing = path.dirname(existing);
   }
-  const relative = path.relative(canonical(parent), path.join(canonical(existing), ...missing.map((part) => (process.platform === "win32" ? part.toLowerCase() : part))));
+  return path.join(canonical(existing), ...missing.map((part) => (process.platform === "win32" ? part.toLowerCase() : part)));
+}
+
+/** Whether `child` is `parent` or lies inside it. `child` may not exist yet, so its existing ancestor is resolved. */
+export function isInside(child: string, parent: string): boolean {
+  const relative = path.relative(canonical(parent), canonicalThrough(child));
   // A folder whose own name begins with two dots ("..conductor") is inside; only ".." itself leads out.
   return relative === "" || !(relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative));
 }
