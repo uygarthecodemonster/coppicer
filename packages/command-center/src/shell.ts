@@ -12,13 +12,17 @@ export type Word = {
   /** How much of the text was written before the first quote or escape, or null when none of it is quoted. */
   plainUntil: number | null;
 };
-export type Redirect = { op: ">" | ">>" | "<"; target: Word };
+/** `<<<` gives the command one word on its input; it opens no file. */
+export type Redirect = { op: ">" | ">>" | "<" | "<<<"; target: Word };
+/** What joins a command to the one before it. After && or || a command may not run at all. */
+export type Connector = "start" | ";" | "&&" | "||" | "|";
 export type SimpleCommand = {
   assignments: { name: string; value: string }[];
   words: Word[];
   redirects: Redirect[];
   /** Joined to a neighbour by a pipe. The shell runs such a command in a shell of its own, so a `cd` in it changes nothing. */
   piped: boolean;
+  after: Connector;
 };
 export type ParsedCommand = {
   commands: SimpleCommand[];
@@ -26,7 +30,11 @@ export type ParsedCommand = {
   unchecked: string | null;
 };
 
-const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/;
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)([\s\S]*)$/;
+/** Words that only shape when and how often the commands between them run. They are dropped so that those commands are judged. */
+const CONTROL_WORDS = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}"]);
+/** Words that start a construct the reader does not follow. They stay, so the command asks. */
+const CONSTRUCT_WORDS = new Set(["for", "case", "select", "function", "coproc", "[[", "]]", "((", "))", "in"]);
 /** What may follow a dollar sign for the shell to put something else in its place: a name, $( ), ${ }, $[ ], $@ and the like. */
 const EXPANDS = /[A-Za-z0-9_({\[@*#$!-]/;
 /** Outside double quotes a quote may follow too: $'...' reads escapes such as \x65, and $"..." is translated. */
@@ -53,6 +61,9 @@ function heredocMessage(source: string, at: number): { text: string; end: number
     if (lineEnd < 0) return null;
     const text = line(source.slice(position, lineEnd));
     position = lineEnd + 1;
+    // Inside $( ) bash also ends the text at a line that only starts with the end word (EOF), EOF git push), and
+    // runs the rest. Such a message is not read as text.
+    if (text !== word && text.startsWith(word)) return null;
     // The shell ends the text at the first line that is exactly the end word.
     if (text === word) {
       HEREDOC_CLOSE.lastIndex = position;
@@ -67,11 +78,11 @@ function heredocMessage(source: string, at: number): { text: string; end: number
 export function parseShell(source: string): ParsedCommand {
   const commands: SimpleCommand[] = [];
   let unchecked: string | null = null;
-  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false };
+  let current: SimpleCommand = { assignments: [], words: [], redirects: [], piped: false, after: "start" };
   let word: Word | null = null;
   /** The word as written outside quotes, with one placeholder for each quoted part: braces count only here. */
   let shadow = "";
-  let pending: ">" | ">>" | "<" | null = null;
+  let pending: Redirect["op"] | null = null;
   const flag = (why: string) => {
     unchecked ??= why;
   };
@@ -103,18 +114,36 @@ export function parseShell(source: string): ParsedCommand {
       pending = null;
       return;
     }
-    // NAME=value sets a variable only when the name and the sign are written plainly: FOO="a b" does, "FOO=a" does not.
+    const first = current.words.length === 0 && current.assignments.length === 0 && !finished.quoted;
+    if (first && CONTROL_WORDS.has(finished.text)) {
+      flag("a shell keyword (if, then, while, do and the like), so whether a command runs depends on the others");
+      return;
+    }
+    if (first && CONSTRUCT_WORDS.has(finished.text)) flag("a shell construct (for, case, [[ ]] and the like)");
+    // NAME=value and NAME+=value set a variable only when the name and the sign are written plainly: FOO="a b"
+    // does, "FOO=a" does not.
     const assignment = current.words.length === 0 ? ASSIGNMENT.exec(finished.text) : null;
-    if (assignment && (finished.plainUntil === null || finished.plainUntil > assignment[1].length)) current.assignments.push({ name: assignment[1], value: assignment[2] });
-    else current.words.push(finished);
+    if (assignment && (finished.plainUntil === null || finished.plainUntil >= assignment[1].length + assignment[2].length)) {
+      current.assignments.push({ name: assignment[1], value: assignment[3] });
+    } else {
+      current.words.push(finished);
+    }
   };
-  const endCommand = (piped = false) => {
+  const endCommand = (next: Connector) => {
     endWord();
     if (pending) flag("a redirection without a target");
     pending = null;
-    if (piped) current.piped = true;
-    if (current.assignments.length > 0 || current.words.length > 0 || current.redirects.length > 0) commands.push(current);
-    current = { assignments: [], words: [], redirects: [], piped };
+    if (current.assignments.length === 0 && current.words.length === 0 && current.redirects.length === 0) {
+      // Nothing to end. A line break or a comment after |, && or || carries the list on to the next line.
+      if (next !== ";") {
+        current.after = next;
+        current.piped = next === "|";
+      }
+      return;
+    }
+    if (next === "|") current.piped = true;
+    commands.push(current);
+    current = { assignments: [], words: [], redirects: [], piped: next === "|", after: next };
   };
   /** Reads a dollar sign: true when it stands for the last exit code, which is only a number. */
   const dollar = (next: string | undefined, inQuotes: boolean): boolean => {
@@ -126,6 +155,13 @@ export function parseShell(source: string): ParsedCommand {
     return false;
   };
 
+  /** The character at `at`, after the backslash-newlines the shell removes before it reads anything else: $\<newline>HOME is $HOME. */
+  const afterBreaks = (at: number): string | undefined => {
+    let position = at;
+    while (source[position] === "\\" && source[position + 1] === "\n") position += 2;
+    return source[position];
+  };
+
   // Linux and macOS read a carriage return as part of a word, Git Bash as a space. What runs depends on which.
   if (source.includes("\r")) flag("a carriage return");
 
@@ -135,10 +171,10 @@ export function parseShell(source: string): ParsedCommand {
     if (char === " " || char === "\t" || char === "\r") {
       endWord();
     } else if (char === "\n" || char === ";") {
-      endCommand();
+      endCommand(";");
     } else if (char === "&") {
       if (next === "&") {
-        endCommand();
+        endCommand("&&");
         i += 1;
       } else if (next === ">") {
         endWord();
@@ -146,14 +182,14 @@ export function parseShell(source: string): ParsedCommand {
         i += pending === ">>" ? 2 : 1;
       } else {
         flag("a command left running in the background (&)");
-        endCommand();
+        endCommand(";");
       }
     } else if (char === "|") {
       if (next === "|") {
-        endCommand();
+        endCommand("||");
         i += 1;
       } else {
-        endCommand(true);
+        endCommand("|");
         if (next === "&") i += 1;
       }
     } else if (char === ">" || char === "<") {
@@ -163,6 +199,10 @@ export function parseShell(source: string): ParsedCommand {
       endWord();
       if (next === "(") {
         flag("process substitution");
+      } else if (char === "<" && next === "<" && source[i + 2] === "<") {
+        // A here-string: the next word is the command's input. It opens no file.
+        pending = "<<<";
+        i += 2;
       } else if (char === "<" && next === "<") {
         // The lines that follow are text for the command, not commands. Nothing after this point can be read.
         flag("a here-document (<<); to write a file, use the Write tool");
@@ -210,7 +250,8 @@ export function parseShell(source: string): ParsedCommand {
           flag("command substitution (backticks)");
           target.text += inner;
         } else if (inner === "$") {
-          if (dollar(source[i + 1] === '"' ? undefined : source[i + 1], true)) {
+          const after = afterBreaks(i + 1);
+          if (dollar(after === '"' ? undefined : after, true)) {
             target.text += "$?";
             i += 1;
           } else {
@@ -229,7 +270,7 @@ export function parseShell(source: string): ParsedCommand {
       else if (next !== "\n") quote().text += next;
       i += 1;
     } else if (char === "$") {
-      if (dollar(next, false)) {
+      if (dollar(afterBreaks(i + 1), false)) {
         plain("$?");
         i += 1;
       } else {
@@ -244,13 +285,14 @@ export function parseShell(source: string): ParsedCommand {
     } else if (char === "#" && !unfinished()) {
       const lineEnd = source.indexOf("\n", i);
       i = lineEnd < 0 ? source.length : lineEnd - 1;
-    } else if (char === "!" && !unfinished() && (next === " " || next === undefined)) {
+    } else if (char === "!" && !unfinished() && current.words.length === 0 && current.assignments.length === 0 && (next === " " || next === undefined)) {
+      // Only where a command starts does ! turn its exit code around: find . ! -name x is an argument.
       flag("a negated command (!)");
     } else {
       if (char === "*" || char === "?" || char === "[") open().glob = true;
       plain(char);
     }
   }
-  endCommand();
+  endCommand(";");
   return { commands, unchecked };
 }

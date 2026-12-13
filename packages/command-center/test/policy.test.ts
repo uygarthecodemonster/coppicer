@@ -225,7 +225,7 @@ describe("shell commands that wait for a decision", () => {
       ["git stash", "ask git.history (history)"],
       ["git stash pop", "ask git.history (history)"],
       ["git branch -D main", "ask git.history (history)"],
-      ["git branch new-thing", "ask git.history (history)"],
+      ["git branch -f main HEAD~2", "ask git.history (history)"],
       ["git branch -u origin/main", "ask git.history (history)"],
       ["git tag v1", "ask git.history (history)"],
       ["git update-ref refs/heads/main HEAD", "ask git.history (history)"],
@@ -643,7 +643,7 @@ describe("what a refusal says", () => {
 
   it("tells an agent how to write a command so it can be checked", () => {
     expect(reason(bash("git commit -m \"cost is $5\""))).toBe("The command uses a dollar sign the shell replaces ($name, ${ }, $[ ], $'...'), which a single-quoted text would keep as written, so what it will run cannot be checked. Write it with plain words, quotes, pipes, && and simple redirections.");
-    expect(reason(bash("sed -n 1,20p src/refunds.ts"))).toBe("sed is not on the list of commands that run without asking: the project's own check, test and build commands, local git, and a few commands that read, create, move or delete files. To read or change a file, use the Read, Grep, Write and Edit tools.");
+    expect(reason(bash("sed -n 1,20p src/refunds.ts"))).toBe("sed is not on the list of commands that run without asking: the project's own check, test and build commands, local git, and a few commands that read, create, move or delete files. The project's own commands are: pnpm test, pnpm build, pnpm lint, pnpm --filter @ledger/api test, npm run typecheck. To read or change a file, use the Read, Grep, Write and Edit tools.");
     expect(reason(bash("git stash"))).toBe("git stash is shared with the operator's own checkout, and stashed work is not on your branch. Commit your work instead.");
   });
 });
@@ -838,8 +838,8 @@ describe("ways through that the first review found", () => {
       ["git restore --source=HEAD~2 src/refunds.ts", "ask git.history (history)"],
       ["git branch --del main", "ask git.history (history)"],
       ["git tag --delete v1", "ask git.history (history)"],
-      ["sort --out=.claude/settings.json src/refunds.ts", "ask shell.unlisted (other_command)"],
-      ["sort --out .husky/pre-commit src/refunds.ts", "ask shell.unlisted (other_command)"],
+      ["sort --out=.claude/settings.json src/refunds.ts", "deny file.protected"],
+      ["sort --out .husky/pre-commit src/refunds.ts", "deny file.protected"],
       ["sort --compress-prog=./evil.sh src/refunds.ts", "ask shell.unlisted (other_command)"],
       ["sort -osrc/refunds.ts src/refunds.ts", "ask shell.unlisted (other_command)"],
     ], bash)).toEqual([]);
@@ -950,11 +950,12 @@ describe("ordinary work that the first review found refused", () => {
     ], bash)).toEqual([]);
   });
 
-  it("but a text that is a real file outside, or a secret, still stops the command", () => {
+  it("but a value that is a real file outside, or a secret, still stops the command", () => {
     expect(differences([
-      ["grep -e ../../../../outside.txt src/refunds.ts", "ask file.outside (outside)"],
+      // What a command searches for is never opened.
+      ["grep -e ../../../../outside.txt src/refunds.ts", "allow shell.read"],
       ["grep -A .env x src/refunds.ts", "deny file.secret"],
-      ["git log --grep ../../../../outside.txt", "ask file.outside (outside)"],
+      ["git log --grep ../../../../outside.txt", "allow git.read"],
       ["find . -newer ../../../../outside.txt", "ask file.outside (outside)"],
       ["find . -newer .env", "deny file.secret"],
       ["find -L . -name x", "ask shell.unlisted (other_command)"],
@@ -1026,5 +1027,257 @@ describe("patterns", () => {
       ["cat src/*/.env", "deny file.secret"],
       ["ls escape/*.txt", "ask shell.outside (outside)"],
     ], bash)).toEqual([]);
+  });
+});
+
+describe("ways through that the second review found", () => {
+  beforeAll(() => {
+    // A package store keeps one copy of a file and links it into every project's node_modules.
+    fs.writeFileSync(path.join(root, "store.js"), "module.exports = 1;\n");
+    fs.mkdirSync(path.join(worktree, "node_modules", "pkg"), { recursive: true });
+    fs.linkSync(path.join(root, "store.js"), path.join(worktree, "node_modules", "pkg", "index.js"));
+    fs.mkdirSync(path.join(worktree, ".husky"), { recursive: true });
+    fs.writeFileSync(path.join(worktree, ".husky", "pre-commit"), "pnpm test\n");
+    fs.mkdirSync(path.join(worktree, "ci"), { recursive: true });
+    fs.writeFileSync(path.join(worktree, "ci", "a.yml"), "on: push\n");
+  });
+  const message = (end: string, rest: string) => `git commit -m "$(cat <<'EOF'\nx\n${end}\n${rest}`;
+
+  it("a message that ends on a line that only starts with its end word is not read as text", () => {
+    expect(differences([
+      [message("EOF)\"; git push; echo \"$(cat <<'EOF'", "EOF\n)\""), "deny git.remote"],
+      [message("EOF)\"; cat .env; echo \"$(cat <<'EOF'", "EOF\n)\""), "deny file.secret"],
+      [message("EOF cat .env >&2)", "EOF\n)\""), "ask shell.unreadable (other_command)"],
+      [`git commit -m "$(cat <<-'EOF'\n\tmsg\n\tEOF)"; git push; echo "$(cat <<'EOF'\nEOF\n)"`, "deny git.remote"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a line break after a dollar sign hides nothing", () => {
+    expect(differences([
+      ["echo \"$\\\n(cat .env; rm -rf ~)\"", "ask shell.unreadable (other_command)"],
+      ["rm -rf $\\\nHOME", "ask shell.unreadable (other_command)"],
+      ["echo x > $\\\nHOME/.bashrc", "ask shell.unreadable (other_command)"],
+      ["cat $\\\n'.\\x65nv'", "ask shell.unreadable (other_command)"],
+      ["echo \"costs $\\\n 5\"", "allow shell.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a cd that may not happen leaves both folders to judge from", () => {
+    expect(differences([
+      ["ls |\ncd src; rm ../../outside.txt", "deny file.outside"],
+      ["ls | # then\ncd src && cat ../../outside.txt", "ask shell.unlisted (other_command)"],
+      ["false && cd src; rm ../../outside.txt", "deny file.outside"],
+      ["true || cd src; rm ../../outside.txt", "deny file.outside"],
+      ["cd -Z src; rm ../../outside.txt", "deny file.outside"],
+      ["cd -Z src; ls", "ask shell.unlisted (other_command)"],
+      ["CD src; rm ../../outside.txt", "deny file.outside"],
+      ["cd.exe src; rm ../../outside.txt", "deny file.outside"],
+      ["cd src && cat ../package.json", "allow shell.cd+shell.read"],
+      ["cd src; cd ..; ls", "allow shell.cd+shell.read"],
+      ["mkdir -p src/features/export && cd src/features/export && touch index.ts", "allow shell.files+shell.cd"],
+      ["mkdir -p src/x && cd src/x; rm -rf ../../..", "deny file.outside"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a wrapper hides nothing it runs", () => {
+    expect(differences([
+      ["time 'git' push", "deny git.remote"],
+      ["command g\\it push", "deny git.remote"],
+      ["nohup git 'push' origin HEAD", "deny git.remote"],
+      ["time \"gh\" pr create", "deny hosting.cli"],
+      ["command s\\udo rm -rf /", "deny privilege.raise"],
+      ["env GIT_DIR=/x git status", "deny git.environment"],
+      ["env -i PATH=/x ls", "ask shell.environment (other_command)"],
+      ["timeout 5 git push", "deny git.remote"],
+      ["xargs git -C . push < /dev/null", "deny git.remote"],
+      ["if true; then 'git' push; fi", "deny git.remote"],
+      ["bash -c \"git -C . push origin\"", "deny git.remote"],
+      ["sh -c 'git --no-pager -C src push'", "deny git.remote"],
+      ["eval 'git -C src push'", "deny git.remote"],
+      ["time pnpm test", "allow shell.project"],
+      ["command -v node", "allow shell.read"],
+      ["time ls src", "allow shell.read"],
+      ["nohup ls src", "ask shell.unlisted (other_command)"],
+      ["env", "ask shell.unlisted (other_command)"],
+      ["env --chdir=.. ls", "ask shell.unlisted (other_command)"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a variable set by += or by printf -v is still set", () => {
+    expect(differences([
+      ["GIT_DIR+=/x git status", "deny git.environment"],
+      ["GIT_CONFIG_PARAMETERS+=\"'core.hooksPath'='/tmp/h'\" git commit -m x", "deny git.environment"],
+      ["printf -v PATH %s bin; ls", "ask shell.environment (other_command)"],
+      ["printf -v HOME %s ../evilhome; git status", "deny git.environment"],
+      ["printf -v greeting %s hi", "allow shell.read"],
+      ["export HOME=/x", "deny git.environment"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a pattern in a redirection is judged by what it could match", () => {
+    expect(differences([
+      ["echo x > .husky/pre-comm*", "deny file.protected"],
+      ["echo x > ../../outsid?.txt", "deny shell.outside"],
+      ["echo x >> .git*", "deny file.protected"],
+      ["echo x > .github/workflows/c?.yml", "deny file.protected"],
+      ["echo x > src/notes*.md", "ask shell.pattern (other_command)"],
+      ["grep -c x <<< 'a b c'", "allow shell.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("an option that writes is checked as a write before it asks", () => {
+    expect(differences([
+      ["uniq src/refunds.ts .env", "deny file.secret"],
+      ["uniq src/refunds.ts .github/workflows/ci.yml", "deny file.protected"],
+      ["uniq src/refunds.ts ../../outside.txt", "deny file.outside"],
+      ["uniq src/refunds.ts src/out.txt", "ask shell.unlisted (other_command)"],
+      ["sort -o .git/hooks/pre-commit src/refunds.ts", "deny file.protected"],
+      ["sort --output=.env src/refunds.ts", "deny file.secret"],
+      ["sort -o src/sorted.txt src/refunds.ts", "ask shell.unlisted (other_command)"],
+      ["find . -fprint .husky/pre-commit", "deny file.protected"],
+      ["find -files0-from list0 -name '*'", "ask shell.unlisted (other_command)"],
+      ["cp --parents ../src/a.ts ..", "ask shell.unlisted (other_command)"],
+      ["grep -R outside .", "ask shell.unlisted (other_command)"],
+      ["rg -L outside", "ask shell.unlisted (other_command)"],
+      ["rg --follow outside .", "ask shell.unlisted (other_command)"],
+      ["ls -RL", "ask shell.unlisted (other_command)"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a file shared with another by a hard link is not written into", () => {
+    const shared = inside("node_modules/pkg/index.js");
+    expect(shown(tool("Write", { file_path: shared, content: "x" }))).toBe("deny file.linked");
+    expect(shown(tool("Edit", { file_path: shared, old_string: "1", new_string: "2" }))).toBe("deny file.linked");
+    expect(shown(tool("Read", { file_path: shared }))).toBe("allow file.read");
+    expect(differences([
+      ["cp src/refunds.ts node_modules/pkg/index.js", "deny file.linked"],
+      ["cp src/refunds.ts node_modules/pkg/", "ask shell.unlisted (other_command)"],
+      ["echo x >> node_modules/pkg/index.js", "deny file.linked"],
+      // Deleting or moving the link changes only this folder.
+      ["rm node_modules/pkg/index.js", "allow shell.files"],
+      ["mv node_modules/pkg/index.js node_modules/pkg/old.js", "allow shell.files"],
+    ], bash).filter((row) => row.call !== "cp src/refunds.ts node_modules/pkg/")).toEqual([]);
+    expect(shown(bash("cp src/index.js node_modules/pkg/"))).toBe("deny file.linked");
+  });
+
+  it("a project command is the operator's only from inside the worktree, and only on files agents may touch", () => {
+    const from = (cwd: string, command: string) => shown(decide({ id: "t", name: "Bash", input: { command }, cwd }, context));
+    expect(from(root, "pnpm test")).toBe("ask shell.outside (outside)");
+    expect(from(root, "pnpm test --run")).toBe("ask shell.outside (outside)");
+    expect(shown(bash("pnpm test -- --outputFile=.github/workflows/ci.yml"))).toBe("deny file.protected");
+    expect(shown(bash("pnpm test .env"))).toBe("deny file.secret");
+    expect(shown(bash("pnpm test -- src/refunds.ts"))).toBe("allow shell.project");
+  });
+
+  it("git cannot be pointed at a repository the agent made", () => {
+    expect(shown(tool("Write", { file_path: inside("x/HEAD"), content: "ref: refs/heads/main\n" }))).toBe("deny file.protected");
+    expect(shown(bash("echo 'ref: refs/heads/main' > x/HEAD"))).toBe("deny file.protected");
+    expect(shown(bash("cp src/refunds.ts x/HEAD"))).toBe("deny file.protected");
+  });
+
+  it("git's own patterns and short names do not reach protected or secret files", () => {
+    expect(differences([
+      ["git rm -r '.github/work*'", "ask shell.pattern (other_command)"],
+      ["git rm ':(top).github/workflows/ci.yml'", "ask shell.pattern (other_command)"],
+      ["git rm -r .githu?", "ask shell.pattern (other_command)"],
+      ["git mv ci/a.yml '.githu?/workflows/'", "ask shell.pattern (other_command)"],
+      ["git rm --cached .github/workflows/ci.yml", "deny file.protected"],
+      ["git mv ci .github", "deny file.protected"],
+      ["git rm src/refunds.ts", "allow git.local"],
+      ["git log -p -- '.env*'", "deny file.secret"],
+      ["git log -p --all -- '.en[v]'", "deny file.secret"],
+      ["git log -p --all -- '*.en?'", "deny file.secret"],
+      ["git diff HEAD~3 -- '.e*'", "deny file.secret"],
+      ["git show HEAD -- ':(icase).ENV'", "deny file.secret"],
+      ["git log -p -- '*.ts'", "allow git.read"],
+      ["git log -- '*.json'", "allow git.read"],
+      ["git -C .github/workflows format-patch -1 --suffix=.yml", "deny file.protected"],
+      ["cd .github/workflows && git format-patch -1", "deny file.protected"],
+      ["git format-patch -1 --stdout", "allow git.local"],
+      ["git format-patch -1", "allow git.local"],
+    ], bash)).toEqual([]);
+    if (process.platform === "win32") {
+      const short = bash("git mv ci/a.yml GITHUB~1/WORKFL~1/a.yml");
+      expect(short.decision).toBe("deny");
+    }
+    expect(shown(tool("Grep", { pattern: "TOKEN", glob: "*.pe[m]" }))).toBe("deny file.secret");
+    expect(shown(tool("Grep", { pattern: "TOKEN", glob: ".en?" }))).toBe("deny file.secret");
+    expect(shown(tool("Grep", { pattern: "TOKEN", glob: "*.json" }))).toBe("allow file.read");
+  });
+
+  it("files that hook managers run are protected, and credential stores are secret wherever they are", () => {
+    for (const file of [".lefthook.yml", "lefthook.yml", ".pre-commit-config.yaml", ".github/actions/setup/action.yml"]) {
+      expect(shown(tool("Write", { file_path: inside(file), content: "x" })), file).toBe("deny file.protected");
+    }
+    expect(differences([
+      ["cat ~/.config/gh/hosts.yml", "deny file.secret"],
+      ["cat ~/.cargo/credentials.toml", "deny file.secret"],
+      ["cat ~/.m2/settings.xml", "deny file.secret"],
+      ["cat ~/.terraform.d/credentials.tfrc.json", "deny file.secret"],
+      ["cat ~/.vault-token", "deny file.secret"],
+      ["cat ~/.docker/config.json", "deny file.secret"],
+      ["cat ~/.kube/config", "deny file.secret"],
+      ["cat \"/c/Users/someone/AppData/Roaming/GitHub CLI/hosts.yml\"", "deny file.secret"],
+    ], bash)).toEqual([]);
+  });
+});
+
+describe("ordinary work that the second review found refused", () => {
+  it("a word of a command is not a negation, and search text is not a file", () => {
+    expect(differences([
+      ["find src ! -name '*.test.ts' -type f", "allow shell.read"],
+      ["find . -maxdepth 2 -type f -name '*.json' ! -path './node_modules/*'", "allow shell.read"],
+      ["grep -rn \".env\" src", "allow shell.read"],
+      ["rg .env src", "allow shell.read"],
+      ["git grep .env", "allow git.read"],
+      ["git log -S .env", "allow git.read"],
+      ["grep -rnF '../' src", "allow shell.read"],
+      ["grep -c '/' src/refunds.ts", "allow shell.read"],
+      ["grep -rn 'C:/Users' src", "allow shell.read"],
+      ["rg -n 'foo' --type-add 'web:*.html' -t web", "allow shell.read"],
+      ["diff --old-line-format='-: %L' src/refunds.ts src/refunds.ts", "allow shell.read"],
+      ["rg --path-separator / foo src", "allow shell.read"],
+    ], bash)).toEqual([]);
+  });
+
+  it("a mention of a refused command in a message is only a mention", () => {
+    expect(differences([
+      ["git add -A && git commit -m \"fix: retry git fetch on timeout\" && pnpm test 2>&1 | tee test.log", "ask shell.unlisted (other_command)"],
+      [`${heredoc("fix(policy): refuse git push in a substitution")} && tree src`, "ask shell.unlisted (other_command)"],
+      ["! git push", "deny git.remote"],
+    ], bash)).toEqual([]);
+  });
+
+  it("local git that changes nothing it should not", () => {
+    expect(differences([
+      ["git branch feature-x", "allow git.local"],
+      ["git config --type bool --get core.bare", "allow git.read"],
+      ["git remote get-url origin", "ask git.addresses (other_command)"],
+      ["git clean -n", "allow git.read"],
+      ["git clean --dry-run -d", "allow git.read"],
+      ["git clean -fd", "ask git.history (history)"],
+      ["git switch -c feature-x", "ask git.history (history)"],
+    ], bash)).toEqual([]);
+  });
+
+  it("names that only look like secrets, under the worktree or above it", () => {
+    for (const file of [".env.local.example", "example.env", "locales/en/auth.json", "design/token.json", ".docker/php/Dockerfile", "src/features/credentials/index.ts"]) {
+      expect(shown(tool("Read", { file_path: inside(file) })), file).toBe("allow file.read");
+    }
+    expect(shown(tool("Read", { file_path: inside("auth.json") }))).toBe("deny file.secret");
+    const nested = fs.mkdtempSync(path.join(os.tmpdir(), "conductor-gcloud-"));
+    const deep = path.join(nested, "gcloud", ".docker", "wt");
+    fs.mkdirSync(path.join(deep, "src"), { recursive: true });
+    try {
+      expect(shown(decide({ id: "t", name: "Read", input: { file_path: path.join(deep, "src", "a.ts") } }, { worktree: deep, allowedCommands: [] }))).toBe("allow file.read");
+    } finally {
+      fs.rmSync(nested, { recursive: true, force: true });
+    }
+  });
+
+  it("a refusal to write into /tmp names the folder Git Bash means", () => {
+    const verdict = bash("pnpm test > /tmp/test.log 2>&1");
+    expect(verdict.decision).toBe("deny");
+    if (process.platform === "win32") expect(verdict.decision === "deny" ? verdict.reason : "").toContain(os.tmpdir());
   });
 });

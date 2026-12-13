@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONDUCTOR_TOOL_PREFIX, type GateDecision, type ToolCall } from "./driver.js";
-import { isInside, samePath } from "./paths.js";
-import { inspectPath, protectedKind, secretKind, secretPattern } from "./policy-paths.js";
-import { parseShell, type SimpleCommand, type Word } from "./shell.js";
+import { canonicalThrough, isInside, samePath } from "./paths.js";
+import { inspectPath, protectedKind, secretKind, secretPattern, type Use } from "./policy-paths.js";
+import { parseShell, type Redirect, type SimpleCommand, type Word } from "./shell.js";
 
 /**
  * The rules that decide every tool call (docs/command-center/SAFETY.md limits 4, 5, 6 and 9). Three answers:
@@ -32,7 +32,13 @@ export type PolicyContext = {
   allowedCommands: string[];
 };
 
-type ShellState = { cwd: string };
+/**
+ * Where a command of a list runs. A cd that may not have happened (after && or ||, or into a folder an earlier
+ * command was to create) leaves two places the next command may run in; it is judged from each.
+ */
+type ShellState = { cwd: string; made: Set<string>; maybe: boolean };
+/** How many places a list may leave open before it is too tangled to judge. */
+const MOST_PLACES = 8;
 
 const allow = (rule: string): Verdict => ({ decision: "allow", rule });
 const ask = (rule: string, riskClass: RiskClass, reason: string): Verdict => ({ decision: "ask", rule, riskClass, reason });
@@ -94,23 +100,59 @@ function decideFile(tool: string, input: Record<string, unknown>, cwd: string, c
     if (typeof pattern !== "string") continue;
     if (patternLeaves(pattern)) return deny("file.outside", `${tool} was refused: the pattern ${JSON.stringify(pattern)} reaches outside your worktree (${context.worktree}). Search only inside it.`);
     // Grep shows what is in the files it matches, so a pattern aimed at secret files is a way to read them.
-    const secret = tool === "Grep" ? secretPattern(pattern) : null;
+    const secret = tool === "Grep" ? secretPattern(pattern) ?? aimedAtSecrets(pattern) : null;
     if (secret) return deny("file.secret", `Grep was refused: the pattern ${JSON.stringify(pattern)} picks out ${secret}, and agents never read those.`);
   }
   return allow(`file.${use}`);
 }
 
 /** What is wrong with a path, or null. Outside is "ask" here; the caller says whether that may be asked at all. */
-function pathProblem(what: string, file: string, cwd: string, context: PolicyContext, use: "read" | "write"): Verdict | null {
+function pathProblem(what: string, file: string, cwd: string, context: PolicyContext, use: Use): Verdict | null {
   const finding = inspectPath(file, cwd, context.worktree, use);
   if (finding.kind === "ok") return null;
   if (finding.kind === "malformed") return deny("file.malformed", `${what} was refused: the path ${JSON.stringify(file)} is not usable, because ${finding.why}.`);
   if (finding.kind === "outside") return ask("file.outside", "outside", `${finding.resolved} is outside your worktree (${context.worktree}).`);
   const shown = isInside(finding.resolved, context.worktree) ? path.relative(context.worktree, finding.resolved).split(path.sep).join("/") : finding.resolved;
+  if (finding.kind === "linked") {
+    return deny("file.linked", `${what} was refused: ${shown} is the same file as another one, by a hard link (package managers make these in node_modules), so writing to it would change that file too, which may be outside your worktree. Delete it first and write a new file in its place.`);
+  }
   if (finding.kind === "secret") {
     return deny("file.secret", `${what} was refused: ${shown} is ${finding.what}, and agents never read or write those. If the work needs configuration, say so in your report; the operator provides a file with test-only values.`);
   }
   return deny("file.protected", `${what} was refused: ${shown} belongs to ${finding.what}, which agents do not change. If the goal needs this change, describe it under gaps in your report so the operator can make it.`);
+}
+
+/** Names that hold secrets, and ordinary names: a pattern that matches some of the first and none of the second is aimed at secrets. */
+const SECRET_SAMPLES = [".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "server.pem", "server.key", "cert.p12", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "credentials.json", "secrets.yaml", "terraform.tfvars", ".envrc"];
+const ORDINARY_SAMPLES = ["package.json", "index.ts", "README.md", "main.py", "src", "Makefile"];
+
+/**
+ * Whether a pattern of file names, as git or a search tool reads it, is aimed at secret files: '.en?', '*.pe[m]',
+ * ':(icase).ENV'. A pattern that matches ordinary files too is not aimed; it reaches what a search with no pattern
+ * reaches, which SAFETY.md names as a weakness.
+ */
+function aimedAtSecrets(pattern: string): string | null {
+  const bare = pattern.replace(/^:\([^)]*\)/, "").replace(/^:[/!^]*/, "");
+  const last = bare.split(/[\\/]/).at(-1) ?? bare;
+  let source = "";
+  for (let at = 0; at < last.length; at += 1) {
+    const char = last[at];
+    if (char === "*") source += ".*";
+    else if (char === "?") source += ".";
+    else if (char === "[" && last.indexOf("]", at + 1) > at) {
+      const close = last.indexOf("]", at + 1);
+      source += `[${last.slice(at + 1, close).replace(/^!/, "^").replace(/[\\\]]/g, "\\$&")}]`;
+      at = close;
+    } else source += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  let matcher: RegExp;
+  try {
+    matcher = new RegExp(`^${source}$`, "i");
+  } catch {
+    return null;
+  }
+  const hit = SECRET_SAMPLES.find((name) => matcher.test(name));
+  return hit && !ORDINARY_SAMPLES.some((name) => matcher.test(name)) ? `files such as ${hit}` : null;
 }
 
 /** Whether a word, read as a path, starts outside or climbs out of the folder it is used in. */
@@ -154,25 +196,27 @@ const DEPENDENCIES: Record<string, Set<string>> = {
  * options listed here are the ones whose value is text (a count, a separator, what to search for), so that
  * `grep -A 5 'error: '` is not read as two files. A value taken for text is still looked at: if it is a file that
  * exists and is outside the worktree or a secret, the command does not run. So a mistake in these lists cannot
- * let a command read a file.
+ * let a command read a file. What a command searches for is never opened, so it is not looked at.
  */
 type CommandSpec = {
-  /** Whether the files it names are read or changed. */
-  use: "read" | "write";
+  /** Whether the files it names are read, or changed by name (created, deleted, moved). */
+  use: "read" | "remove";
   /** What the words that are not options are: files, a search text followed by files, or nothing the rules look at. */
   operands: "files" | "pattern" | "ignored";
   /** Short options whose value is text. */
   text?: string;
   /** Long options that need a value, and whose value is text. */
   longText?: string[];
-  /** Options that say what to search for, so that no operand is the search text. */
+  /** Options that say what to search for, so that no operand is the search text. Their values are never opened either. */
   patternOptions?: { short: string; long: string[] };
-  /** Options that make the command write a file or run a program. With one of them it asks. */
+  /** Options that make the command write a file, run a program or follow links out of the folder. With one it asks. */
   unsafe?: string;
   longUnsafe?: string[];
+  /** Of those, the ones whose value is a file the command writes. It is checked first: what may never be written is refused. */
+  output?: { short: string; long: string[] };
 };
 const reads = (spec: Partial<CommandSpec> = {}): CommandSpec => ({ use: "read", operands: "files", ...spec });
-const writes = (spec: Partial<CommandSpec> = {}): CommandSpec => ({ use: "write", operands: "files", ...spec });
+const changes = (spec: Partial<CommandSpec> = {}): CommandSpec => ({ use: "remove", operands: "files", ...spec });
 const TEXT_ONLY = reads({ operands: "ignored" });
 /**
  * Beside the project's commands and local git, these run without asking: an agent that must ask before every
@@ -180,35 +224,50 @@ const TEXT_ONLY = reads({ operands: "ignored" });
  * finish.
  */
 const COMMANDS = new Map<string, CommandSpec>([
-  ["ls", reads({ text: "Iw", longText: ["ignore", "hide", "width", "tabsize", "sort", "time", "time-style", "format", "indicator-style", "quoting-style", "block-size"] })],
+  ["ls", reads({ text: "Iw", longText: ["ignore", "hide", "width", "tabsize", "sort", "time", "time-style", "format", "indicator-style", "quoting-style", "block-size"], unsafe: "L", longUnsafe: ["dereference"] })],
   ["cat", reads()],
   ["head", reads({ text: "nc", longText: ["lines", "bytes"] })],
   ["tail", reads({ text: "ncs", longText: ["lines", "bytes", "sleep-interval", "pid"] })],
   ["wc", reads({ longUnsafe: ["files0-from"] })],
   ["stat", reads({ text: "c", longText: ["format", "printf"] })],
-  ["diff", reads({ text: "UCIFLxW", longText: ["ignore-matching-lines", "show-function-line", "label", "exclude", "width", "tabsize", "horizon-lines"] })],
+  ["diff", reads({
+    text: "UCIFLxW",
+    longText: [
+      "ignore-matching-lines", "show-function-line", "label", "exclude", "width", "tabsize", "horizon-lines", "line-format", "old-line-format", "new-line-format", "unchanged-line-format",
+      "old-group-format", "new-group-format", "unchanged-group-format", "changed-group-format", "palette", "color",
+    ],
+  })],
   ["cut", reads({ text: "dfcb", longText: ["delimiter", "fields", "characters", "bytes", "output-delimiter"] })],
   ["uniq", reads({ text: "fsw", longText: ["skip-fields", "skip-chars", "check-chars"] })],
-  ["sort", reads({ text: "tkS", longText: ["field-separator", "key", "buffer-size", "parallel", "batch-size"], unsafe: "oT", longUnsafe: ["output", "compress-program", "temporary-directory", "files0-from"] })],
+  ["sort", reads({
+    text: "tkS", longText: ["field-separator", "key", "buffer-size", "parallel", "batch-size"],
+    unsafe: "oT", longUnsafe: ["output", "compress-program", "temporary-directory", "files0-from"], output: { short: "oT", long: ["output", "temporary-directory"] },
+  })],
   ["grep", reads({
     operands: "pattern", text: "eABCmdD", patternOptions: { short: "ef", long: ["regexp", "file"] },
     longText: ["regexp", "after-context", "before-context", "context", "max-count", "include", "exclude", "exclude-dir", "label", "binary-files", "devices", "directories"],
+    unsafe: "R", longUnsafe: ["dereference-recursive"],
   })],
   ["rg", reads({
     operands: "pattern", text: "eABCmgtTjMdEr", patternOptions: { short: "ef", long: ["regexp", "file", "files", "type-list"] },
-    longText: ["regexp", "after-context", "before-context", "context", "max-count", "glob", "iglob", "type", "type-not", "threads", "max-columns", "max-depth", "encoding", "replace", "sort", "sortr", "color", "colors"],
-    longUnsafe: ["pre", "pre-glob", "hostname-bin"],
+    longText: [
+      "regexp", "after-context", "before-context", "context", "max-count", "glob", "iglob", "type", "type-not", "type-add", "type-clear", "threads", "max-columns", "max-depth", "encoding",
+      "replace", "sort", "sortr", "color", "colors", "path-separator", "context-separator", "field-context-separator", "field-match-separator",
+    ],
+    unsafe: "L", longUnsafe: ["pre", "pre-glob", "hostname-bin", "follow"],
   })],
-  ["echo", TEXT_ONLY], ["printf", TEXT_ONLY], ["pwd", TEXT_ONLY], ["which", TEXT_ONLY], ["tr", TEXT_ONLY], ["true", TEXT_ONLY], ["false", TEXT_ONLY], ["sleep", TEXT_ONLY],
-  ["basename", TEXT_ONLY], ["dirname", TEXT_ONLY],
-  ["rm", writes()],
-  ["mkdir", writes({ text: "m", longText: ["mode"] })],
-  ["touch", writes({ text: "dt", longText: ["date", "time"] })],
-  ["mv", writes()],
-  ["cp", writes()],
+  ["echo", TEXT_ONLY], ["pwd", TEXT_ONLY], ["which", TEXT_ONLY], ["tr", TEXT_ONLY], ["true", TEXT_ONLY], ["false", TEXT_ONLY], ["sleep", TEXT_ONLY],
+  ["basename", TEXT_ONLY], ["dirname", TEXT_ONLY], ["printf", TEXT_ONLY],
+  ["rm", changes()],
+  ["mkdir", changes({ text: "m", longText: ["mode"] })],
+  ["touch", changes({ text: "dt", longText: ["date", "time"] })],
+  ["mv", changes()],
+  // --parents joins the destination and the source as text, so cp --parents ../a sub puts a file wherever sub/../a is.
+  ["cp", changes({ longUnsafe: ["parents"] })],
 ]);
-const FIND_UNSAFE = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|follow)$/;
-const FIND_FILE_TESTS = /^-(newer|anewer|cnewer|samefile|newer[aBcm][aBcmt]|files0-from)$/;
+const FIND_UNSAFE = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls|follow|files0-from)$/;
+const FIND_OUTPUT = /^-(fprint|fprint0|fprintf|fls)$/;
+const FIND_FILE_TESTS = /^-(newer|anewer|cnewer|samefile|newer[aBcm][aBcmt])$/;
 /** Where a redirection may always go: nowhere, or the command's own streams. */
 const DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin"]);
 /** Variables that change where git reads its settings or how it works. Setting one is changing git's configuration. */
@@ -222,36 +281,84 @@ const RISKY_ENVIRONMENT = new RegExp(
 );
 
 /**
+ * Commands that run the command written after them. What is wrapped is judged as if it were written alone, so a
+ * wrapper hides nothing; options the reader does not know make it ask. `transparent` ones change nothing else, so
+ * what the wrapped command may do without asking it may do wrapped. With the others it asks at least.
+ */
+type Wrapper = { transparent: boolean; flags: string; takesValue: string; longTakesValue?: string[]; firstOperandIsValue?: boolean; lookup?: string };
+const WRAPPERS: Record<string, Wrapper> = {
+  time: { transparent: true, flags: "p", takesValue: "" },
+  command: { transparent: true, flags: "p", takesValue: "", lookup: "vV" },
+  builtin: { transparent: true, flags: "", takesValue: "" },
+  exec: { transparent: false, flags: "cl", takesValue: "a" },
+  nohup: { transparent: false, flags: "", takesValue: "" },
+  nice: { transparent: false, flags: "", takesValue: "n", longTakesValue: ["adjustment"] },
+  env: { transparent: false, flags: "i0v", takesValue: "u", longTakesValue: ["unset"] },
+  timeout: { transparent: false, flags: "v", takesValue: "sk", longTakesValue: ["signal", "kill-after"], firstOperandIsValue: true },
+  stdbuf: { transparent: false, flags: "", takesValue: "ioe", longTakesValue: ["input", "output", "error"] },
+  xargs: { transparent: false, flags: "0prtx", takesValue: "IdEeLnPs", longTakesValue: ["delimiter", "eof", "replace", "max-lines", "max-args", "max-procs", "max-chars", "process-slot-var"] },
+};
+
+/**
  * What is never allowed stays refused when it is wrapped in something the rules cannot read into: a substitution,
  * a script given to another shell as text. This looks for the words in a command that would otherwise ask, so it
- * can refuse one that only mentions them. That is the safe direction, and the reason says what was seen.
+ * can refuse one that only mentions them. That is the safe direction, and the reason says what was seen. It looks
+ * only at the commands that asked, so a commit message that mentions git fetch is not taken for one.
  */
 const COMMAND_START = "(?:^|[;&|(`\"'])\\s*";
 const NEVER_IN_TEXT: [RegExp, string, string][] = [
-  [/(?:^|[\s;&|("'`])git(?:\.exe)?\s+(?:-\S+\s+)*(?:push|fetch|pull|clone|ls-remote)\b/i, "git.remote", "its text holds a git command that contacts a remote, and agents never do. Leave the branch where it is; getting it to a remote is the operator's step."],
+  [
+    /(?:^|[\s;&|("'`])git(?:\.exe)?\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:push|fetch|pull|clone|ls-remote)\b/i,
+    "git.remote", "its text holds a git command that contacts a remote, and agents never do. Leave the branch where it is; getting it to a remote is the operator's step.",
+  ],
   [new RegExp(`${COMMAND_START}(?:gh|glab|hub)\\s`, "i"), "hosting.cli", "its text holds a code host's command-line tool, and agents never use one."],
   [new RegExp(`${COMMAND_START}(?:sudo|doas|runas|pkexec|gsudo)\\s`, "i"), "privilege.raise", "its text holds a command that raises privileges, and agents never do."],
-  [/(?:^|[\s;&|("'`])GIT_[A-Z_]+=/, "git.environment", "its text sets a variable that changes how git itself works, and agents never do that."],
+  [/(?:^|[\s;&|("'`])(?:GIT_[A-Z_]+|HOME|USERPROFILE|XDG_CONFIG_HOME)\+?=/, "git.environment", "its text sets a variable that changes how git itself works, and agents never do that."],
 ];
+
+const SEVERITY = { allow: 0, ask: 1, deny: 2 } as const;
+const worst = (verdicts: Verdict[]): Verdict => verdicts.reduce((most, verdict) => (SEVERITY[verdict.decision] > SEVERITY[most.decision] ? verdict : most));
 
 function decideShell(command: string, cwd: string, context: PolicyContext): Verdict {
   if (command.trim() === "") return deny("shell.malformed", "Bash was refused: the command is empty.");
   const parsed = parseShell(command);
-  const state: ShellState = { cwd };
-  const verdicts = parsed.commands.map((simple) => decideSimple(simple, state, context));
+  const made = new Set<string>();
+  let places = [cwd];
+  const verdicts: Verdict[] = [];
+  const asked: SimpleCommand[] = [];
+  for (const simple of parsed.commands) {
+    if (places.length > MOST_PLACES) {
+      verdicts.push(ask("shell.unlisted", "other_command", "The command changes folder too many times, in ways that may or may not happen, to know where its commands run. Use one cd per command."));
+      break;
+    }
+    const results = places.map((from) => {
+      const state: ShellState = { cwd: from, made, maybe: false };
+      return { verdict: decideSimple(simple, state, context), state, from };
+    });
+    const verdict = worst(results.map((result) => result.verdict));
+    verdicts.push(verdict);
+    if (verdict.decision === "ask") asked.push(simple);
+    // After && or || a command may not run at all, so the folder it would leave behind is one place among two.
+    const uncertain = simple.after === "&&" || simple.after === "||";
+    places = [...new Set(results.flatMap((result) => (uncertain || result.state.maybe ? [result.from, result.state.cwd] : [result.state.cwd])))];
+  }
   const refused = verdicts.find((verdict) => verdict.decision === "deny");
   if (refused) return refused;
   // The operator's own commands run as written, whatever the rules would say about their parts.
   const flat = (text: string) => text.trim().replace(/\s+/g, " ");
-  if (context.allowedCommands.some((entry) => flat(entry) === flat(command))) return allow("shell.project");
-  const asked = parsed.unchecked
+  if (isInside(cwd, context.worktree) && context.allowedCommands.some((entry) => flat(entry) === flat(command))) return allow("shell.project");
+  const asking = parsed.unchecked
     ? ask("shell.unreadable", "other_command", `The command uses ${parsed.unchecked}, so what it will run cannot be checked. Write it with plain words, quotes, pipes, && and simple redirections.`)
     : verdicts.find((verdict) => verdict.decision === "ask");
-  if (asked) {
+  if (asking) {
+    // What could not be read is searched whole; otherwise only the commands that asked, each word and all together.
+    const texts = parsed.unchecked
+      ? [command]
+      : asked.flatMap((simple) => [simple.words.map((word) => word.text).join(" "), ...simple.words.map((word) => word.text), ...simple.redirects.map((redirect) => redirect.target.text)]);
     for (const [pattern, rule, why] of NEVER_IN_TEXT) {
-      if (pattern.test(command)) return deny(rule, `Bash was refused: ${why}`);
+      if (texts.some((text) => pattern.test(text))) return deny(rule, `Bash was refused: ${why}`);
     }
-    return asked;
+    return asking;
   }
   if (verdicts.length === 0) return deny("shell.malformed", "Bash was refused: the command holds nothing to run.");
   return allow([...new Set(verdicts.flatMap((verdict) => verdict.rule.split("+")))].join("+"));
@@ -262,9 +369,9 @@ function decideSimple(simple: SimpleCommand, state: ShellState, context: PolicyC
   if (gitSetting) return deny("git.environment", `Bash was refused: setting ${gitSetting.name} changes where git reads its settings or how it works, and agents never do that.`);
   let writesFile = false;
   for (const redirect of simple.redirects) {
-    const refused = redirected(redirect.op, redirect.target, state, context);
+    const refused = redirected(redirect, state, context);
     if (refused) return refused;
-    if (redirect.op !== "<" && !DEVICES.has(redirect.target.text)) writesFile = true;
+    if ((redirect.op === ">" || redirect.op === ">>") && !DEVICES.has(redirect.target.text)) writesFile = true;
   }
   const risky = simple.assignments.find(({ name }) => RISKY_ENVIRONMENT.test(name));
   const environment = risky ? ask("shell.environment", "other_command", `Setting ${risky.name} changes which programs run, what they load or what they can reach.`) : null;
@@ -281,35 +388,111 @@ function decideSimple(simple: SimpleCommand, state: ShellState, context: PolicyC
   if (PRIVILEGE.has(name)) return deny("privilege.raise", `Bash was refused: ${name} raises privileges, and agents never do. If the work needs it, say so in your report.`);
   if (OTHER_AGENTS.has(name)) return deny("agent.other", `Bash was refused: ${name} starts another agent, and agents do not start agents that way.`);
 
+  if (Object.hasOwn(WRAPPERS, name) && !byPath) return decideWrapped(name, simple, state, context);
+  // printf -v sets a variable, as an assignment does.
+  const variable = name === "printf" ? printfVariable(args) : null;
+  if (variable !== null) {
+    if (GIT_ENVIRONMENT.test(variable)) return deny("git.environment", `Bash was refused: setting ${variable} changes where git reads its settings or how it works, and agents never do that.`);
+    if (variable === "" || RISKY_ENVIRONMENT.test(variable)) return ask("shell.environment", "other_command", `Setting ${variable || "a variable"} with printf -v changes which programs run, what they load or what they can reach.`);
+  }
+
   const first = args.find((word) => !word.text.startsWith("-"))?.text.toLowerCase() ?? "";
   const spec = COMMANDS.get(name);
   let verdict: Verdict;
   if (name === "git") verdict = decideGit(args, state, context);
-  else if (name === "cd") verdict = changeFolder(simple, args, state, context);
+  else if (name === "cd") verdict = program === "cd" ? changeFolder(simple, args, state, context) : unlisted(program, context);
   else if (name === "find") verdict = decideFind(args, state, context);
   else if (spec) verdict = decideListed(name, spec, args, state, context);
   else if (NETWORK.has(name)) verdict = ask("network.command", "network", `${name} reaches the network.`);
   else if (Object.hasOwn(DEPENDENCIES, name) && (DEPENDENCIES[name] === EVERY || DEPENDENCIES[name].has(first))) verdict = ask("dependencies.command", "dependencies", `${[name, first].filter(Boolean).join(" ")} installs, changes or downloads dependencies.`);
-  else verdict = unlisted(name);
+  else verdict = unlisted(name, context);
   if (verdict.decision === "deny") return verdict;
-  if (byPath && verdict.decision === "allow") verdict = unlisted(program);
+  if (byPath && verdict.decision === "allow") verdict = unlisted(program, context);
+  const outside = !isInside(state.cwd, context.worktree);
   // A shell that an earlier command took outside the worktree runs nothing there without asking.
-  if (name !== "cd" && verdict.decision === "allow" && !isInside(state.cwd, context.worktree)) {
-    verdict = ask("shell.outside", "outside", `The shell is in ${state.cwd}, outside your worktree. Go back first: cd ${context.worktree}`);
-  }
+  if (name !== "cd" && verdict.decision === "allow" && outside) verdict = elsewhere(state, context);
 
   // The project's own commands, with whatever arguments the agent adds, as long as those stay inside the worktree.
   const listed = projectCommand(simple, context);
   if (listed !== null) {
-    const beyond = simple.words.slice(listed).find((word) => leavesWorktree(word, state.cwd, context.worktree));
-    verdict = beyond ? ask("shell.outside", "outside", `${JSON.stringify(beyond.text)} points outside your worktree (${context.worktree}).`) : allow("shell.project");
+    const problem = outside ? elsewhere(state, context) : projectArguments(simple.words.slice(listed), state, context);
+    if (problem?.decision === "deny") return problem;
+    verdict = problem ?? allow("shell.project");
   }
   if (verdict.decision === "allow" && environment) return environment;
   return verdict.decision === "allow" && writesFile ? allow(`${verdict.rule}+file.write`) : verdict;
 }
 
-function unlisted(name: string): Verdict {
-  return ask("shell.unlisted", "other_command", `${name} is not on the list of commands that run without asking: the project's own check, test and build commands, local git, and a few commands that read, create, move or delete files. To read or change a file, use the Read, Grep, Write and Edit tools.`);
+function elsewhere(state: ShellState, context: PolicyContext): Verdict {
+  return ask("shell.outside", "outside", `The shell is in ${state.cwd}, outside your worktree. Go back first: cd ${context.worktree}`);
+}
+
+/** The name printf -v sets, "" when it cannot be read, or null when there is no -v. */
+function printfVariable(args: Word[]): string | null {
+  for (let i = 0; i < args.length; i += 1) {
+    const written = args[i].text;
+    if (written === "--" || !written.startsWith("-")) return null;
+    if (written === "-v") return args[i + 1]?.text.replace(/\[.*$/, "") ?? "";
+    if (written.startsWith("-v")) return written.slice(2).replace(/\[.*$/, "");
+  }
+  return null;
+}
+
+function decideWrapped(name: string, simple: SimpleCommand, state: ShellState, context: PolicyContext): Verdict {
+  const wrapper = WRAPPERS[name];
+  const words = simple.words.slice(1);
+  const assignments = [...simple.assignments];
+  const unknown = (what: string) => ask("shell.unlisted", "other_command", `${name} ${what} is not an option the rules know, so the command it runs cannot be told apart from its options.`);
+  let at = 0;
+  for (; at < words.length; at += 1) {
+    const written = words[at].text;
+    if (written === "--") {
+      at += 1;
+      break;
+    }
+    if (name === "env" && !written.startsWith("-")) {
+      const assignment = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(written);
+      if (!assignment) break;
+      assignments.push({ name: assignment[1], value: assignment[2] });
+      continue;
+    }
+    if (!written.startsWith("-") || written === "-") break;
+    if (written.startsWith("--")) {
+      const option = written.slice(2).split("=")[0];
+      if (couldBe(option, wrapper.longTakesValue)) {
+        if (!written.includes("=")) at += 1;
+        continue;
+      }
+      return unknown(written);
+    }
+    if (wrapper.lookup && [...written.slice(1)].some((letter) => wrapper.lookup!.includes(letter))) return allow("shell.read");
+    // nice -5 and the like.
+    if (name === "nice" && /^-\d+$/.test(written)) continue;
+    let known = true;
+    for (let letter = 1; letter < written.length; letter += 1) {
+      if (wrapper.takesValue.includes(written[letter])) {
+        if (letter === written.length - 1) at += 1;
+        break;
+      }
+      if (!wrapper.flags.includes(written[letter])) known = false;
+    }
+    if (!known) return unknown(written);
+  }
+  if (wrapper.firstOperandIsValue) at += 1;
+  const rest = words.slice(at);
+  // env alone prints every variable, tokens included.
+  if (rest.length === 0) return wrapper.transparent ? allow("shell.read") : unlisted(name, context);
+  const inner = decideSimple({ ...simple, assignments, words: rest }, state, context);
+  if (inner.decision !== "allow" || wrapper.transparent) return inner;
+  return ask("shell.unlisted", "other_command", `${name} is not on the list of commands that run without asking, though what it runs is.`);
+}
+
+function unlisted(name: string, context: PolicyContext): Verdict {
+  const own = context.allowedCommands.length > 0 ? ` The project's own commands are: ${context.allowedCommands.join(", ")}.` : "";
+  return ask(
+    "shell.unlisted", "other_command",
+    `${name} is not on the list of commands that run without asking: the project's own check, test and build commands, local git, and a few commands that read, create, move or delete files.${own} To read or change a file, use the Read, Grep, Write and Edit tools.`,
+  );
 }
 
 /** How many leading words of the command are one of the operator's listed commands, or null. */
@@ -320,6 +503,27 @@ function projectCommand(simple: SimpleCommand, context: PolicyContext): number |
     const [listed] = parsed.commands;
     if (listed.assignments.length > 0 || listed.redirects.length > 0 || listed.words.length === 0 || listed.words.length > simple.words.length) continue;
     if (listed.words.every((word, index) => word.text === simple.words[index].text)) return listed.words.length;
+  }
+  return null;
+}
+
+/** What the arguments added to a project command point at: nothing outside the worktree, secret or protected. */
+function projectArguments(words: Word[], state: ShellState, context: PolicyContext): Verdict | null {
+  for (const word of words) {
+    const candidates = word.text.startsWith("-") && word.text !== "-" ? optionValues(word) : [word];
+    for (const candidate of candidates) {
+      if (candidate.text === "" || DEVICES.has(candidate.text)) continue;
+      const file = shellPath(candidate);
+      const resolved = file === null ? null : path.resolve(state.cwd, file);
+      if (resolved === null || !isInside(resolved, context.worktree) || !isInside(canonicalThrough(resolved), canonicalThrough(context.worktree))) {
+        return ask("shell.outside", "outside", `${JSON.stringify(word.text)} points outside your worktree (${context.worktree}).`);
+      }
+      const relative = path.relative(context.worktree, resolved);
+      const secret = secretKind(relative);
+      if (secret) return deny("file.secret", `Bash was refused: ${candidate.text} is ${secret}, and agents never read or write those.`);
+      const guarded = protectedKind(relative);
+      if (guarded) return deny("file.protected", `Bash was refused: ${candidate.text} belongs to ${guarded}, which agents do not change.`);
+    }
   }
   return null;
 }
@@ -338,13 +542,15 @@ function shellPath(word: Word): string | null {
   const plain = word.plainUntil ?? text.length;
   if (plain >= 1 && (text.startsWith("~") || [...text.matchAll(/[=:]~/g)].some((match) => match.index + 1 < plain))) return null;
   if (/^[A-Za-z]:(?![\\/])/.test(text)) return null;
-  // Git Bash on Windows writes drive C as /c.
-  const drive = process.platform === "win32" ? /^\/([A-Za-z])(?:\/|$)/.exec(text) : null;
-  return drive ? `${drive[1]}:\\${text.slice(3)}` : text;
+  if (process.platform !== "win32") return text;
+  // Git Bash on Windows writes drive C as /c, and keeps /tmp in the user's temporary folder.
+  const drive = /^\/([A-Za-z])(?:\/|$)/.exec(text);
+  if (drive) return `${drive[1]}:\\${text.slice(3)}`;
+  return /^\/tmp(\/|$)/.test(text) ? path.join(os.tmpdir(), text.slice(4)) : text;
 }
 
 /** What is wrong with a file a shell command names, or null. */
-function shellFile(word: Word, cwd: string, context: PolicyContext, use: "read" | "write"): Verdict | null {
+function shellFile(word: Word, cwd: string, context: PolicyContext, use: Use): Verdict | null {
   if (DEVICES.has(word.text)) return null;
   const file = shellPath(word);
   if (file !== null) return pathProblem("Bash", file, cwd, context, use);
@@ -356,7 +562,8 @@ function shellFile(word: Word, cwd: string, context: PolicyContext, use: "read" 
 
 /** The same for a word that is probably text. Only a file that exists can be read, so only then is it a problem. */
 function existingProblem(word: Word, cwd: string, context: PolicyContext): Verdict | null {
-  if (word.glob) return null;
+  // A separator such as / or : is a folder by accident; a value meant as a file has a name in it.
+  if (word.glob || !/[\p{L}\p{N}]/u.test(word.text)) return null;
   const file = shellPath(word);
   if (file === null) {
     // Outside by its form: ~ is the home folder, and "a:b" is text far more often than a drive.
@@ -377,23 +584,13 @@ function optionValues(word: Word): Word[] {
   return Array.from({ length: Math.max(0, text.length - 2) }, (_, at) => tail(word, at + 2));
 }
 
-/** Whether a word names a path that is not inside the worktree. An option is read for its value: --out=../x, -o../x. */
-function leavesWorktree(word: Word, cwd: string, worktree: string): boolean {
-  const candidates = word.text.startsWith("-") && word.text !== "-" ? optionValues(word) : [word];
-  return candidates.some((candidate) => {
-    if (candidate.text === "" || DEVICES.has(candidate.text)) return false;
-    const file = shellPath(candidate);
-    return file === null || !isInside(path.resolve(cwd, file), worktree);
-  });
-}
-
 /**
  * A pattern cannot be resolved here; the shell does that. The folder it starts from is checked like any path. It
  * may not climb out, it may not be aimed at secret files (*.pem), and a part of it that matches hidden names
- * (.*, .e*) could match .git, an env file or a settings folder: reading through one asks, writing through one is
+ * (.*, .e*) could match .git, an env file or a settings folder: reading through one asks, changing through one is
  * refused.
  */
-function patternProblem(word: Word, cwd: string, context: PolicyContext, use: "read" | "write"): Verdict | null {
+function patternProblem(word: Word, cwd: string, context: PolicyContext, use: Use): Verdict | null {
   const shown = JSON.stringify(word.text);
   if (patternLeaves(word.text) || shellPath(word) === null || !isInside(path.resolve(cwd, shellPath(word)!), context.worktree)) {
     return ask("shell.outside", "outside", `${shown} points outside your worktree (${context.worktree}).`);
@@ -402,44 +599,60 @@ function patternProblem(word: Word, cwd: string, context: PolicyContext, use: "r
   const first = segments.findIndex((segment) => /[*?[]/.test(segment));
   const base = segments.slice(0, Math.max(0, first)).join("/");
   if (base !== "") {
-    const problem = shellFile({ ...word, text: base, glob: false }, cwd, context, use);
+    const problem = shellFile({ ...word, text: base, glob: false }, cwd, context, use === "read" ? "read" : "remove");
     if (problem && problem.rule !== "file.malformed") return problem;
   }
   const secret = secretPattern(word.text);
   if (secret) return deny("file.secret", `Bash was refused: the pattern ${shown} picks out ${secret}, and agents never read or write those.`);
   if (segments.slice(Math.max(0, first)).some((segment) => segment !== "." && segment !== ".." && segment.startsWith("."))) {
-    return use === "write"
+    return use !== "read"
       ? deny("file.protected", `Bash was refused: the pattern ${shown} matches hidden names, such as .git or an env file, which agents do not change. Name the files instead.`)
       : ask("shell.pattern", "other_command", `The pattern ${shown} matches hidden files, such as .git or an env file. Name the files instead.`);
   }
   return null;
 }
 
-function redirected(op: ">" | ">>" | "<", target: Word, state: ShellState, context: PolicyContext): Verdict | null {
-  if (target.glob) return ask("shell.pattern", "other_command", `The redirection to ${JSON.stringify(target.text)} names a pattern, not a file.`);
-  const problem = shellFile(target, state.cwd, context, op === "<" ? "read" : "write");
+function redirected(redirect: Redirect, state: ShellState, context: PolicyContext): Verdict | null {
+  const { op, target } = redirect;
+  // A here-string is the command's input, not a file.
+  if (op === "<<<") return null;
+  const use = op === "<" ? "read" : "write";
+  if (target.glob) {
+    // Bash opens the one file a pattern matches. What it could match is judged; that it is a pattern asks.
+    const problem = patternProblem(target, state.cwd, context, use);
+    if (problem) return use === "write" ? never("Bash", problem) : problem;
+    return ask("shell.pattern", "other_command", `The redirection to ${shown(target)} names a pattern, not a file. Name the file.`);
+  }
+  const problem = shellFile(target, state.cwd, context, use);
   // Reading from outside asks, like any reach outside. Writing outside is never allowed.
-  return problem && op !== "<" ? never("Bash", problem) : problem;
+  return problem && use === "write" ? never("Bash", problem) : problem;
 }
 
+const shown = (word: Word) => JSON.stringify(word.text);
+
 function changeFolder(simple: SimpleCommand, args: Word[], state: ShellState, context: PolicyContext): Verdict {
-  const unknown = (why: string) => ask("shell.unlisted", "other_command", `${why}, so where the commands after it would run cannot be known.`);
-  if (simple.piped) return unknown("cd in a pipe changes nothing for the commands after it");
-  const operands = args.filter((word) => word.text === "-" || !word.text.startsWith("-"));
+  const unknown = (why: string) => ask("shell.unlisted", "other_command", `${why}, so where the commands after it run cannot be known.`);
+  if (simple.piped) return unknown("A cd in a pipe changes nothing for the commands after it");
+  const options = args.filter((word) => word.text.startsWith("-") && word.text !== "-");
+  // A cd with an option it does not have fails, and the shell stays where it was.
+  const odd = options.find((word) => word.text !== "-L" && word.text !== "-P");
+  if (odd) return unknown(`cd ${odd.text} is not an option cd has, and the cd would fail`);
+  const operands = args.filter((word) => !options.includes(word));
   const [target] = operands;
   const folder = operands.length === 1 && target.text !== "-" && !target.glob ? shellPath(target) : null;
   const resolved = folder === null ? null : path.resolve(state.cwd, folder);
   if (resolved === null || !isInside(resolved, context.worktree)) {
     return ask("shell.outside", "outside", `${["cd", target?.text].filter(Boolean).join(" ")} leaves your worktree (${context.worktree}).`);
   }
-  // A cd that fails leaves the shell where it was, and the next command runs there.
   let exists = false;
   try {
     exists = fs.statSync(resolved).isDirectory();
   } catch {
     // Not there.
   }
-  if (!exists) return unknown(`cd ${target.text} names a folder that does not exist yet. Create it in a command of its own first`);
+  // A folder an earlier command of this list creates may be there by now, or not: then the cd fails and the shell stays.
+  if (!exists && !state.made.has(resolved)) return unknown(`cd ${target.text} names a folder that does not exist, and the cd would fail`);
+  state.maybe = !exists;
   state.cwd = resolved;
   return allow("shell.cd");
 }
@@ -449,14 +662,22 @@ function couldBe(written: string, names: string[] | undefined): boolean {
   return written !== "" && (names ?? []).some((name) => name.startsWith(written));
 }
 
-type NamedWords = { files: Word[]; text: Word[]; unsafe: string | null };
+type NamedWords = {
+  /** Words that may name a file. */
+  files: Word[];
+  /** Values that are text: counts, separators. */
+  text: Word[];
+  /** What to search for. The command never opens it. */
+  patterns: Word[];
+  /** Files the command writes because of an option. */
+  outputs: Word[];
+  unsafe: string | null;
+};
 
 /** Sorts the words of a listed command into those that may name a file and those that are text. */
 function namedWords(spec: CommandSpec, args: Word[]): NamedWords {
   const operands: Word[] = [];
-  const files: Word[] = [];
-  const text: Word[] = [];
-  let unsafe: string | null = null;
+  const named: NamedWords = { files: [], text: [], patterns: [], outputs: [], unsafe: null };
   let patternGiven = false;
   let onlyOperands = false;
   for (let i = 0; i < args.length; i += 1) {
@@ -469,49 +690,101 @@ function namedWords(spec: CommandSpec, args: Word[]): NamedWords {
     } else if (written.startsWith("--")) {
       const equals = written.indexOf("=");
       const name = equals < 0 ? written.slice(2) : written.slice(2, equals);
-      if (couldBe(name, spec.longUnsafe)) unsafe ??= written;
-      if (couldBe(name, spec.patternOptions?.long)) patternGiven = true;
+      if (couldBe(name, spec.longUnsafe)) named.unsafe ??= written;
+      const isPattern = couldBe(name, spec.patternOptions?.long);
+      if (isPattern) patternGiven = true;
+      const isOutput = couldBe(name, spec.output?.long);
       const isText = couldBe(name, spec.longText);
-      if (equals >= 0) (isText ? text : files).push(tail(word, equals + 1));
-      else if (isText && i + 1 < args.length) text.push(args[(i += 1)]);
+      const value = equals >= 0 ? tail(word, equals + 1) : (isText || isOutput) && i + 1 < args.length ? args[(i += 1)] : null;
+      if (value) (isOutput ? named.outputs : isPattern && isText ? named.patterns : isText ? named.text : named.files).push(value);
     } else {
       for (let at = 1; at < written.length; at += 1) {
         const letter = written[at];
-        if (spec.unsafe?.includes(letter)) unsafe ??= `-${letter}`;
-        if (spec.patternOptions?.short.includes(letter)) patternGiven = true;
-        if (spec.text?.includes(letter)) {
-          if (at + 1 < written.length) text.push(tail(word, at + 1));
-          else if (i + 1 < args.length) text.push(args[(i += 1)]);
+        const attached = at + 1 < written.length ? tail(word, at + 1) : null;
+        if (spec.unsafe?.includes(letter)) named.unsafe ??= `-${letter}`;
+        const isPattern = spec.patternOptions?.short.includes(letter) ?? false;
+        if (isPattern) patternGiven = true;
+        const isOutput = spec.output?.short.includes(letter) ?? false;
+        if (isOutput || spec.text?.includes(letter)) {
+          const value = attached ?? (i + 1 < args.length ? args[(i += 1)] : null);
+          if (value) (isOutput ? named.outputs : isPattern ? named.patterns : named.text).push(value);
           break;
         }
         // The rest may be the value of an option this does not know: -t../x.
-        if (at + 1 < written.length) files.push(tail(word, at + 1));
+        if (attached) named.files.push(attached);
       }
     }
   }
-  if (spec.operands === "pattern" && !patternGiven && operands.length > 0) text.push(operands.shift()!);
-  if (spec.operands !== "ignored") files.push(...operands);
-  return { files, text, unsafe };
+  if (spec.operands === "pattern" && !patternGiven && operands.length > 0) named.patterns.push(operands.shift()!);
+  if (spec.operands !== "ignored") named.files.push(...operands);
+  return named;
 }
 
 function decideListed(name: string, spec: CommandSpec, args: Word[], state: ShellState, context: PolicyContext): Verdict {
   if (spec.operands === "ignored") return allow("shell.read");
   const named = namedWords(spec, args);
-  if (named.unsafe) return ask("shell.unlisted", "other_command", `${name} ${named.unsafe} writes a file or runs another program, so it does not run without asking.`);
-  if (name === "uniq" && named.files.filter((word) => args.includes(word)).length > 1) return ask("shell.unlisted", "other_command", "uniq with two files writes the second one.");
+  // What an option or a second operand writes is judged first: a file that may never be written is refused, not asked.
+  const operands = named.files.filter((word) => args.includes(word));
+  const written = [...named.outputs, ...(name === "uniq" ? operands.slice(1) : [])];
+  for (const word of written) {
+    const problem = word.glob ? patternProblem(word, state.cwd, context, "write") : shellFile(word, state.cwd, context, "write");
+    if (problem) return never("Bash", problem);
+  }
+  if (named.unsafe) return ask("shell.unlisted", "other_command", `${name} ${named.unsafe} writes a file, runs another program or follows links out of the folder, so it does not run without asking.`);
+  if (written.length > 0) return ask("shell.unlisted", "other_command", `${name} with that writes ${written.map(shown).join(", ")}. To write a file, use the Write tool.`);
   for (const word of named.files) {
     const problem = word.glob ? patternProblem(word, state.cwd, context, spec.use) : shellFile(word, state.cwd, context, spec.use);
-    // Writing outside the worktree is never allowed, so there is nothing to ask.
-    if (problem) return spec.use === "write" ? never("Bash", problem) : problem;
+    // Changing anything outside the worktree is never allowed, so there is nothing to ask.
+    if (problem) return spec.use === "remove" ? never("Bash", problem) : problem;
     if (name === "rm" && !word.glob && samePath(path.resolve(state.cwd, shellPath(word) ?? word.text), context.worktree)) {
       return deny("file.protected", "Bash was refused: that would delete your worktree itself. Delete the files or folders in it that you mean.");
     }
+  }
+  if (name === "cp") {
+    // cp writes into the file it copies to. If that file is a hard link, the other file changes too.
+    const problem = copyTarget(args, operands, state, context);
+    if (problem) return problem;
   }
   for (const word of named.text) {
     const problem = existingProblem(word, state.cwd, context);
     if (problem) return problem;
   }
-  return allow(spec.use === "write" ? "shell.files" : "shell.read");
+  if (name === "mkdir") {
+    for (const word of operands) {
+      const file = shellPath(word);
+      if (file !== null) state.made.add(path.resolve(state.cwd, file));
+    }
+  }
+  return allow(spec.use === "remove" ? "shell.files" : "shell.read");
+}
+
+function copyTarget(args: Word[], operands: Word[], state: ShellState, context: PolicyContext): Verdict | null {
+  let folder: Word | null = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const written = args[i].text;
+    if (written === "--") break;
+    if (written === "-t" || written === "--target-directory") folder = args[i + 1] ?? null;
+    else if (written.startsWith("--target-directory=")) folder = tail(args[i], "--target-directory=".length);
+    else if (/^-[^-]*t./.test(written)) folder = tail(args[i], written.indexOf("t") + 1);
+  }
+  const sources = folder ? operands : operands.slice(0, -1);
+  const target = folder ?? operands.at(-1);
+  if (!target || target.glob) return null;
+  const file = shellPath(target);
+  if (file === null) return null;
+  const resolved = path.resolve(state.cwd, file);
+  let isFolder = false;
+  try {
+    isFolder = fs.statSync(resolved).isDirectory();
+  } catch {
+    // Not there: a new file.
+  }
+  const destinations = isFolder ? sources.map((source) => path.join(resolved, path.basename(shellPath(source) ?? source.text))) : [resolved];
+  for (const destination of destinations) {
+    const problem = pathProblem("Bash", destination, state.cwd, context, "write");
+    if (problem) return never("Bash", problem);
+  }
+  return null;
 }
 
 function decideFind(args: Word[], state: ShellState, context: PolicyContext): Verdict {
@@ -526,8 +799,12 @@ function decideFind(args: Word[], state: ShellState, context: PolicyContext): Ve
   }
   for (; at < args.length; at += 1) {
     const written = args[at].text;
+    if (FIND_OUTPUT.test(written) && at + 1 < args.length) {
+      const problem = shellFile(args[at + 1], state.cwd, context, "write");
+      if (problem) return never("Bash", problem);
+    }
     if (FIND_UNSAFE.test(written) || written === "-L") {
-      return ask("shell.unlisted", "other_command", `find ${written} runs another program, changes files or follows links out of the folder, so it does not run without asking.`);
+      return ask("shell.unlisted", "other_command", `find ${written} runs another program, changes files, reads a list of folders or follows links out of the folder, so it does not run without asking.`);
     }
     if (FIND_FILE_TESTS.test(written) && at + 1 < args.length) {
       const problem = shellFile(args[(at += 1)], state.cwd, context, "read");
@@ -680,7 +957,8 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
   if (GIT_REMOTE.has(sub) || sub.startsWith("remote-") || sub.startsWith("credential")) return remote(sub);
   if (sub === "remote") {
     if (texts.length === 0) return allow("git.read");
-    return plain.length === 0 && texts.every((text) => text === "-v" || text === "--verbose") ? addresses("remote -v") : remote(`remote ${plain[0] ?? texts[0]}`);
+    if (plain.length === 0 && texts.every((text) => text === "-v" || text === "--verbose")) return addresses("remote -v");
+    return plain[0] === "get-url" || plain[0] === "show" && texts.includes("-n") ? addresses(`remote ${plain[0]}`) : remote(`remote ${plain[0] ?? texts[0]}`);
   }
   if (sub === "submodule") {
     if (plain.length === 0 || plain[0] === "status" || plain[0] === "summary") return allow("git.read");
@@ -695,8 +973,10 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     // Reading one setting by name is fine. Every form that could write is refused, including forms this does not know.
     const readsOnly = texts.every((text) => !text.startsWith("-") || GIT_CONFIG_READS.some((flag) => text === flag || text.startsWith(`${flag}=`)));
     if (!readsOnly) return settings("config");
-    if (has("--list", "-l", "--get-regexp") || (plain.length === 1 && plain[0] === "list")) return addresses("config --list");
-    const key = plain.length === 1 && !GIT_CONFIG_VERBS.has(plain[0]) ? plain[0] : plain.length === 2 && plain[0] === "get" ? plain[1] : null;
+    // --type bool and --default x take the next word.
+    const named = texts.filter((text, at) => !text.startsWith("-") && texts[at - 1] !== "--type" && texts[at - 1] !== "--default");
+    if (has("--list", "-l", "--get-regexp") || (named.length === 1 && named[0] === "list")) return addresses("config --list");
+    const key = named.length === 1 && !GIT_CONFIG_VERBS.has(named[0]) ? named[0] : named.length === 2 && named[0] === "get" ? named[1] : null;
     if (key === null) return settings("config");
     return GIT_CONFIG_PRIVATE.test(key) ? addresses(`config ${key}`) : allow("git.read");
   }
@@ -718,20 +998,23 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     const problem = shellFile(word, cwd, context, "write");
     if (problem) return never("Bash", problem);
   }
-  // What a search looks for is text, not a file.
-  if (sub === "grep" && !words.letters.has("f") && !option("-e") && words.operands.length > 0) words.text.push(words.operands.shift()!);
+  // What a search looks for is text, not a file, and so are the values of options such as --grep and -S.
+  if (sub === "grep" && !words.letters.has("f") && !option("-e") && words.operands.length > 0) words.operands.shift();
+  // Format-patch writes its files into the folder it runs in, unless told where.
+  if (sub === "format-patch" && words.outputs.length === 0 && !long("stdout")) {
+    const problem = pathProblem("Bash", cwd, cwd, context, "remove");
+    if (problem) return never("Bash", problem);
+  }
   // Everything else may name a file to read or a folder to work in: git diff --no-index, commit -F, log -- ../other.
-  for (const word of [...words.operands, ...words.paths, ...words.values]) {
+  const named = [...words.operands, ...words.paths, ...words.values];
+  for (const word of named) {
     if (word.text === "" || DEVICES.has(word.text)) continue;
     // A secret file named to git would be staged, committed or shown: add .env, show HEAD:.env, commit -F .env.
-    const kind = secretKind(word.text) ?? secretKind(word.text.slice(word.text.lastIndexOf(":") + 1));
-    if (kind) return deny("file.secret", `Bash was refused: git ${sub} names ${word.text}, which is ${kind}, and agents never read, stage or commit those.`);
+    // So would one picked out by git's own patterns: '.env*', ':(icase).ENV'.
+    const kind = secretKind(word.text) ?? secretKind(word.text.slice(word.text.lastIndexOf(":") + 1)) ?? (/[*?[]|^:/.test(word.text) ? aimedAtSecrets(word.text) : null);
+    if (kind) return deny("file.secret", `Bash was refused: git ${sub} names ${word.text}, which picks out ${kind}, and agents never read, stage or commit those.`);
     const file = shellPath(word);
     if (file === null || !isInside(path.resolve(cwd, file), context.worktree)) return outside(`${sub} ${word.text}`);
-  }
-  for (const word of words.text) {
-    const problem = existingProblem(word, cwd, context);
-    if (problem) return problem;
   }
 
   if (sub === "grep") return long("open-files-in-pager") || words.letters.has("O") ? notListed("grep -O, which opens files in another program,") : allow("git.read");
@@ -742,11 +1025,23 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     return allow("git.local");
   }
   if (sub === "mv" || sub === "rm") {
-    const guarded = [...words.operands, ...words.paths].map((word) => protectedKind(path.relative(context.worktree, path.resolve(cwd, shellPath(word) ?? word.text)))).find((kind) => kind !== null);
-    return guarded ? deny("file.protected", `Bash was refused: git ${sub} would change ${guarded}, which agents do not change. If the goal needs this change, describe it under gaps in your report.`) : allow("git.local");
+    for (const word of [...words.operands, ...words.paths]) {
+      // Git's patterns match across folders and its magic changes how a name is read, so they could reach a protected file.
+      if (/[*?[]|^:/.test(word.text)) {
+        return ask("shell.pattern", "other_command", `git ${sub} ${word.text} is a pattern, and git matches patterns across folders, so it could reach a protected file. Name the files.`);
+      }
+      const problem = shellFile(word, cwd, context, "remove");
+      if (problem) {
+        const refused = never("Bash", problem);
+        return refused.decision === "deny" && refused.rule === "file.protected" ? deny("file.protected", `${refused.reason.replace("Bash was refused", `git ${sub} was refused`)}`) : refused;
+      }
+    }
+    return allow("git.local");
   }
   if (GIT_LOCAL_WRITES.has(sub)) return allow("git.local");
   if (sub === "branch") {
+    // A new branch where HEAD is: nothing is rewritten, and the agent stays on its own branch.
+    if (words.options.length === 0 && words.operands.length === 1 && words.paths.length === 0) return allow("git.local");
     const lists = onlyOptions(GIT_BRANCH_SHOWS) && (words.operands.length === 0 || option(...GIT_BRANCH_LISTS)) && words.paths.length === 0;
     return lists ? allow("git.read") : history(`branch ${texts.join(" ")}`);
   }
@@ -765,6 +1060,8 @@ function decideGit(args: Word[], state: ShellState, context: PolicyContext): Ver
     const unstages = onlyOptions(["-q", "--quiet"]) && (first === undefined || first.text === "HEAD" || exists(first)) && others.every(exists);
     return unstages ? allow("git.local") : history(`reset ${texts.join(" ")}`);
   }
+  // A dry run only lists what would be removed.
+  if (sub === "clean" && (words.letters.has("n") || long("dry-run")) && !words.letters.has("i") && !long("interactive")) return allow("git.read");
   if (GIT_HISTORY.has(sub)) return history(sub);
   return notListed(sub);
 }
