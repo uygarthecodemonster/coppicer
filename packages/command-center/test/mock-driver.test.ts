@@ -65,6 +65,29 @@ describe("the scripted engine", () => {
     expect(fs.existsSync(outside)).toBe(false);
   });
 
+  it("does not follow a link inside its folder that leads out of it", async () => {
+    const elsewhere = path.join(scratch, `elsewhere-${path.basename(cwd)}`);
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(cwd, "vendor"), "junction");
+    const events = await collect(scripted([{ do: "write", file: "vendor/escaped.txt", content: "x\n" }]).start(request()));
+    expect(events[1]).toMatchObject({ type: "tool", outcome: "failed", detail: `The mock engine writes only inside its own folder, and ${path.join(cwd, "vendor", "escaped.txt")} is outside it.` });
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
+  });
+
+  it("reports a write the file system refuses as a failed tool call, not as a broken engine", async () => {
+    fs.mkdirSync(path.join(cwd, "src"));
+    const events = await collect(scripted([
+      { do: "write", file: "src", content: "x\n", otherwise: [{ do: "say", text: "That is a folder." }] },
+      { do: "write", file: "README.md/inside.txt", content: "x\n" },
+      { do: "write", file: ".", content: "x\n" },
+    ]).start(request()));
+    const tools = events.filter((event) => event.type === "tool");
+    expect(tools).toMatchObject([{ outcome: "failed" }, { outcome: "failed" }, { outcome: "failed" }]);
+    expect((tools[0] as { detail: string }).detail).toMatch(/^Could not write src: /);
+    expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "That is a folder." }]);
+    expect(events.at(-1)).toEqual({ type: "end", reason: "turn_ended" });
+  });
+
   it("commits in a repository that signs every commit, without the operator's key", async () => {
     run(cwd, "config", "commit.gpgsign", "true");
     run(cwd, "config", "gpg.program", "no-such-signing-program");

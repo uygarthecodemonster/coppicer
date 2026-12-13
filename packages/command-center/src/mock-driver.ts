@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { GitError, git } from "./git.js";
+import { isInside } from "./paths.js";
 import { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentStart, type DriverEvent, type ToolCall } from "./driver.js";
 
 /**
@@ -144,14 +145,19 @@ export function mockDriver(options: MockOptions = {}): AgentDriver {
           if (step.do === "write") {
             const target = path.resolve(request.cwd, step.file);
             done = await attempt("Write", { file_path: target, content: step.content }, async () => {
-              // A real agent can write anywhere the gate lets it. The mock never does, whatever the gate says.
-              const relative = path.relative(request.cwd, target);
-              if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+              // A real agent can write anywhere the gate lets it. The mock never does, whatever the gate says, and a
+              // link inside its folder that leads out of it does not count as inside.
+              if (!isInside(target, request.cwd)) {
                 return { ok: false, detail: `The mock engine writes only inside its own folder, and ${target} is outside it.` };
               }
-              fs.mkdirSync(path.dirname(target), { recursive: true });
-              fs.writeFileSync(target, step.content);
-              return { ok: true, detail: `Wrote ${relative.split(path.sep).join("/")}` };
+              const relative = path.relative(request.cwd, target).split(path.sep).join("/");
+              try {
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                fs.writeFileSync(target, step.content);
+              } catch (error) {
+                return { ok: false, detail: `Could not write ${relative || "."}: ${error instanceof Error ? error.message : String(error)}` };
+              }
+              return { ok: true, detail: `Wrote ${relative}` };
             });
           } else if (step.do === "commit") {
             done = await attempt("Bash", { command: `git add --all && git commit -m ${JSON.stringify(step.message)}` }, async () => {
