@@ -1,5 +1,5 @@
 import { GitError, git } from "./git.js";
-import { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
+import { CONDUCTOR_TOOL_PREFIX, type AgentDriver, type AgentRun, type DriverEvent, type GateDecision, type ToolAnswer, type ToolCall } from "./driver.js";
 import { parseReport, type Report } from "./report.js";
 import type { TraceEntry, TraceEvent, TraceSink } from "./trace.js";
 
@@ -63,7 +63,18 @@ const REMINDERS = 2;
 
 export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
   const now = task.now ?? Date.now;
-  const record = (entry: TraceEntry) => task.trace({ at: now(), agent: task.slug, ...entry } as TraceEvent);
+  let running: AgentRun | null = null;
+  /** Set when the trace could not be written. Nothing may run unrecorded, so the agent is stopped. */
+  let untraced: string | null = null;
+  const lost = (): string | null => untraced;
+  const record = (entry: TraceEntry) => {
+    try {
+      task.trace({ at: now(), agent: task.slug, ...entry } as TraceEvent);
+    } catch (error) {
+      untraced ??= error instanceof Error ? error.message : String(error);
+      running?.interrupt();
+    }
+  };
   const usage: AgentUsage = task.resume ? { ...task.resume.usage } : { turns: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, runningMs: 0 };
   let sessionId: string | null = task.resume?.sessionId ?? null;
   let report: Report | null = null;
@@ -93,6 +104,7 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
 
   const gate = async (call: ToolCall): Promise<GateDecision> => {
     if (task.signal?.aborted) return { allow: false, reason: "This agent has been stopped." };
+    if (untraced) return { allow: false, reason: "This agent is being stopped because its trace could not be written." };
     if (report) return { allow: false, reason: "You have reported, so this session is over. Do not call more tools." };
     if (call.name.startsWith(CONDUCTOR_TOOL_PREFIX)) return { allow: true };
     try {
@@ -108,14 +120,20 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
     const spent = capReached(usage, task.limits);
     if (spent) return finish("stuck", `${spent} It had not reported.`);
 
-    const run = task.driver.start({
-      cwd: task.cwd,
-      prompt: message,
-      resumeSessionId: sessionId ?? undefined,
-      limits: { turns: task.limits.turns - usage.turns, usd: task.limits.usd - usage.costUsd },
-      gate,
-      tools: { report_result: reportResult },
-    });
+    let run: AgentRun;
+    try {
+      run = task.driver.start({
+        cwd: task.cwd,
+        prompt: message,
+        resumeSessionId: sessionId ?? undefined,
+        limits: { turns: task.limits.turns - usage.turns, usd: task.limits.usd - usage.costUsd },
+        gate,
+        tools: { report_result: reportResult },
+      });
+    } catch (error) {
+      return finish("failed", `The engine could not be started: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    running = run;
     const startedAt = now();
     let cap: string | null = null;
     let end: Extract<DriverEvent, { type: "end" }> | null = null;
@@ -158,6 +176,9 @@ export async function runAgent(task: AgentTask): Promise<AgentOutcome> {
       usage.runningMs += Math.max(0, now() - startedAt);
     }
 
+    running = null;
+    const unrecorded = lost();
+    if (unrecorded) return finish("failed", `Stopped because its trace could not be written (${unrecorded}). Nothing may run unrecorded.`);
     // What the agent managed to report stands, whatever ended the session afterwards.
     const given = reported();
     if (given) return finish(given.status, `It reported ${given.status}.`);

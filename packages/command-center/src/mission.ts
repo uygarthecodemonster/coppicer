@@ -1,4 +1,4 @@
-import { git } from "./git.js";
+import { GitError, git } from "./git.js";
 import type { AgentDriver, GateDecision, ToolCall } from "./driver.js";
 import type { ReportGap } from "./report.js";
 import { runAgent, type AgentLimits, type AgentOutcome } from "./run-agent.js";
@@ -53,12 +53,23 @@ export async function runMission(request: MissionRequest): Promise<MissionResult
     driver: request.driver, gate: request.gate, limits: request.limits, trace: request.trace, signal: request.signal,
   });
 
-  const headCommit = await git(request.place.repoPath, ["rev-parse", "--verify", `refs/heads/${lead.branch}`]);
-  const commits = Number(await git(request.place.repoPath, ["rev-list", "--count", `${lead.baseCommit}..${headCommit}`]));
-  const lines = (output: string) => output.split(/\r?\n/).filter(Boolean);
-  const filesChanged = lines(await git(request.place.repoPath, ["diff", "--name-only", lead.baseCommit, headCommit]));
-  const uncommitted = lines(await git(lead.path, ["status", "--porcelain"])).map((line) => line.slice(3));
   const gaps = outcome.report?.gaps ?? [];
+  const lines = (output: string) => output.split(/\r?\n/).filter(Boolean);
+  let headCommit: string;
+  let commits: number;
+  let filesChanged: string[];
+  let uncommitted: string[];
+  try {
+    headCommit = await git(request.place.repoPath, ["rev-parse", "--verify", `refs/heads/${lead.branch}`]);
+    commits = Number(await git(request.place.repoPath, ["rev-list", "--count", `${lead.baseCommit}..${headCommit}`]));
+    filesChanged = lines(await git(request.place.repoPath, ["diff", "--name-only", lead.baseCommit, headCommit]));
+    uncommitted = lines(await git(lead.path, ["status", "--porcelain"])).map((line) => line.slice(3));
+  } catch (error) {
+    if (!(error instanceof GitError)) throw error;
+    // The branch or the worktree is gone or unreadable, so nothing the lead said about it can be checked.
+    const account = `Not completed. ${outcome.report ? `The lead reported ${outcome.report.status}, but` : `${outcome.reason} Also,`} Conductor could not read ${lead.branch} or the lead's worktree afterwards (${error.stderr.trim().split(/\r?\n/).pop() || "git gave no message"}), so what the mission produced is unknown.`;
+    return { ending: "not_completed", account, lead: outcome, branch: lead.branch, worktree: lead.path, baseCommit: lead.baseCommit, headCommit: lead.baseCommit, commits: 0, filesChanged: [], uncommitted: [], gaps };
+  }
 
   const ending: MissionEnding = outcome.state !== "done" ? "not_completed" : gaps.length > 0 ? "complete_with_gaps" : "complete";
   const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);

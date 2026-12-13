@@ -274,6 +274,26 @@ describe("stopping an agent and resuming it", () => {
   });
 });
 
+describe("a trace that cannot be written", () => {
+  it("stops the agent, because nothing may run unrecorded", async () => {
+    const trace = memoryTrace();
+    const sink = (event: TraceEvent) => {
+      if (event.kind === "tool" && trace.events.some((earlier) => earlier.kind === "tool")) throw new Error("disk full");
+      trace.sink(event);
+    };
+    const { outcome } = await go([
+      { do: "write", file: "a.ts", content: "x\n" }, { do: "write", file: "b.ts", content: "y\n" },
+      { do: "write", file: "c.ts", content: "z\n" }, { do: "commit", message: "all" }, { do: "report", input: goodReport },
+    ], { trace: sink });
+
+    expect(outcome).toMatchObject({ state: "failed", report: null, reason: "Stopped because its trace could not be written (disk full). Nothing may run unrecorded." });
+    // The call whose record was lost had already run; nothing after it did.
+    expect(fs.existsSync(path.join(lead.path, "b.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(lead.path, "c.ts"))).toBe(false);
+    expect(run(repoPath, "log", "--format=%s", BRANCH)).toBe("first commit");
+  });
+});
+
 describe("an engine that fails", () => {
   it("ends the agent as failed with the engine's message, keeping its commits", async () => {
     const { outcome } = await go([{ do: "write", file: "a.ts", content: "x\n" }, { do: "commit", message: "a" }, { do: "crash", message: "connection reset by peer" }]);
@@ -286,6 +306,13 @@ describe("an engine that fails", () => {
     expect((await go([], { driver: throwing })).outcome).toMatchObject({ state: "failed", sessionId: "s-1", reason: "The engine failed before the agent reported: stream closed" });
     const silent: AgentDriver = { name: "silent", start: () => ({ interrupt: () => undefined, events: (async function* () { yield { type: "session", sessionId: "s-2", credential: "none" } as const; })() }) };
     expect((await go([], { driver: silent })).outcome).toMatchObject({ state: "failed", reason: "The engine stopped without saying why, before the agent reported." });
+  });
+
+  it("ends the agent as failed when the engine cannot be started at all", async () => {
+    const absent: AgentDriver = { name: "absent", start: () => { throw new Error("the engine's program was not found"); } };
+    const { outcome, events } = await go([], { driver: absent });
+    expect(outcome).toMatchObject({ state: "failed", sessionId: null, reason: "The engine could not be started: the engine's program was not found" });
+    expect(kinds(events)).toEqual(["ended"]);
   });
 
   it("keeps the report of an agent whose engine fails after it reported", async () => {

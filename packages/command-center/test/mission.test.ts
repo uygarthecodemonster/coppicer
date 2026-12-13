@@ -109,6 +109,18 @@ describe("a mission of one agent", () => {
     expect(result.account).toBe(`Not completed. Stopped before it reported. Its session can be resumed. 1 commit on ${BRANCH} changes 2 files.`);
   });
 
+  it("ends not completed, and says so, when the team branch cannot be read afterwards", async () => {
+    const result = await mission([...work, { do: "call", tool: "Bash", input: { command: "git update-ref -d HEAD" } }, { do: "crash", message: "connection reset by peer" }], {
+      // The mock does not carry Bash out, so the gate plays git for this call: the agent destroys its own branch.
+      gate: async (call) => {
+        if (call.name === "Bash" && String(call.input.command).startsWith("git update-ref")) run(place.repoPath, "update-ref", "-d", `refs/heads/${BRANCH}`);
+        return { allow: true };
+      },
+    });
+    expect(result).toMatchObject({ ending: "not_completed", commits: 0, filesChanged: [], lead: { state: "failed" } });
+    expect(result.account).toMatch(new RegExp(`^Not completed\\. The engine failed before the agent reported: connection reset by peer Also, Conductor could not read ${BRANCH} or the lead's worktree afterwards \\(.+\\), so what the mission produced is unknown\\.$`));
+  });
+
   it("runs in mock mode with no script and no keys, and says that no real work was done", async () => {
     const result = await mission(null);
     expect(result).toMatchObject({ ending: "complete_with_gaps", commits: 1, filesChanged: ["conductor-mock-note.md"], gaps: [{ piece: "The goal itself" }] });
