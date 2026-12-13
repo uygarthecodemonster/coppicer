@@ -30,6 +30,31 @@ export type ProjectSettings = {
 
 export type ProjectProblem = { field: keyof ProjectSettings; problem: string };
 
+/**
+ * What is wrong with one entry of the include list, or null. Checked when the settings are saved and again before each
+ * copy, so a list saved before a rule existed is still held to it. `repoPath` is the repository's top folder.
+ */
+export function includeProblem(entry: string, repoPath: string): string | null {
+  const normal = path.posix.normalize(entry.replace(/\\/g, "/"));
+  if (entry.trim() === "" || path.isAbsolute(entry) || /^[A-Za-z]:/.test(entry) || normal.startsWith("../") || normal === ".." || normal === "." || normal.endsWith("/")) {
+    return `"${entry}" is not a file inside the repository. Give each file from the repository's top folder, such as config/settings.test.json.`;
+  }
+  // A pattern, a Windows stream (file:stream) or a short name (ENV~1) can reach a file under a name the checks
+  // below do not recognise.
+  if (/[*?[\]:]/.test(normal) || /(^|\/)[^/]*~\d/.test(normal)) {
+    return `"${entry}" is not a plain file name. Give the file's full name, without patterns, streams or short names, such as config/settings.test.json.`;
+  }
+  const where = path.isAbsolute(repoPath) ? path.join(repoPath, normal) : null;
+  if (where && fs.existsSync(where) && fs.statSync(where).isDirectory()) {
+    return `"${entry}" is a folder. Name each file to copy, so that nothing else in the folder is copied with it.`;
+  }
+  const secret = secretKind(normal);
+  if (secret) return `"${entry}" is ${secret}, and those are never copied into a worktree. If the tests need settings, give them a file with test-only values under a name that is not an env file or a key, such as config/settings.test.json.`;
+  const guarded = protectedKind(normal);
+  if (guarded) return `"${entry}" belongs to ${guarded}, which is not copied into worktrees.`;
+  return null;
+}
+
 /** GitHub's rules: an owner of letters, digits and single hyphens between them; a name that is not . or .. */
 const REPO = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 /** Characters that do not belong in a one-line command: controls (tab aside) and Unicode's line separators. */
@@ -89,26 +114,8 @@ export async function checkProjectSettings(settings: ProjectSettings): Promise<P
   }
 
   for (const entry of settings.include) {
-    const normal = path.posix.normalize(entry.replace(/\\/g, "/"));
-    if (entry.trim() === "" || path.isAbsolute(entry) || /^[A-Za-z]:/.test(entry) || normal.startsWith("../") || normal === ".." || normal === "." || normal.endsWith("/")) {
-      add("include", `"${entry}" is not a file inside the repository. Give each file from the repository's top folder, such as config/settings.test.json.`);
-      continue;
-    }
-    // A pattern, a Windows stream (file:stream) or a short name (ENV~1) can reach a file under a name the checks
-    // below do not recognise.
-    if (/[*?[\]:]/.test(normal) || /(^|\/)[^/]*~\d/.test(normal)) {
-      add("include", `"${entry}" is not a plain file name. Give the file's full name, without patterns, streams or short names, such as config/settings.test.json.`);
-      continue;
-    }
-    const where = path.isAbsolute(settings.path) ? path.join(settings.path, normal) : null;
-    if (where && fs.existsSync(where) && fs.statSync(where).isDirectory()) {
-      add("include", `"${entry}" is a folder. Name each file to copy, so that nothing else in the folder is copied with it.`);
-      continue;
-    }
-    const secret = secretKind(normal);
-    if (secret) add("include", `"${entry}" is ${secret}, and those are never copied into a worktree. If the tests need settings, give them a file with test-only values under a name that is not an env file or a key, such as config/settings.test.json.`);
-    const guarded = protectedKind(normal);
-    if (guarded) add("include", `"${entry}" belongs to ${guarded}, which is not copied into worktrees.`);
+    const problem = includeProblem(entry, settings.path);
+    if (problem) add("include", problem);
   }
 
   const { from, to } = settings.ports;
