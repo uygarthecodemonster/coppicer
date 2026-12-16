@@ -31,13 +31,13 @@ export class Bench {
   engine: Engine;
   private workflows: Workflow[] = [];
 
-  constructor() {
+  constructor(private readonly claude?: string[]) {
     this.store = new Store(join(this.dir, "runs.db"));
     this.engine = this.newEngine();
   }
 
   private newEngine(): Engine {
-    return new Engine({ store: this.store, folder: join(this.dir, "runs"), workflows: () => this.workflows });
+    return new Engine({ store: this.store, folder: join(this.dir, "runs"), workflows: () => this.workflows, ...(this.claude ? { claude: this.claude } : {}) });
   }
 
   workflow(id: string, steps: TestStep[], settings: Record<string, unknown> = {}): void {
@@ -51,12 +51,12 @@ export class Bench {
     this.workflows = loaded.workflows;
   }
 
-  /** Closes everything as a crash would, and opens it again on the same files. */
   /** The workflows as they are on disk. */
   get all(): Workflow[] {
     return this.workflows;
   }
 
+  /** Closes everything as a crash would, and opens it again on the same files. */
   restart(): void {
     this.engine.close();
     this.store.close();
