@@ -4,7 +4,7 @@ A local command center for teams of Claude Code agents. You send a team into one
 
 **Status: early.** Two parts exist, and they aren't connected yet:
 
-- **Workflows you can watch** ([`packages/runs`](packages/runs)) work. `pnpm start` opens a control room on your own computer. It runs teams of agents, shows what they pass to each other, and lets you pause, answer and correct them. Three workflows come with it, two of them without AI.
+- **Workflows you can watch** ([`packages/runs`](packages/runs)) work. `pnpm start` opens a control room on your own computer, and on Windows `pnpm app` gives it an icon and a window of its own. It runs teams of agents, shows what they pass to each other, and lets you pause, answer and correct them. Three workflows come with it, two of them without AI.
 - **Coding missions** ([`packages/command-center`](packages/command-center)) can't be used yet. What exists is the safety layer and the mission runner, tested against a scripted mock agent that uses no model. No real agent has run under Coppicer.
 
 ## What works today
