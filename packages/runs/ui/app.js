@@ -264,6 +264,8 @@ async function stepOf({ run: runId, step: stepId }) {
   return { run, step: run.steps.find(({ id }) => id === stepId) };
 }
 
+const lineOf = (id) => [...known.workflows, ...known.away].find((workflow) => workflow.id === id);
+
 const actions = {
   cancel: () => dialog.close(),
   keys: () => openDialog(sheets.keysDialog),
@@ -315,7 +317,10 @@ const actions = {
   },
   pause: ({ run }) => control(run, "pause"),
   resume: ({ run }) => control(run, "resume"),
-  stop: ({ run }) => control(run, "stop"),
+  stop({ run }) {
+    dialog.close();
+    return control(run, "stop");
+  },
   skip: ({ run, step }) => control(run, "skip", { step }),
   async redo({ run, step }) {
     dialog.close();
@@ -323,6 +328,22 @@ const actions = {
   },
   "ask-redo": async (data) => openDialog(sheets.onceDialog(await stepOf(data))),
   answer: ({ run, step, ask, choice }) => control(run, "answer", { step, key: ask, choice }),
+  "put-away": ({ workflow }) => openDialog(sheets.awayDialog(lineOf(workflow))),
+  "ask-delete": ({ workflow }) => openDialog(sheets.deleteDialog(lineOf(workflow))),
+  async hide({ workflow, on }) {
+    dialog.close();
+    await call(`workflows/${workflow}/hide`, { on: on === "yes" });
+    if (on !== "yes") return;
+    tell("Hidden. It waits at the end of your workflows on the first page.");
+    await go("/");
+  },
+  async delete({ workflow }) {
+    const { name } = lineOf(workflow);
+    dialog.close();
+    await call(`workflows/${workflow}/delete`, {});
+    tell(`${name} is deleted.`);
+    await go("/");
+  },
   quit: () => call("quit", {}),
   hold: ({ on }) => call("hold", { on: on === "yes" }),
   undo: ({ change }) => call(`changes/${change}/undo`, {}),

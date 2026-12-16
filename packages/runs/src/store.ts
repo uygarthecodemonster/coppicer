@@ -106,6 +106,17 @@ export class Store {
     return result.changes > 0;
   }
 
+  /** Deletes the runs of a workflow and the operator's changes to it. */
+  forget(workflow: string): void {
+    const runs = this.runs(workflow).map((run) => run.id);
+    this.db.exec("BEGIN");
+    for (const run of runs) this.db.prepare("DELETE FROM events WHERE run = ?").run(run);
+    this.db.prepare("DELETE FROM changes WHERE workflow = ?").run(workflow);
+    this.db.exec("COMMIT");
+    for (const run of runs) this.views.delete(run);
+    this.tell(null);
+  }
+
   note(key: string): string | null {
     const row = this.db.prepare("SELECT value FROM notes WHERE key = ?").get(key) as { value: string } | undefined;
     return row?.value ?? null;

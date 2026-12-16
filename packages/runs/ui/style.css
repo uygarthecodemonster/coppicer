@@ -180,6 +180,10 @@ progress::-moz-progress-bar { background: var(--text); }
 .strip .facts { display: flex; flex-direction: column; gap: 10px; justify-content: space-between; }
 .strip .facts dl { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 14px; }
 .strip .row { position: relative; z-index: 1; }
+.away { margin-top: 12px; }
+.away summary { display: inline-block; padding: 6px; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.away ul { list-style: none; padding-block: 6px; }
+.none-yet { padding: 6px; }
 /* The team of a session: who leads it, and everyone it sent out. */
 .strip.watched { grid-template-columns: minmax(0, 1fr) auto; }
 .strip.watched > .who { display: grid; align-content: center; justify-items: start; padding-bottom: 4px; }
@@ -545,6 +549,9 @@ dialog > * + *, dialog form > * + * { margin-top: 14px; }
 dialog h2 { font-size: 22px; letter-spacing: -0.03em; }
 .choices { display: grid; gap: 7px; }
 .choices button { width: 100%; min-height: 46px; justify-content: space-between; font-size: 15px; }
+.choices button:has(b) { justify-content: flex-start; gap: 14px; padding: 13px 15px; text-align: left; white-space: normal; }
+.choices button span:has(b) { flex: 1; color: var(--text-2); font-weight: 400; font-size: 13.5px; line-height: 1.45; }
+.choices button b { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; font-size: 15px; }
 fieldset { border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px 10px; }
 legend { color: var(--text-3); padding: 0 5px; }
 .pick { display: flex; gap: 9px; align-items: center; padding: 5px 0; color: var(--text); }

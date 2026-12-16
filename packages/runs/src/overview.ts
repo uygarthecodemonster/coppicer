@@ -1,6 +1,6 @@
 import { withChanges } from "./changes.js";
 import { isOver, type AskView, type RunEvent, type RunState, type RunView, type StepState, type StepTitle } from "./events.js";
-import { dayOf, dueToday, HOLD, nextStart, onDay } from "./schedule.js";
+import { dayOf, dueToday, HOLD, isHidden, nextStart, onDay } from "./schedule.js";
 import type { Store } from "./store.js";
 import type { Workflow, WorkflowProblem } from "./workflow.js";
 
@@ -62,12 +62,24 @@ export interface WorkflowLine {
   run: (RunLine & { handoffs: number; tokens: number; now: { step: string; text: string | null } | null }) | null;
   /** Newest first. */
   history: RunLine[];
+  /** How many runs it has. */
+  runs: number;
+}
+
+/** A workflow that isn't on the first page. */
+export interface AwayLine {
+  id: string;
+  name: string;
+  runs: number;
+  /** Nobody hid it, but its folder is gone. Only its old runs are left. */
+  gone: boolean;
 }
 
 export interface Overview {
   hold: boolean;
   needs: Need[];
   workflows: WorkflowLine[];
+  away: AwayLine[];
   /** What happened lately in all runs, newest first. */
   feed: (RunEvent & { name: string; stepTitle: string | null; workflow: string })[];
   /** Every run that was going on since midnight, oldest first. */
@@ -119,12 +131,25 @@ function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine
     nodes: nodesOf(workflow, run),
     run: run ? { ...lineOf(run), handoffs: run.handoffs, tokens: tokensOf(run), now: busy ? { step: busy.title, text: busy.now } : null } : null,
     history: runs.slice(0, 24).map(lineOf),
+    runs: runs.length,
   };
+}
+
+function awayOf(store: Store, { workflows, problems }: { workflows: Workflow[]; problems: WorkflowProblem[] }): AwayLine[] {
+  const runs = new Map<string, RunView[]>();
+  for (const run of store.runs()) runs.set(run.workflow, [...(runs.get(run.workflow) ?? []), run]);
+  const hidden = workflows.filter(({ id }) => isHidden(store, id)).map(({ id, name }) => ({ id, name, runs: runs.get(id)?.length ?? 0, gone: false }));
+  // A file that can't be read doesn't say whose runs these are.
+  if (problems.length > 0) return hidden;
+  const gone = [...runs].filter(([id]) => !workflows.some((workflow) => workflow.id === id)).map(([id, [newest, ...older]]) => ({ id, name: newest?.name ?? id, runs: older.length + 1, gone: true }));
+  return [...hidden, ...gone];
 }
 
 export function overview(store: Store, files: { workflows: Workflow[]; problems: WorkflowProblem[] }, now: Date): Overview {
   const changes = store.changes();
-  const workflows = files.workflows.map((workflow) => withChanges(workflow, changes));
+  const away = awayOf(store, files);
+  const shown = (workflow: string) => !away.some(({ id }) => id === workflow);
+  const workflows = files.workflows.filter(({ id }) => shown(id)).map((workflow) => withChanges(workflow, changes));
   const midnight = onDay(now, "00:00").toISOString();
   const today = store.runs().filter((run) => (run.endedAt ?? now.toISOString()) >= midnight).reverse();
   return {
@@ -135,10 +160,11 @@ export function overview(store: Store, files: { workflows: Workflow[]; problems:
       ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
     ],
     workflows: workflows.map((workflow) => workflowLine(store, workflow, now)),
+    away,
     feed: store.recent(FEED, 40).map((event) => {
       const run = store.run(event.run);
       return { ...withoutData(event), name: run?.name ?? "", workflow: run?.workflow ?? "", stepTitle: run?.steps.find((step) => step.id === event.step)?.title ?? null };
-    }),
+    }).filter((event) => shown(event.workflow)),
     today: today.map(lineOf),
     tokensToday: today.filter((run) => run.startedAt >= midnight).reduce((sum, run) => sum + tokensOf(run), 0),
   };

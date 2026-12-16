@@ -21,12 +21,17 @@ export function everywhere(home) {
       { group: "Workflows", label: workflow.name, hint: run && isOpen(run) ? runState(run.state) : nextLine(workflow, name), sign: "workflow", data: go(`/w/${workflow.id}`) },
       run && isOpen(run) ? { group: "Workflows", label: `Stop ${workflow.name}`, hint: "", sign: "power", data: { do: "stop", run: run.id } } : { group: "Workflows", label: `Start ${workflow.name}`, hint: "", sign: "play", data: start },
       { group: "Workflows", label: `Settings of ${workflow.name}`, hint: "Times, instructions, tries", sign: "sliders", data: go(`/w/${workflow.id}/settings`) },
+      { group: "Workflows", label: `Hide or delete ${workflow.name}`, hint: "", sign: "trash", data: { do: "put-away", workflow: workflow.id } },
     ];
   });
+  const away = home.away.flatMap(({ id, name: label, gone }) => [
+    !gone && { group: "Hidden", label: `Bring back ${label}`, hint: "", sign: "eye", data: { do: "hide", workflow: id, on: "no" } },
+    { group: "Hidden", label: `Delete ${label}`, hint: gone ? "Only its old runs are left" : "", sign: "trash", data: { do: "ask-delete", workflow: id } },
+  ]).filter(Boolean);
   const agents = home.workflows.filter(({ run }) => run).flatMap(({ name: team, run, nodes }) => nodes.map((node) => ({ group: "Agents", label: node.title, hint: [node.role, team].filter(Boolean).join(", "), sign: "bot", data: go(`/r/${run.id}/${node.id}`) })));
   const sessions = (home.claude?.sessions ?? []).map(({ name: label, project, path, state }) => ({ group: "Claude Code", label, hint: [project, state !== "closed" && runState(state)].filter(Boolean).join(", "), sign: "bot", data: go(path) }));
   return [
-    ...needs, ...workflows, ...agents, ...sessions,
+    ...needs, ...workflows, ...agents, ...sessions, ...away,
     { group: "Coppicer", label: "All workflows", hint: "The first page", sign: "network", data: go("/") },
     { group: "Coppicer", label: "Rules", hint: "What agents follow in every run", sign: "book-open", hot: "u", data: go("/rules") },
     { group: "Coppicer", label: home.hold ? "Continue all" : "Hold all", hint: home.hold ? "Everything goes on" : "Every workflow waits", sign: home.hold ? "play" : "pause", hot: "h", data: { do: "hold", on: home.hold ? "no" : "yes" } },

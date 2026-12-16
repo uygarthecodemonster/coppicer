@@ -89,6 +89,15 @@ Agents get the rules at the start of every step. The Rules page says whether thi
 
 A step that is ordinary code can't follow words. For those the page gives you a note to paste into Claude Code.
 
+## Hiding and deleting a workflow
+
+The bin next to a workflow's **Start** button asks which of the two you want. Both are also in its settings and in the bar behind `Ctrl K`.
+
+- **Hide** takes it off the first page, and it stops starting by itself. It waits under **hidden**, below your workflows, until you bring it back. A start that it missed isn't made up for.
+- **Delete** removes its folder, all its runs with their files, and your rules and settings for it. Coppicer keeps no copy.
+
+A workflow that is at work has to be stopped first. When you removed a workflow's folder yourself, its old runs can still be deleted under **hidden**.
+
 ## Writing a workflow
 
 A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and the programs it names. See [`workflows/practice`](workflows/practice) for a complete one.

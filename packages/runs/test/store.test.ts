@@ -39,6 +39,21 @@ describe("Store", () => {
     store.close();
   });
 
+  it("forgets one workflow and keeps the others, also after it is opened again", () => {
+    const file = join(dir, "runs.db");
+    const first = new Store(file);
+    start(first, "r1");
+    first.append("r2", null, { type: "run.started", workflow: "weekly", name: "Weekly", trigger: "hand", choice: null, due: null, source: null, steps: [] });
+    for (const workflow of ["daily", "weekly", null]) first.addChange({ workflow, step: null, field: "rule", value: "Be short." });
+    first.forget("daily");
+    const left = (store: Store) => [store.runs().map(({ id }) => id), store.events("r1"), store.changes().map(({ workflow }) => workflow)];
+    expect(left(first)).toEqual([["r2"], [], ["weekly", null]]);
+    first.close();
+    const second = new Store(file);
+    expect(left(second)).toEqual([["r2"], [], ["weekly", null]]);
+    second.close();
+  });
+
   it("undoes a change once", () => {
     const store = new Store(":memory:");
     const id = store.addChange({ workflow: null, step: null, field: "rule", value: "Be short." });

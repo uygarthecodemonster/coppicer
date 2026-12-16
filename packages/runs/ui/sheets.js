@@ -1,8 +1,8 @@
 // The pages and dialogs that are read and filled in: settings, rules and questions.
 import { html } from "./html.js";
 import { icon } from "./icons.js";
-import { button, key } from "./parts.js";
-import { ago, ruleLine } from "./words.js";
+import { button, isOpen, key } from "./parts.js";
+import { ago, count, ruleLine } from "./words.js";
 
 const FIELDS = { rule: "Rule", on: "Switched", at: "Starts", instructions: "Instructions", tries: "Tries", limitMinutes: "Time limit" };
 function valueOf({ field, value }) {
@@ -11,11 +11,15 @@ function valueOf({ field, value }) {
   return field === "limitMinutes" ? `${value} minutes` : value;
 }
 
+const HIDE = "It leaves the first page and stops starting by itself. You can bring it back at any time.";
+const DELETE = "The workflow goes away for good, with all its runs and what they made.";
+
 const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length > 0 ? `, may use ${step.tools.join(", ")}` : ", without tools"}${step.folders?.length > 0 ? ` in ${step.folders.join(", ")}` : ""}` : step.by === "agent" ? "Agent" : "Code");
 
-export const settings = ({ workflow, changes }, name) => html`<div class="sheet">
+export const settings = ({ workflow, hidden, changes }, name) => html`<div class="sheet">
   <h1>${workflow.name}: settings</h1>
   <p class="lead">A change counts from the next step that starts. You can take every change back.</p>
+  ${hidden && html`<section class="plate changes"><li><div><b>It's hidden</b><p>It isn't on the first page and doesn't start by itself.</p></div>${button("hide", "Bring it back", { kind: "main", sign: "eye", workflow: workflow.id, on: "no" })}</li></section>`}
   <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
     ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
   <div><h2>${workflow.at ? `It starts every day at ${workflow.at}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
@@ -33,7 +37,10 @@ export const settings = ({ workflow, changes }, name) => html`<div class="sheet"
     (change) => html`<li data-key="${change.id}" class="${change.undoneAt && "undone"}"><div><b>${FIELDS[change.field]}: ${valueOf(change)}</b>
       <p>${workflow.steps.find(({ id }) => id === change.step)?.title ?? (change.workflow ? "The whole team" : "All workflows")}, ${ago(change.at)}</p></div>
       ${change.undoneAt ? html`<em>taken back</em>` : button("undo", "Take it back", { change: change.id })}</li>`,
-  )}</ul></section>`}</div>`;
+  )}</ul></section>`}
+  <section class="plate"><h2>You don't need it any more?</h2><ul class="changes">
+    ${!hidden && html`<li><div><b>Hide it</b><p>${HIDE}</p></div>${button("hide", "Hide it", { sign: "eye-off", workflow: workflow.id, on: "yes" })}</li>`}
+    <li><div><b>Delete it</b><p>${DELETE}</p></div>${button("ask-delete", "Delete it", { kind: "danger", sign: "trash", workflow: workflow.id })}</li></ul></section></div>`;
 
 const ruleItem = (rule) => html`<li data-key="${rule.id}" class="${rule.undoneAt && "undone"}"><div><b>${rule.text}</b>
   <p>${rule.workflow === null ? "All workflows" : `${rule.workflowName ?? rule.workflow}${rule.stepTitle ? `, ${rule.stepTitle}` : ""}`}. ${ruleLine(rule)}</p></div>
@@ -55,6 +62,20 @@ const cancel = button("cancel", "Cancel");
 export const chooseDialog = ({ workflow }) => html`<h2 id="dialog-title">What should happen?</h2>
   <ul class="choices">${workflow.choices.map((choice, index) => html`<li>${button("start", choice.title, { hot: String(index + 1), workflow: workflow.id, choice: choice.id })}</li>`)}</ul>
   <div class="row">${cancel}</div>`;
+
+const atWork = ({ name, run }) => html`<h2 id="dialog-title">${name} is at work</h2><p>Stop it first. Then you can hide or delete it.</p>
+  <div class="row">${button("stop", "Stop it", { kind: "danger", sign: "power", run: run.id })}${cancel}</div>`;
+
+export const awayDialog = (workflow) => workflow.run && isOpen(workflow.run) ? atWork(workflow) : html`<h2 id="dialog-title">What should happen to ${workflow.name}?</h2>
+  <ul class="choices">
+    <li>${button("hide", html`<b>Hide it</b>${HIDE}`, { sign: "eye-off", hot: "1", workflow: workflow.id, on: "yes" })}</li>
+    <li>${button("ask-delete", html`<b>Delete it</b>${DELETE}`, { sign: "trash", hot: "2", workflow: workflow.id })}</li></ul>
+  <div class="row">${cancel}</div>`;
+
+/** `gone` means that only its old runs are left. */
+export const deleteDialog = (workflow) => workflow.run && isOpen(workflow.run) ? atWork(workflow) : html`<h2 id="dialog-title">Delete ${workflow.name} for good?</h2>
+  <p>This deletes ${workflow.gone ? "" : "its folder with all its programs, your rules and settings for it, and "}${workflow.runs > 0 ? `${count(workflow.runs, "run")} with everything they made` : "its place in the list"}. You can't get it back.</p>
+  <div class="row">${button("delete", "Delete it for good", { kind: "danger", sign: "trash", workflow: workflow.id })}${!workflow.gone && button("hide", "Hide it instead", { sign: "eye-off", workflow: workflow.id, on: "yes" })}${cancel}</div>`;
 
 export const onceDialog = ({ run, step }) => html`<h2 id="dialog-title">Do "${step.title}" twice?</h2>
   <p>It already worked in this run, and it's meant to happen only once. If it posts or sends something, that will happen a second time.</p>

@@ -56,8 +56,14 @@ function strip(workflow, name) {
     <div class="facts"><dl>${meter("Steps", done, { of: nodes.length })}${meter("Time", run ? running(run.startedAt, run.endedAt) : "-")}${meter("Hand-offs", run?.handoffs ?? 0)}${meter("Tokens", short(run?.tokens ?? 0))}</dl>
       <div class="runs"><span>${models > 0 ? `${models} with AI` : "No AI"}</span>${pastRuns(workflow.history)}</div>
       <div class="row">${run && isOpen(run) ? html`<a class="button main" href="/r/${run.id}">${icon("eye")}<span>Watch</span></a>${run.state !== "stuck" && button(run.state === "paused" || run.state === "pausing" ? "resume" : "pause", run.state === "paused" || run.state === "pausing" ? "Go on" : "Pause", { run: run.id })}` : startButton(workflow)}
-        <a class="button bare" href="/w/${workflow.id}/settings" aria-label="Settings" title="Settings">${icon("sliders")}</a></div></div></li>`;
+        <a class="button bare" href="/w/${workflow.id}/settings" aria-label="Settings" title="Settings">${icon("sliders")}</a>
+        ${button("put-away", "", { kind: "bare", sign: "trash", tip: `Hide or delete ${workflow.name}`, workflow: workflow.id })}</div></div></li>`;
 }
+
+/** The workflows that are hidden, and old runs whose workflow is gone. */
+const putAway = (away) => html`<details class="away" data-key="away"><summary>${away.length} hidden</summary><ul class="changes plate">${away.map(({ id, name, runs, gone }) => html`<li data-key="${id}"><div><b>${gone ? name : html`<a href="/w/${id}">${name}</a>`}</b>
+    <p>${gone ? `The workflow is gone. ${count(runs, "old run")} left.` : `${count(runs, "run")}. It doesn't start by itself.`}</p></div>
+    <div class="row">${!gone && button("hide", "Bring back", { sign: "eye", workflow: id, on: "no" })}${button("ask-delete", "Delete", { sign: "trash", workflow: id })}</div></li>`)}</ul></details>`;
 
 const sent = ({ agents, swarms }) => [agents > 0 && count(agents, "agent"), swarms > 0 && count(swarms, "swarm")].filter(Boolean).join(", ");
 
@@ -120,13 +126,14 @@ const SHOWS = [["all", "All"], ["own", "My workflows"], ["claude", "Claude Code"
 
 /** The first page. `show` leaves out the own workflows or Claude Code, for whoever only wants to see the other. */
 export function operations(everything, show = "all") {
-  const home = !everything.claude || show === "all" ? everything : show === "own" ? { ...everything, claude: null } : { ...everything, workflows: [], feed: [] };
+  const home = !everything.claude || show === "all" ? everything : show === "own" ? { ...everything, claude: null } : { ...everything, workflows: [], away: [], feed: [] };
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
   const titles = (event) => (id) => home.workflows.find((workflow) => workflow.id === event.workflow)?.nodes.find((node) => node.id === id)?.title ?? name(id);
   const { teams, agents } = atWork(home);
   const feed = traffic(home, titles);
-  const own = html`${home.claude && home.workflows.length > 0 && html`<header class="part"><h2>My workflows</h2><p>They start by themselves, and Coppicer runs them</p></header>`}
-      <ul>${inOrder(home.workflows).map((workflow) => strip(workflow, name))}</ul>`;
+  const own = show !== "claude" && html`${home.claude && html`<header class="part"><h2>My workflows</h2><p>They start by themselves, and Coppicer runs them</p></header>`}
+      ${home.workflows.length > 0 ? html`<ul>${inOrder(home.workflows).map((workflow) => strip(workflow, name))}</ul>` : html`<p class="empty none-yet">There is no workflow here yet. Each one is a folder in <code>.coppicer/workflows</code>, and Claude Code can write it for you.</p>`}
+      ${home.away.length > 0 && putAway(home.away)}`;
   const watched = home.claude && claudeCode(home.claude);
   // The own workflows stand first, unless they all rest while Claude Code is at work.
   const resting = !home.workflows.some(({ run }) => run && isOpen(run));

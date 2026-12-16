@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview } from "../src/overview.js";
-import { HOLD, nextStart, startDue } from "../src/schedule.js";
+import { HOLD, hide, nextStart, startDue } from "../src/schedule.js";
 import { loadWorkflows, type Workflow } from "../src/workflow.js";
 import { join } from "node:path";
 import { Bench } from "./scratch.js";
@@ -51,6 +51,16 @@ describe("the schedule", () => {
     expect(tick(at(16, "07:31"))).toBe(0);
   });
 
+  it("starts nothing that is hidden, and doesn't make up for it later", () => {
+    tick(at(16, "07:00"));
+    hide(bench.store, "daily", true);
+    expect(tick(at(16, "07:30"))).toBe(0);
+    expect(nextStart(bench.store, only(), at(16, "07:31"))).toBeNull();
+    hide(bench.store, "daily", false);
+    expect(tick(at(16, "15:00"))).toBe(0);
+    expect(tick(at(17, "07:30"))).toBe(1);
+  });
+
   it("starts a workflow with the result of the one before it, once", async () => {
     bench.workflow("brief", [{ id: "read", code: `console.log(start.inputs.daily.data);` }], { after: "daily" });
     const step = (now: Date) => startDue(bench.store, bench.engine, bench.all, now);
@@ -71,6 +81,24 @@ describe("the schedule", () => {
     expect(nextStart(bench.store, only(), at(16, "07:00"))).toEqual(at(16, "07:30"));
     expect(tick(at(16, "07:30"))).toBe(1);
     expect(nextStart(bench.store, only(), at(16, "07:31"))).toEqual(at(17, "07:30"));
+  });
+});
+
+describe("workflows that aren't on the first page", () => {
+  const look = (files = { workflows, problems: [] as { folder: string; message: string }[] }) => overview(bench.store, files, at(16, "05:00"));
+
+  it("are named as hidden", async () => {
+    await bench.state(bench.engine.start("daily", { trigger: "hand" }), "done");
+    hide(bench.store, "daily", true);
+    expect(look()).toMatchObject({ workflows: [], feed: [], away: [{ id: "daily", name: "daily", runs: 1, gone: false }] });
+    hide(bench.store, "daily", false);
+    expect(look()).toMatchObject({ workflows: [{ id: "daily", runs: 1 }], away: [] });
+  });
+
+  it("are also those whose folder is gone, but only when every file can be read", async () => {
+    await bench.state(bench.engine.start("daily", { trigger: "hand" }), "done");
+    expect(look({ workflows: [], problems: [] }).away).toEqual([{ id: "daily", name: "daily", runs: 1, gone: true }]);
+    expect(look({ workflows: [], problems: [{ folder: "daily", message: "No steps." }] }).away).toEqual([]);
   });
 });
 

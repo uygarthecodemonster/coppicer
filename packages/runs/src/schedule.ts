@@ -16,6 +16,18 @@ export function onDay(date: Date, time: string, daysLater = 0): Date {
 }
 
 const sinceKey = (workflow: string) => `since:${workflow}`;
+const hiddenKey = (workflow: string) => `hidden:${workflow}`;
+
+/** The operator put it away: it isn't on the first page and doesn't start by itself. */
+export const isHidden = (store: Store, workflow: string): boolean => store.note(hiddenKey(workflow)) !== null;
+
+export function hide(store: Store, workflow: string, on: boolean): void {
+  store.setNote(hiddenKey(workflow), on ? "yes" : null);
+  // Its schedule counts anew, so a start that it missed while it was hidden isn't made up for.
+  store.setNote(sinceKey(workflow), null);
+}
+
+const startsItself = (store: Store, workflow: Workflow) => workflow.on && !isHidden(store, workflow.id);
 
 /**
  * From when the schedule counts. Without it, a workflow that is set to 07:00
@@ -34,13 +46,13 @@ export function scheduledSince(store: Store, workflow: Workflow, now: Date): Dat
 
 /** Today's start time if it counts, whether it is still to come or already past. */
 export function dueToday(store: Store, workflow: Workflow, now: Date): Date | null {
-  if (!workflow.on || workflow.at === null) return null;
+  if (!startsItself(store, workflow) || workflow.at === null) return null;
   const due = onDay(now, workflow.at);
   return due >= scheduledSince(store, workflow, now) ? due : null;
 }
 
 export function nextStart(store: Store, workflow: Workflow, now: Date): Date | null {
-  if (!workflow.on || workflow.at === null) return null;
+  if (!startsItself(store, workflow) || workflow.at === null) return null;
   const due = dueToday(store, workflow, now);
   const started = store.runs(workflow.id).some((run) => run.due === dayOf(now));
   return due && !started ? due : onDay(now, workflow.at, 1);
@@ -48,7 +60,7 @@ export function nextStart(store: Store, workflow: Workflow, now: Date): Date | n
 
 /** The newest result of another workflow that this one should go on with, and hasn't yet. */
 function resultToFollow(store: Store, workflow: Workflow, now: Date): Source | null {
-  if (!workflow.on || workflow.after === null) return null;
+  if (!startsItself(store, workflow) || workflow.after === null) return null;
   const since = scheduledSince(store, workflow, now).toISOString();
   const source = store.runs(workflow.after).find((run) => run.state === "done");
   if (!source?.endedAt || source.endedAt < since || store.runs(workflow.id).some((run) => run.source?.run === source.id)) return null;

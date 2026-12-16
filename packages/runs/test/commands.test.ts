@@ -14,6 +14,7 @@ const home = {
     { run: "r1", step: "art", kind: "question", name: "Practice studio", title: "Art director", ask: { key: "size", question: "How big should the trees be?", options: ["Small", "Big"] } },
     { run: "r2", step: "critic", kind: "stuck", name: "Other studio", title: "Critic" },
   ],
+  away: [{ id: "old", name: "Old news", runs: 2, gone: false }, { id: "lost", name: "Lost news", runs: 1, gone: true }],
   workflows: [
     { id: "patrol", name: "Repo patrol", choices: [], nodes: [], after: null, at: null, enabled: true },
     { id: "practice", name: "Practice studio", choices: [{ id: "ask" }], run: { id: "r1", state: "working" }, nodes: [{ id: "art", title: "Art director", role: "Pictures" }], after: null, at: null, enabled: true },
@@ -31,6 +32,11 @@ describe("the command bar", () => {
   it("starts what rests and stops what works", () => {
     expect(labels(all)).toEqual(expect.arrayContaining(["Start Repo patrol", "Stop Practice studio"]));
     expect(labels(all)).not.toContain("Start Practice studio");
+  });
+
+  it("brings back what is hidden, and can only delete what is gone", () => {
+    expect(all.find(({ label }) => label === "Hide or delete Repo patrol")?.data).toEqual({ do: "put-away", workflow: "patrol" });
+    expect(all.filter(({ group }) => group === "Hidden").map(({ label, data }) => [label, data.do])).toEqual([["Bring back Old news", "hide"], ["Delete Old news", "ask-delete"], ["Delete Lost news", "ask-delete"]]);
   });
 
   it("goes to every session of Claude Code, and first to the one that asks", () => {

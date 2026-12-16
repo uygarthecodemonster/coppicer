@@ -9,7 +9,8 @@ import { EngineError, type Engine } from "./engine.js";
 import { viewOf, type FileView, type OutputView, type RunView } from "./events.js";
 import { historyOf } from "./history.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
-import { HOLD, nextStart } from "./schedule.js";
+import { refuseAtWork, removeWorkflow } from "./remove.js";
+import { hide, HOLD, isHidden, nextStart } from "./schedule.js";
 import type { Store } from "./store.js";
 import { WorkflowError, type Workflow, type WorkflowProblem } from "./workflow.js";
 
@@ -97,6 +98,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
       const workflow = effective(id);
       return {
         workflow: { ...workflow, folder: undefined },
+        hidden: isHidden(store, id),
         next: nextStart(store, workflow, now())?.toISOString() ?? null,
         runs: store.runs(id).slice(0, 40).map(lineOf),
         changes: store.changes().filter((change) => change.workflow === id || change.workflow === null).reverse(),
@@ -141,7 +143,25 @@ export function makeListener({ store, engine, door, folder, files, claude = null
   function write(path: string[], body: Body): unknown {
     const [what, id = "", more] = path;
     if (what === "runs" && path.length === 1 && store.note(HOLD)) throw new HttpError(409, 'Everything is paused. Press "Continue all" first.');
-    if (what === "runs" && path.length === 1) return { run: engine.start(text(body, "workflow"), { trigger: "hand", choice: optional(body, "choice") }) };
+    if (what === "runs" && path.length === 1) {
+      const workflow = text(body, "workflow");
+      const run = engine.start(workflow, { trigger: "hand", choice: optional(body, "choice") });
+      // Whoever starts it wants to see it.
+      if (isHidden(store, workflow)) hide(store, workflow, false);
+      return { run };
+    }
+    if (what === "workflows" && path.length === 3 && more === "hide") {
+      const on = body.on === true;
+      if (on) refuseAtWork(store, effective(id).id);
+      hide(store, id, on);
+      return {};
+    }
+    if (what === "workflows" && path.length === 3 && more === "delete") {
+      const own = files().workflows.find((workflow) => workflow.id === id);
+      if (!own && store.runs(id).length === 0) throw new HttpError(404, "This workflow doesn't exist.");
+      removeWorkflow(store, folder, id, own?.folder ?? null);
+      return {};
+    }
     if (what === "runs" && path.length === 3 && more === "control") {
       runOf(id);
       const action = text(body, "action");

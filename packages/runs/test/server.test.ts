@@ -1,5 +1,5 @@
 import { request as httpRequest } from "node:http";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -218,6 +218,37 @@ describe("the practice studio, through the page's own requests", () => {
     expect((await post("/api/changes", { workflow: "quick", step: "writer", field: "rule", value: "Start with a surprise." })).status).toBe(200);
     expect((await post(`/api/runs/${run}/control`, { action: "redo", step: "writer" })).status).toBe(200);
     await until(run, "done");
+  });
+
+  it("is hidden, comes back when somebody starts it, and is deleted with everything it made", async () => {
+    const away = async () => (await get<{ away: { id: string; runs: number; gone: boolean }[] }>("/api/home")).away;
+    expect((await post("/api/workflows/quick/hide", { on: true })).status).toBe(200);
+    expect(await away()).toMatchObject([{ id: "quick", runs: 0, gone: false }]);
+    const run = await begin("stuck");
+    expect(await away()).toEqual([]);
+    await until(run, "stuck");
+    for (const what of ["hide", "delete"]) expect((await post(`/api/workflows/quick/${what}`, { on: true })).status, what).toBe(409);
+    await post("/api/changes", { workflow: "quick", step: "writer", field: "rule", value: "Start with a surprise." });
+    await post(`/api/runs/${run}/control`, { action: "stop" });
+    await until(run, "stopped");
+    expect((await post("/api/workflows/quick/delete", {}, { cookie: "" })).status).toBe(401);
+    expect(existsSync(join(home, "runs", run))).toBe(true);
+    expect((await post("/api/workflows/quick/delete", {})).status).toBe(200);
+    for (const path of [join("workflows", "quick"), join("runs", run)]) expect(existsSync(join(home, path)), path).toBe(false);
+    expect((await call("GET", `/api/runs/${run}`, { cookie })).status).toBe(404);
+    expect(await get("/api/rules")).toMatchObject({ rules: [] });
+    expect((await post("/api/workflows/quick/delete", {})).status).toBe(404);
+  });
+
+  it("deletes the runs that are left of a workflow whose folder is gone", async () => {
+    const run = await begin("lead");
+    await until(run, "done");
+    rmSync(join(home, "workflows", "quick"), { recursive: true });
+    expect(await get("/api/home")).toMatchObject({ away: [{ id: "quick", runs: 1, gone: true }] });
+    expect((await post("/api/workflows/quick/hide", { on: true })).status).toBe(404);
+    expect((await post("/api/workflows/quick/delete", {})).status).toBe(200);
+    expect(await get("/api/home")).toMatchObject({ away: [] });
+    expect(existsSync(join(home, "runs", run))).toBe(false);
   });
 
   it("learns a rule, shows it and forgets it again", async () => {
