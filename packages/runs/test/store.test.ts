@@ -1,0 +1,61 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Store } from "../src/store.js";
+
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "coppicer-store-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const start = (store: Store, run: string) =>
+  store.append(run, null, { type: "run.started", workflow: "daily", name: "Daily", trigger: "hand", choice: null, due: null, steps: [{ id: "write", title: "Write", by: "agent" }] });
+
+describe("Store", () => {
+  it("has the same runs after it is opened again", () => {
+    const file = join(dir, "runs.db");
+    const first = new Store(file);
+    start(first, "r1");
+    first.append("r1", "write", { type: "step.started", attempt: 1 });
+    start(first, "r2");
+    const before = first.runs();
+    first.close();
+
+    const second = new Store(file);
+    expect(second.runs()).toEqual(before);
+    expect(second.runs().map((run) => run.id)).toEqual(["r2", "r1"]);
+    second.close();
+  });
+
+  it("gives the newest events of one step, oldest first", () => {
+    const store = new Store(":memory:");
+    start(store, "r1");
+    for (const text of ["one", "two", "three"]) store.append("r1", "write", { type: "said", text });
+    expect(store.stepEvents("r1", "write", 2)).toMatchObject([{ text: "two" }, { text: "three" }]);
+    store.close();
+  });
+
+  it("undoes a change once", () => {
+    const store = new Store(":memory:");
+    const id = store.addChange({ workflow: null, step: null, field: "rule", value: "Be short." });
+    expect(store.changes()).toMatchObject([{ id, value: "Be short.", undoneAt: null }]);
+    expect([store.undoChange(id), store.undoChange(id)]).toEqual([true, false]);
+    expect(store.changes()[0]?.undoneAt).not.toBeNull();
+    store.close();
+  });
+
+  it("tells listeners until they leave", () => {
+    const store = new Store(":memory:");
+    const heard: string[] = [];
+    const leave = store.listen((event) => heard.push(event?.type ?? "other"));
+    start(store, "r1");
+    store.setNote("hold", "yes");
+    leave();
+    store.setNote("hold", null);
+    expect(heard).toEqual(["run.started", "other"]);
+    expect(store.note("hold")).toBeNull();
+    store.close();
+  });
+});
