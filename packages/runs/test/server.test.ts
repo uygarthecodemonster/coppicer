@@ -58,7 +58,7 @@ it("can be closed from its page, but not by a stranger", async () => {
   expect((await post("/api/quit", {})).status).toBe(404);
   await app.close();
   let closed = 0;
-  app = await startApp(home, 0, null, () => (closed += 1));
+  app = await startApp(home, 0, null, { quit: () => (closed += 1) });
   expect((await post("/api/quit", {}, { cookie: "" })).status).toBe(401);
   expect((await post("/api/quit", {}, { origin: "http://elsewhere.example" })).status).toBe(403);
   await new Promise((resolve) => setTimeout(resolve, 200));

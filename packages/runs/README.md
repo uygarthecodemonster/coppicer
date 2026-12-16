@@ -37,6 +37,8 @@ Three workflows come with it:
 
 Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs made in `runs/`, and the record in `runs.db`. `COPPICER_HOME` and `COPPICER_PORT` change the folder and the port.
 
+When a step asks you something or can't go on, your desktop shows a message, also when the page is closed. `COPPICER_ALERTS=off` turns that off.
+
 ## The page
 
 The first page has every team with what each member does right now, what needs you, the traffic between agents and today's runs. Click a team to see it from above.

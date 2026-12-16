@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { alertFor, type Alert } from "./alerts.js";
 import { AppList } from "./claude/app.js";
 import { Facts } from "./claude/facts.js";
 import { ClaudeWatch } from "./claude/watch.js";
@@ -28,8 +29,16 @@ export interface ClaudeFolders {
   app: string[];
 }
 
-/** Starts everything on 127.0.0.1. Port 0 picks a free one. `quit` is called when the operator closes Coppicer from its page. */
-export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null, quit?: () => void): Promise<App> {
+/** What reaches the computer around the app. */
+export interface Outside {
+  /** The operator closed Coppicer from its page. */
+  quit?: () => void;
+  /** Something waits for the operator. */
+  alert?: (alert: Alert) => void;
+}
+
+/** Starts everything on 127.0.0.1. Port 0 picks a free one. */
+export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null, { quit, alert }: Outside = {}): Promise<App> {
   mkdirSync(join(home, "workflows"), { recursive: true });
   mkdirSync(join(home, "codes"), { recursive: true });
   const folder = join(home, "runs");
@@ -55,6 +64,10 @@ export async function startApp(home: string, port: number, folders: ClaudeFolder
   } catch (error) {
     console.error(error);
   }
+  store.listen((event) => {
+    const found = event && alertFor(event, store.run(event.run));
+    if (found) alert?.(found);
+  });
   listener = makeListener({ store, engine, door, folder, files, claude, quit });
   engine.resumeUnfinished();
   let closed = false;

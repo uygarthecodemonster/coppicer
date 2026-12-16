@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { show } from "./alerts.js";
 import { startApp } from "./app.js";
 import { appFolders } from "./claude/app.js";
-import { install, openCommand, startHidden, uninstall } from "./desktop.js";
+import { install, openCommand, showsMessages, startHidden, uninstall } from "./desktop.js";
 import { makeCode } from "./door.js";
 
 const home = process.env.COPPICER_HOME ?? join(homedir(), ".coppicer");
@@ -47,7 +48,7 @@ async function until(wanted: boolean): Promise<boolean> {
 
 /** In this terminal, until it's closed. */
 async function start(): Promise<void> {
-  const app = await startApp(home, port, claude, () => close());
+  const app = await startApp(home, port, claude, { quit: () => close(), ...(process.env.COPPICER_ALERTS === "off" ? {} : { alert: show }) });
   const close = () => void app.close().then(() => process.exit(0));
   if (!has("--hidden")) {
     console.log(`Coppicer is running on ${address}. Keep this window open. Ctrl+C closes it.`);
@@ -99,6 +100,7 @@ async function makeApp(): Promise<void> {
   }
   install(program);
   console.log("Coppicer is an app now. Its icon is on your desktop and in the start menu, and it starts by itself when you log in.\nRun this again after an update. To undo it: pnpm app remove");
+  if (!showsMessages()) console.log("Your Windows shows no messages, so Coppicer can only tell you in its own window when something needs you. To change that: Settings > System > Notifications.");
   await startInBackground();
 }
 

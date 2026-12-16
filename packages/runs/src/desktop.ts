@@ -3,8 +3,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SENDER } from "./alerts.js";
 
 const ICON = fileURLToPath(new URL("../ui/coppicer.ico", import.meta.url));
+const PICTURE = fileURLToPath(new URL("../ui/coppicer.png", import.meta.url));
 const BROWSERS = ["Microsoft\\Edge\\Application\\msedge.exe", "Google\\Chrome\\Application\\chrome.exe"];
 
 /** The command that shows a link. On Windows, Edge or Chrome gives it a window of its own, without tabs and an address bar. */
@@ -55,8 +57,14 @@ export function install(program: string): void {
   const { desktop, menu, login } = folders();
   for (const folder of [desktop, menu]) makeShortcut({ file: join(folder, "Coppicer.lnk"), program: process.execPath, args: start });
   makeShortcut({ file: join(login, "Coppicer.lnk"), program: process.execPath, args: `${start} --no-open` });
+  // The name and the picture of its messages.
+  runPowerShell(`$null = New-Item -Force '${SENDER}'; Set-ItemProperty '${SENDER}' DisplayName 'Coppicer'; Set-ItemProperty '${SENDER}' IconUri $env:PICTURE`, { PICTURE });
 }
+
+/** Whether the operator lets programs show messages at all. */
+export const showsMessages = (): boolean => runPowerShell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications' -ErrorAction SilentlyContinue).ToastEnabled", {}).trim() !== "0";
 
 export function uninstall(): void {
   for (const folder of Object.values(folders())) rmSync(join(folder, "Coppicer.lnk"), { force: true });
+  runPowerShell(`if (Test-Path '${SENDER}') { Remove-Item '${SENDER}' }`, {});
 }
