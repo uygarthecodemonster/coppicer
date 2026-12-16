@@ -145,7 +145,7 @@ export interface RunView {
   handoffs: number;
 }
 
-const blank = (title: StepTitle): StepView => ({
+export const blank = (title: StepTitle): StepView => ({
   ...title,
   state: "todo",
   attempt: 0,

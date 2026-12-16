@@ -33,6 +33,8 @@ export interface Node extends StepTitle {
   state: StepState;
   asking: boolean;
   helpers: number;
+  /** Its result was used a while ago. */
+  settled?: boolean;
 }
 
 export interface WorkflowLine {
