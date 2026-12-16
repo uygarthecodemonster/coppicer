@@ -1,7 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { alertFor, type Alert } from "./alerts.js";
 import { AppList } from "./claude/app.js";
 import { Facts } from "./claude/facts.js";
@@ -13,7 +12,6 @@ import { makeListener } from "./server.js";
 import { Store } from "./store.js";
 import { loadWorkflows } from "./workflow.js";
 
-const BUNDLED = fileURLToPath(new URL("../workflows/", import.meta.url));
 const TICK_MS = 10_000;
 
 export interface App {
@@ -54,7 +52,7 @@ export async function startApp(home: string, port: number, folders: ClaudeFolder
   const actual = typeof address === "object" && address ? address.port : port;
 
   const store = new Store(join(home, "runs.db"));
-  const files = () => loadWorkflows([join(home, "workflows"), BUNDLED]);
+  const files = () => loadWorkflows(join(home, "workflows"));
   const engine = new Engine({ store, folder, workflows: () => files().workflows });
   const door = new Door(store, home, () => [`127.0.0.1:${actual}`, `localhost:${actual}`]);
   const claude = folders ? new ClaudeWatch(new Facts(folders.root, new AppList(folders.app)), store) : null;

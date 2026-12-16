@@ -49,11 +49,12 @@ describe("loadWorkflows", () => {
     put("a", JSON.stringify(minimal));
     put("b", "{ not json");
     put("c", JSON.stringify(minimal));
-    const { workflows, problems } = loadWorkflows([dir, join(dir, "missing")]);
+    const { workflows, problems } = loadWorkflows(dir);
     expect(workflows.map((workflow) => workflow.id)).toEqual(["daily"]);
     expect(problems).toEqual([
       { folder: "b", message: expect.stringContaining("JSON") },
       { folder: "c", message: expect.stringContaining('already has the id "daily"') },
     ]);
+    expect(loadWorkflows(join(dir, "missing"))).toEqual({ workflows: [], problems: [] });
   });
 });

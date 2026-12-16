@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -226,27 +226,19 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
  * Reads every `<dir>/<name>/workflow.json`. A broken file never stops the
  * others: it comes back as a problem for the operator to see.
  */
-export function loadWorkflows(dirs: string[]): { workflows: Workflow[]; problems: WorkflowProblem[] } {
+export function loadWorkflows(dir: string): { workflows: Workflow[]; problems: WorkflowProblem[] } {
   const workflows: Workflow[] = [];
   const problems: WorkflowProblem[] = [];
-  for (const dir of dirs) {
-    let names: string[];
+  for (const name of existsSync(dir) ? readdirSync(dir).sort() : []) {
+    const folder = join(dir, name);
+    const file = join(folder, "workflow.json");
+    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
     try {
-      names = readdirSync(dir).sort();
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      const folder = join(dir, name);
-      const file = join(folder, "workflow.json");
-      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-      try {
-        const workflow = parseWorkflow(JSON.parse(readFileSync(file, "utf8")), folder);
-        if (workflows.some((other) => other.id === workflow.id)) throw new WorkflowError(`Another workflow already has the id "${workflow.id}".`);
-        workflows.push(workflow);
-      } catch (error) {
-        problems.push({ folder: name, message: error instanceof WorkflowError ? error.message : "The file workflow.json can't be read as JSON." });
-      }
+      const workflow = parseWorkflow(JSON.parse(readFileSync(file, "utf8")), folder);
+      if (workflows.some((other) => other.id === workflow.id)) throw new WorkflowError(`Another workflow already has the id "${workflow.id}".`);
+      workflows.push(workflow);
+    } catch (error) {
+      problems.push({ folder: name, message: error instanceof WorkflowError ? error.message : "The file workflow.json can't be read as JSON." });
     }
   }
   return { workflows, problems };

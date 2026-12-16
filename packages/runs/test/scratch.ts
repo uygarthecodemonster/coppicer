@@ -46,7 +46,7 @@ export class Bench {
     for (const step of steps) writeFileSync(join(folder, `${step.id}.mjs`), `${PRELUDE}\n${step.code}\nprocess.exit(0);\n`);
     const specs = steps.map((step) => ({ title: step.id[0]?.toUpperCase() + step.id.slice(1), by: "agent", program: ["node", `${step.id}.mjs`], ...step, code: undefined }));
     writeFileSync(join(folder, "workflow.json"), JSON.stringify({ id, name: id, steps: specs, ...settings }));
-    const loaded = loadWorkflows([join(this.dir, "workflows")]);
+    const loaded = loadWorkflows(join(this.dir, "workflows"));
     if (loaded.problems.length > 0) throw new Error(JSON.stringify(loaded.problems));
     this.workflows = loaded.workflows;
   }

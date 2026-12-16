@@ -12,7 +12,7 @@ const at = (day: number, time: string) => new Date(`2026-12-${day}T${time}:00`);
 beforeEach(() => {
   bench = new Bench();
   bench.workflow("daily", [{ id: "write", code: `say({ type: "output", title: "News", data: "12 news" });` }], { at: "07:30", doneBy: "09:00" });
-  workflows = loadWorkflows([join(bench.dir, "workflows")]).workflows;
+  workflows = loadWorkflows(join(bench.dir, "workflows")).workflows;
 });
 afterEach(() => bench.clean());
 

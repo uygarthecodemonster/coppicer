@@ -155,7 +155,7 @@ describe("who may come in", () => {
 function quickPractice(): void {
   const folder = join(home, "workflows", "quick");
   const root = fileURLToPath(new URL("..", import.meta.url));
-  cpSync(join(root, "workflows", "practice"), folder, { recursive: true });
+  cpSync(join(root, "test", "practice"), folder, { recursive: true });
   cpSync(join(root, "agents"), join(home, "agents"), { recursive: true });
   const change = (name: string, from: string, to: string) => {
     const text = readFileSync(join(folder, name), "utf8");

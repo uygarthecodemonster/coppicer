@@ -27,14 +27,6 @@ Closing the window doesn't stop the workflows. To stop everything, press `Ctrl K
 
 What it says without a terminal is in `~/.coppicer/coppicer.log`.
 
-Three workflows come with it:
-
-| Workflow | What it does |
-| --- | --- |
-| [Practice studio](workflows/practice) | Ten scripted actors make a short picture story. No AI and nothing to lose. It can go wrong in every way a real workflow can, so it's the place to try the buttons. |
-| [Repo patrol](workflows/patrol) | Walks through the git repositories next to Coppicer's folder and finds work that could get lost, such as commits that were never pushed. No AI, and it only reads. |
-| [Daily brief](workflows/brief) | Starts when the patrol is done. Two small Claude Code sessions choose what matters and write it down, and a program checks every name and number. It needs a signed-in `claude` command. |
-
 Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs made in `runs/`, and the record in `runs.db`. `COPPICER_HOME` and `COPPICER_PORT` change the folder and the port.
 
 When a step asks you something or can't go on, your desktop shows a message, also when the page is closed. `COPPICER_ALERTS=off` turns that off.
@@ -100,7 +92,7 @@ A workflow that is at work has to be stopped first. When you removed a workflow'
 
 ## Writing a workflow
 
-A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and the programs it names. See [`workflows/practice`](workflows/practice) for a complete one.
+A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and the programs it names. [`test/practice`](test/practice) is a complete one: a team of ten that the tests use.
 
 ```json
 {

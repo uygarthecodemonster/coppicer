@@ -29,7 +29,7 @@ interface Layout {
   wires: Wire[];
 }
 
-const practice = JSON.parse(readFileSync(new URL("../workflows/practice/workflow.json", import.meta.url), "utf8")) as { steps: { id: string; needs?: string[]; under?: string }[] };
+const practice = JSON.parse(readFileSync(new URL("./practice/workflow.json", import.meta.url), "utf8")) as { steps: { id: string; needs?: string[]; under?: string }[] };
 const steps = practice.steps.map((step, index, all) => ({ id: step.id, needs: step.needs ?? (index > 0 ? [all[index - 1]?.id] : []), under: step.under ?? null, helpers: step.id === "research" ? [1, 2, 3] : [] }));
 const sizeOf = (step: { helpers: unknown[] }) => (step.helpers.length > 0 ? layout.SIZES.team : layout.SIZES.busy) as { width: number; height: number; disc: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
