@@ -1,11 +1,12 @@
 import { request as httpRequest } from "node:http";
-import { mkdtempSync, rmSync, utimesSync, readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startApp, type App } from "../src/app.js";
 import { makeCode } from "../src/door.js";
-import type { RunView } from "../src/events.js";
+import type { OutputView, RunView } from "../src/events.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -91,38 +92,82 @@ describe("who may come in", () => {
   });
 });
 
-describe("the practice workflow, through the page's own requests", () => {
+/** The practice studio with impatient actors. */
+function quickPractice(): void {
+  const folder = join(home, "workflows", "quick");
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  cpSync(join(root, "workflows", "practice"), folder, { recursive: true });
+  cpSync(join(root, "agents"), join(home, "agents"), { recursive: true });
+  const change = (name: string, from: string, to: string) => {
+    const text = readFileSync(join(folder, name), "utf8");
+    if (!text.includes(from)) throw new Error(`${name} no longer says ${from}`);
+    writeFileSync(join(folder, name), text.replace(from, to));
+  };
+  change("step.mjs", "const SECOND = 1000;", "const SECOND = 20;");
+  change("workflow.json", '"id": "practice"', '"id": "quick"');
+}
+
+interface RunPage {
+  run: RunView;
+  history: { spans: unknown[]; marks: { at: string; kind: string }[] };
+}
+
+describe("the practice studio, through the page's own requests", () => {
+  beforeEach(quickPractice);
+
+  const begin = async (choice: string) => (JSON.parse((await post("/api/runs", { workflow: "quick", choice })).body) as { run: string }).run;
   const until = (run: string, state: RunView["state"]) =>
     vi.waitFor(async () => {
-      const view = await get<RunView>(`/api/runs/${run}`);
-      expect(view.state).toBe(state);
-      return view;
+      const page = await get<RunPage>(`/api/runs/${run}`);
+      expect(page.run.state).toBe(state);
+      return page;
     }, { timeout: 25_000, interval: 100 });
 
   it("asks, draws what it was told and shows the picture safely", async () => {
-    const { run } = JSON.parse((await post("/api/runs", { workflow: "practice", choice: "ask" })).body) as { run: string };
-    expect((await post("/api/runs", { workflow: "practice" })).status).toBe(409);
+    const run = await begin("ask");
+    expect((await post("/api/runs", { workflow: "quick" })).status).toBe(409);
     await until(run, "asking");
-    const home = await get<{ needs: { kind: string }[] }>("/api/home");
-    expect(home.needs.map((need) => need.kind)).toEqual(["question"]);
-    expect((await post(`/api/runs/${run}/control`, { action: "answer", key: "shoots", choice: "Small" })).status).toBe(200);
-    expect((await post(`/api/runs/${run}/control`, { action: "message", text: "Make it blue, please" })).status).toBe(200);
-    // Only the step that hears the message follows it. A rule would reach the others too.
-    const view = await until(run, "done");
-    const file = view.steps.find((step) => step.id === "draw")?.files[0];
-    const picture = await call("GET", `/api/runs/${run}/files/draw/${file?.attempt}/${file?.name}`, { cookie });
+    const { needs } = await get<{ needs: { kind: string; step: string }[] }>("/api/home");
+    expect(needs).toMatchObject([{ kind: "question", step: "art" }]);
+    expect((await post(`/api/runs/${run}/control`, { action: "message", step: "art", text: "Make it blue, please" })).status).toBe(200);
+    expect((await post(`/api/runs/${run}/control`, { action: "answer", step: "art", key: "size", choice: "Small" })).status).toBe(200);
+    const view = (await until(run, "done")).run;
+    const art = view.steps.find((step) => step.id === "art");
+    expect(art?.files[0]?.title).toBe("Scene 1, with blue leaves");
+    const picture = await call("GET", `/api/runs/${run}/files/art/${art?.attempt}/${art?.files[0]?.name}`, { cookie });
     expect(picture.headers).toMatchObject({ "content-type": "image/svg+xml", "content-security-policy": expect.stringContaining("sandbox") });
     expect(picture.body).toContain("<svg");
-    expect((await call("GET", `/api/runs/${run}/files/draw/1/..%2f..%2fruns.db`, { cookie })).status).toBe(404);
+    expect((await call("GET", `/api/runs/${run}/files/art/1/..%2f..%2fruns.db`, { cookie })).status).toBe(404);
+  });
+
+  it("shows what was passed on, and the run as it was before", async () => {
+    const run = await begin("lead");
+    const { run: view, history } = await until(run, "done");
+    expect(view.backs).toMatchObject([{ from: "critic", to: "writer" }]);
+    expect(view.steps.find((step) => step.id === "sound")).toMatchObject({ repaired: true, state: "ok" });
+    const critic = await get<{ inputs: { step: string; output: OutputView }[]; output: OutputView }>(`/api/runs/${run}/steps/critic`);
+    expect(critic.inputs.map((input) => [input.step, input.output.title])).toEqual([["facts", "4 checked facts"], ["writer", "Script with a new first line"]]);
+    const back = history.marks.find((mark) => mark.kind === "back");
+    const before = (await get<RunPage>(`/api/runs/${run}?at=${encodeURIComponent(back?.at ?? "")}`)).run;
+    expect(before.steps.find((step) => step.id === "writer")).toMatchObject({ state: "todo", attempt: 1 });
+    expect(before.endedAt).toBeNull();
+  });
+
+  it("can't go on until the operator helps", async () => {
+    const run = await begin("stuck");
+    await until(run, "stuck");
+    expect((await post("/api/changes", { workflow: "quick", step: "writer", field: "rule", value: "Start with a surprise." })).status).toBe(200);
+    expect((await post(`/api/runs/${run}/control`, { action: "redo", step: "writer" })).status).toBe(200);
+    await until(run, "done");
   });
 
   it("learns a rule, shows it and forgets it again", async () => {
-    const answer = await post("/api/changes", { workflow: "practice", step: "draw", field: "rule", value: "The leaves are red." });
+    const answer = await post("/api/changes", { workflow: "quick", step: "art", field: "rule", value: "The leaves are red." });
     const { id } = JSON.parse(answer.body) as { id: number };
     const { rules } = await get<{ rules: { text: string }[] }>("/api/rules");
-    expect(rules).toMatchObject([{ text: "The leaves are red.", undoneAt: null, stepTitle: "Draw the picture" }]);
+    expect(rules).toMatchObject([{ text: "The leaves are red.", undoneAt: null, stepTitle: "Art director" }]);
     expect((await post(`/api/changes/${id}/undo`, {})).status).toBe(200);
     expect((await post(`/api/changes/${id}/undo`, {})).status).toBe(409);
-    expect((await post("/api/changes", { workflow: "practice", field: "tries", value: 99 })).status).toBe(400);
+    expect((await post("/api/changes", { workflow: "quick", field: "tries", value: 99 })).status).toBe(400);
   });
 });

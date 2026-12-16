@@ -66,6 +66,14 @@ describe("a run's view", () => {
     expect(run).toMatchObject({ handoffs: 2, rounds: { "draw>write": 1 }, backs: [{ from: "draw", to: "write", note: "Shorter" }] });
   });
 
+  it("keeps what it was told until it ends well", () => {
+    const told: EventBody = { type: "message", text: "Make it blue" };
+    const failed: EventBody = { type: "step.ended", result: "failed", reason: "No" };
+    expect(view(["write", begin], ["write", told], ["write", failed]).steps[0]?.notes).toEqual(["Make it blue"]);
+    expect(view(["write", begin], ["write", told], ["write", { type: "control", action: "redo", note: "And big" }]).steps[0]?.notes).toEqual(["Make it blue", "And big"]);
+    expect(view(["write", begin], ["write", told], ["write", fine]).steps[0]?.notes).toEqual([]);
+  });
+
   it("is only stuck when nothing else can go on", () => {
     const stuck: EventBody = { type: "step.stuck", reason: "No pen" };
     expect(view(["write", begin], ["draw", begin], ["write", stuck]).state).toBe("working");

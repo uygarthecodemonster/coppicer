@@ -1,0 +1,15 @@
+{
+  "id": "patrol",
+  "name": "Repo patrol",
+  "about": "Walks through the git repositories next to Coppicer and finds work that could get lost. No AI, and it only reads.",
+  "slots": 4,
+  "steps": [
+    { "id": "lead", "title": "Patrol lead", "role": "Lead", "by": "code", "program": ["node", "patrol.mjs"] },
+    { "id": "scouts", "title": "Git scouts", "role": "State of each repository", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["lead"], "under": "lead" },
+    { "id": "pulse", "title": "Pulse reader", "role": "Work of the last two weeks", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["lead"], "under": "lead" },
+    { "id": "space", "title": "Disk scout", "role": "Space that builds take", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["lead"], "under": "lead" },
+    { "id": "sorter", "title": "Sorter", "role": "What comes first", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["scouts", "pulse", "space"], "under": "lead" },
+    { "id": "second", "title": "Second look", "role": "Checks the list again", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["scouts", "sorter"], "under": "sorter", "rounds": 2 },
+    { "id": "report", "title": "Reporter", "role": "Writes it down", "by": "code", "program": ["node", "patrol.mjs"], "needs": ["pulse", "space", "sorter", "second"], "under": "sorter" }
+  ]
+}

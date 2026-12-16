@@ -67,6 +67,9 @@ export class Engine {
     const workflow = this.workflow(workflowId);
     if (!workflow) throw new EngineError("This workflow doesn't exist.");
     const choice = request.choice ?? null;
+    // Started by hand, it still goes on from the newest result of the workflow it belongs to.
+    const newest = workflow.after === null ? undefined : this.store.runs(workflow.after).find((run) => run.state === "done");
+    const source = request.source ?? (newest ? { workflow: newest.workflow, run: newest.id } : null);
     if (choice !== null && !workflow.choices.some((candidate) => candidate.id === choice)) throw new EngineError("This choice doesn't exist.");
     this.makeRoom(workflowId);
     const id = `${stamp(this.now())}-${workflow.id}-${randomBytes(2).toString("hex")}`;
@@ -77,7 +80,7 @@ export class Engine {
       trigger: request.trigger,
       choice,
       due: request.due ?? null,
-      source: request.source ?? null,
+      source,
       steps: workflow.steps.map(({ id: step, title, role, by, model, needs, under, once }) => ({ id: step, title, role, by, model, needs, under, once })),
     });
     this.go(id);

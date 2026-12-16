@@ -7,7 +7,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: ["packages/runs/{agents,test,workflows}/**/*.mjs"],
-    languageOptions: { globals: Object.fromEntries(["process", "setTimeout", "clearTimeout", "URL"].map((name) => [name, "readonly"])) },
+    languageOptions: { globals: Object.fromEntries(["process", "setTimeout", "clearTimeout", "URL", "Buffer"].map((name) => [name, "readonly"])) },
   },
   {
     files: ["packages/runs/ui/**/*.js"],

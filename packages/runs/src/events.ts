@@ -102,7 +102,7 @@ export interface StepView extends StepTitle {
   total: number | null;
   reason: string | null;
   ask: AskView | null;
-  /** Words it has to hear at its next start. */
+  /** Words it has to hear. It keeps them until it ends well. */
   notes: string[];
   helpers: HelperView[];
   output: OutputView | null;
@@ -169,7 +169,7 @@ const blank = (title: StepTitle): StepView => ({
 });
 
 /** A step without its work, but with what happened to it before. */
-const emptied = (step: StepView): StepView => ({ ...blank(step), attempt: step.attempt, worked: step.worked, tokens: step.tokens, repaired: step.repaired });
+const emptied = (step: StepView): StepView => ({ ...blank(step), attempt: step.attempt, worked: step.worked, tokens: step.tokens, repaired: step.repaired, notes: step.notes });
 
 export const isOver = (run: RunView): boolean => run.endedAt !== null;
 export const isReady = (step: StepView): boolean => step.state === "ok" || step.state === "skipped";
@@ -230,7 +230,9 @@ function applyControl(run: RunView, step: StepView | undefined, action: ControlA
   if (action === "resume" || action === "redo") run.hold = null;
   if (action !== "redo" || !step) return;
   clear(run, step);
-  Object.assign(step, { again: true, repaired: false, notes: note ? [note] : [] });
+  for (const other of run.steps) other.repaired = false;
+  step.again = true;
+  if (note) step.notes = [...step.notes, note];
   run.rounds = {};
   run.reason = null;
   run.endedAt = null;
@@ -241,7 +243,7 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
   switch (event.type) {
     case "step.started":
       run.handoffs += run.steps.filter((other) => step.needs.includes(other.id) && other.output).length;
-      Object.assign(step, emptied(step), { state: "working", attempt: event.attempt, failures: step.failures, notes: step.notes, startedAt: event.at });
+      Object.assign(step, emptied(step), { state: "working", attempt: event.attempt, failures: step.failures, startedAt: event.at });
       break;
     case "step.ended":
       for (const open of step.helpers) if (open.state === "working") Object.assign(open, { state: event.result === "ok" ? "ok" : "failed", endedAt: event.at });
@@ -270,7 +272,7 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
       run.rounds[pair] = (run.rounds[pair] ?? 0) + 1;
       run.handoffs += 1;
       clear(run, target);
-      target.notes = [event.note];
+      target.notes = [...target.notes, event.note];
       break;
     }
     case "output":
@@ -309,7 +311,7 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
       step.ask = null;
       break;
     case "message":
-      if (step.state !== "working") step.notes.push(event.text);
+      step.notes = [...step.notes, event.text];
   }
 }
 

@@ -1,117 +1,154 @@
-// Pretends to be an agent. It shows how any program can talk to Coppicer:
-// one JSON object per line, in both directions.
+// Ten actors that show what a team of agents looks like. They don't think, but
+// each one really works with what the others pass on.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { connect, say } from "../../agents/step.mjs";
+import { COLOURS, colourIn, melody, scenes, storyboard } from "./studio.mjs";
 
-const COLOURS = { red: "#d9573f", blue: "#4a8fd6", yellow: "#f0b93a", pink: "#e58ab0", purple: "#8d6bc4", orange: "#ee8b3a", white: "#f4efe2", green: "#5fae66" };
+const SECOND = 1000;
+const HOOK = "The first line doesn't make anyone curious. Start with the oldest tree.";
 
-const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-let start;
-let paused = false;
-let goOn = () => {};
-const heard = [];
-const answers = new Map();
-
-const started = new Promise((resolve) => {
-  createInterface({ input: process.stdin }).on("line", (line) => {
-    const message = JSON.parse(line);
-    if (message.type === "start") {
-      start = message;
-      resolve();
-    } else if (message.type === "pause") paused = true;
-    else if (message.type === "resume") {
-      paused = false;
-      goOn();
-    } else if (message.type === "message") {
-      heard.push(message.text);
-      const colour = colourIn(message.text);
-      say({ type: "reply", text: colour ? `Good idea. The leaves will be ${colour}.` : "I read it, and I keep it in mind." });
-    } else if (message.type === "answer") answers.get(message.key)?.(message.choice);
-  }).on("close", () => process.exit(0));
+let colour = null;
+const { start, rest, ask } = await connect({
+  onMessage: (text) => {
+    colour = colourIn(text) ?? colour;
+    say({ type: "reply", text: colourIn(text) ? `Good idea. The leaves will be ${colour}.` : "I read it, and I keep it in mind." });
+  },
 });
 
-const colourIn = (text) => Object.keys(COLOURS).find((colour) => new RegExp(`\\b${colour}\\b`, "i").test(text));
+const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * SECOND));
 
-async function work(lines, ms = 1500) {
-  for (const [index, text] of lines.entries()) {
-    if (paused) {
-      say({ type: "paused" });
-      await new Promise((resolve) => (goOn = resolve));
-    }
-    say({ type: "activity", text, done: index, total: lines.length });
-    await sleep(ms);
+async function work(texts, { seconds = 1.1, who } = {}) {
+  for (const [index, text] of texts.entries()) {
+    await rest();
+    say({ type: "activity", text, done: index, total: texts.length, ...(who ? { who } : {}) });
+    await sleep(seconds);
   }
 }
 
-const ask = (key, question, options) =>
-  new Promise((resolve) => {
-    answers.set(key, resolve);
-    say({ type: "ask", key, question, options });
-  });
-
-function plant(colour, shoots) {
-  const leaves = Array.from({ length: shoots }, (_, index) => {
-    const side = index % 2 ? 1 : -1;
-    const lean = side * (14 + index * 9);
-    const top = 150 - index * 17;
-    return `<path d="M${200 + side * 10} 236Q${200 + lean * 0.4} 200 ${200 + lean} ${top}" fill="none" stroke="#6b4a2f" stroke-width="6" stroke-linecap="round"/>
-    <ellipse cx="${200 + lean + side * 24}" cy="${top - 10}" rx="30" ry="15" transform="rotate(${side * -24} ${200 + lean + side * 24} ${top - 10})" fill="${COLOURS[colour]}"/>`;
-  }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f7ead2"/><path d="M0 246h400v54H0z" fill="#c9a46c"/>${leaves}<path d="M152 262l10-34q38-16 76 0l10 34q-48 14-96 0z" fill="#8a5a36"/><ellipse cx="200" cy="227" rx="38" ry="10" fill="#e0b583"/><ellipse cx="200" cy="227" rx="22" ry="5.5" fill="none" stroke="#a9794b" stroke-width="2.5"/></svg>`;
+/** Sends a helper off with a task and brings back what it found. */
+async function send(who, title, task, texts, report, seconds) {
+  say({ type: "helper", who, title, task });
+  await work(texts, { seconds, who });
+  say({ type: "helper-done", who, report });
 }
 
+const save = (name, title, content) => {
+  writeFileSync(join(start.folder, name), content);
+  say({ type: "file", name, title });
+};
+const give = (title, data) => say({ type: "output", title, data });
+const from = (step) => start.inputs[step]?.data;
+
+/** One of them is wrong, so that the fact checker has something to find. */
+const LIBRARY = [
+  { reader: "Woodland reader", facts: [{ id: 1, fact: "A coppiced tree is cut down to a stump, and it grows again.", source: "Woodland handbook" }, { id: 2, fact: "Hazel can be cut again after about 7 years.", source: "Woodland handbook" }] },
+  { reader: "History reader", facts: [{ id: 3, fact: "The Sweet Track, a road of wood in England, was built in 3807 BC.", source: "Tree ring dating" }, { id: 4, fact: "A cut tree never grows again.", source: "Somebody's comment", against: 1 }] },
+  { reader: "Record reader", facts: [{ id: 5, fact: "A coppiced lime tree in Westonbirt is about 2,000 years old.", source: "Westonbirt Arboretum" }] },
+];
+
 const steps = {
-  async idea() {
-    await work(["Looking at the last ten pictures", "Thinking of something new", "Choosing one"]);
-    if (start.choice === "ask") {
-      const choice = await ask("shoots", "How big should the plant be?", ["Small", "Big"]);
-      await work([`You want it ${choice.toLowerCase()}, noted`]);
-    }
-    writeFileSync(join(start.folder, "idea.txt"), "An old tree stump that grows again.\n");
-    say({ type: "file", name: "idea.txt", title: "The idea" });
+  async chief() {
+    await work(["Looking at the last ten stories", "Choosing a subject", "Writing the assignment"]);
+    give("Assignment", { subject: "Trees that live longer when you cut them", scenes: 3, seconds: 9, mood: "calm, with one surprise" });
   },
 
-  async draw() {
-    if (start.choice === "break" && start.attempt === 1) {
-      await work(["Opening the paint box"]);
-      process.exit(3);
-    }
-    await work(["Drawing the stump", "Drawing the first shoots"]);
-    if (start.choice === "silent" && start.attempt <= 2) await sleep(3_600_000);
-    await work(["Colouring the leaves"]);
-    const words = [start.instructions, ...start.rules, ...start.notes, ...heard];
-    const colour = words.map(colourIn).filter(Boolean).pop() ?? "green";
-    writeFileSync(join(start.folder, "plant.svg"), plant(colour, start.answers.shoots === "Small" ? 3 : 6));
-    say({ type: "file", name: "plant.svg", title: `The plant, with ${colour} leaves` });
+  async research() {
+    await work(["Planning who reads what"]);
+    await Promise.all(
+      LIBRARY.map(({ reader, facts }, index) =>
+        send(`reader-${index + 1}`, reader, `Find facts about "${from("chief").subject.toLowerCase()}"`, ["Searching the shelf", "Reading", "Copying the source"], facts.map(({ fact }) => fact).join(" "), 1 + index * 0.4),
+      ),
+    );
+    const facts = LIBRARY.flatMap((shelf) => shelf.facts);
+    give(`${facts.length} facts with sources`, facts.map(({ id, fact, source }) => ({ id, fact, source })));
   },
 
-  async text() {
-    await work(["Writing the first sentence", "Reading it once more"]);
-    const changed = start.rules.length + start.notes.filter((note) => !note.startsWith("The last try failed")).length + heard.length > 0;
-    const long = "This is a very long sentence about a tree stump, and it goes on and on until nobody wants to read it anymore.";
-    const good = "They cut the tree down. It grew back.";
-    const bad = start.choice === "check" && !changed;
-    writeFileSync(join(start.folder, "text.txt"), `${bad ? long : good}\n`);
-    say({ type: "file", name: "text.txt", title: "The text" });
-    say({ type: "check", name: "Short enough", result: bad ? "fail" : "pass", evidence: bad ? "The sentence is too long to read at once." : null });
+  async facts() {
+    const all = from("research");
+    await work(all.map(({ id, source }) => `Fact ${id}: checking "${source}"`), { seconds: 0.7 });
+    const wrong = LIBRARY.flatMap((shelf) => shelf.facts).filter(({ id, against }) => against && all.some((fact) => fact.id === id));
+    for (const { id, against } of wrong) say({ type: "check", name: `Fact ${id}`, result: "warn", evidence: `It disagrees with fact ${against}, so it was dropped.` });
+    const good = all.filter(({ id }) => !wrong.some((fact) => fact.id === id));
+    say({ type: "check", name: "Every fact has a source", result: good.every(({ source }) => source) ? "pass" : "fail" });
+    give(`${good.length} checked facts`, good);
+  },
+
+  async writer() {
+    const notes = start.notes.filter((note) => !note.startsWith("The last try failed"));
+    await work([notes.length > 0 ? `Reading the note: ${notes.at(-1)}` : "Reading the facts", "Writing the lines", "Counting the seconds"]);
+    const told = start.rules.length > 0 || notes.some((note) => note !== HOOK);
+    const better = start.choice === "stuck" ? told : told || notes.length > 0;
+    give(better ? "Script with a new first line" : "First draft", { title: "The tree that wants to be cut", scenes: scenes(from("facts"), better, from("chief").seconds) });
+  },
+
+  async critic() {
+    const script = from("writer");
+    await work(["Reading it like a bored viewer", "Comparing every line with the facts"]);
+    const known = from("facts").map(({ id }) => id);
+    say({ type: "check", name: "Every line has a fact", result: script.scenes.every(({ fact }) => known.includes(fact)) ? "pass" : "fail" });
+    const curious = script.scenes[0].fact === Math.max(...known);
+    say({ type: "check", name: "The first line stops you", result: curious ? "pass" : "fail", evidence: curious ? null : `"${script.scenes[0].line}"` });
+    if (!curious) return say({ type: "back", to: "writer", note: HOOK });
+    give("Approved script", script);
+  },
+
+  async art() {
+    const { scenes: list } = from("critic");
+    await work(["Handing out the scenes"]);
+    const size = start.choice === "ask" ? await ask("size", "How big should the trees be?", ["Small", "Big"]) : "Big";
+    if (start.choice === "silent" && start.attempt === 1) await sleep(3600);
+    await Promise.all(
+      list.map(({ scene, line }) => send(`painter-${scene}`, `Painter ${scene}`, `Paint: "${line}"`, ["Sketching", "Painting the stump", "Painting the leaves"], "Done, one picture.", 1.2 + scene * 0.4)),
+    );
+    const told = [start.instructions, ...start.rules, ...start.notes].map(colourIn).filter(Boolean).at(-1);
+    const leaves = colour ?? told ?? "green";
+    const pictures = list.map((scene) => ({ scene: scene.scene, file: `scene-${scene.scene}.svg`, leaves, size }));
+    for (const [index, { file }] of pictures.entries()) save(file, `Scene ${index + 1}, with ${leaves} leaves`, storyboard([list[index]], COLOURS[leaves], size));
+    give(`${pictures.length} pictures`, pictures);
+  },
+
+  async sound() {
+    await work(["Tuning", "Playing the melody"]);
+    if (start.choice === "lead" && !start.notes.includes("Close the window first, then record again.")) {
+      say({ type: "problem", text: "There is street noise in the recording." });
+      process.exit(1);
+    }
+    const seconds = from("critic").scenes.reduce((sum, scene) => sum + scene.seconds, 0);
+    save("melody.wav", "The melody", melody(seconds));
+    await work(["Listening to it once"]);
+    give("Melody", { file: "melody.wav", seconds });
+  },
+
+  async join() {
+    const { title, scenes: list } = from("critic");
+    await work(["Putting the pictures in order", "Laying the sound under them"]);
+    let at = 0;
+    const timeline = list.map(({ scene, line, seconds }) => ({ scene, line, picture: from("art").find((picture) => picture.scene === scene)?.file ?? null, from: at, to: (at += seconds) }));
+    const { leaves, size } = from("art")[0];
+    save("storyboard.svg", title, storyboard(list, COLOURS[leaves], size));
+    give("Finished story", { title, seconds: at, sound: from("sound").file, timeline });
   },
 
   async check() {
-    await work(["Looking at the picture", "Reading the text"]);
-    const picture = readFileSync(start.earlier.draw?.[0] ?? "", "utf8");
-    say({ type: "check", name: "The picture is there", result: picture.startsWith("<svg") ? "pass" : "fail", evidence: null });
-    say({ type: "check", name: "The text is there", result: start.earlier.text?.length ? "pass" : "warn", evidence: null });
+    const story = from("join");
+    await work(["Watching it once", "Measuring it"]);
+    const picture = readFileSync(start.inputs.join.files[0] ?? "", "utf8");
+    say({ type: "check", name: "The story has a picture", result: picture.startsWith("<svg") ? "pass" : "fail" });
+    say({ type: "check", name: "No scene without a picture", result: story.timeline.every((scene) => scene.picture) ? "pass" : "fail" });
+    say({ type: "check", name: "At most 9 seconds", result: story.seconds <= 9 ? "pass" : "fail", evidence: `${story.seconds} seconds` });
+    give("Approval", { title: story.title, approved: true });
   },
 
   async shelf() {
     await work(["Putting it on the shelf"]);
-    say({ type: "reply", text: "It's on the shelf. This is only practice, so nothing was posted." });
+    give("On the shelf", { title: from("join").title, posted: false, why: "This is only practice." });
   },
 };
 
-await started;
-await steps[start.step]();
+if (start.mode === "repair") {
+  await work([`Reading what happened to "${start.about.title}"`, "Deciding what to do"]);
+  const noise = start.about.problem.includes("noise");
+  say({ type: "decide", redo: noise, note: noise ? "Close the window first, then record again." : "I don't know how to solve this." });
+} else await steps[start.step]();
 process.exit(0);

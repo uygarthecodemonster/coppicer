@@ -1,19 +1,25 @@
 {
   "id": "practice",
-  "name": "Practice run",
-  "about": "Uses no AI and changes nothing. It's here to try every button.",
+  "name": "Practice studio",
+  "about": "Ten actors make a short picture story. No AI and nothing to lose: the agents follow a script, but what they pass on is real.",
+  "slots": 4,
   "choices": [
     { "id": "fine", "title": "Everything works" },
     { "id": "ask", "title": "It asks you something" },
-    { "id": "check", "title": "A check fails until you change something" },
-    { "id": "break", "title": "It breaks once and repairs itself" },
-    { "id": "silent", "title": "It goes silent" }
+    { "id": "lead", "title": "A step fails and its lead repairs it" },
+    { "id": "stuck", "title": "It can't go on without you" },
+    { "id": "silent", "title": "An agent goes silent" }
   ],
   "steps": [
-    { "id": "idea", "title": "Find an idea", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Think of one small plant to draw.", "quietSeconds": 12 },
-    { "id": "draw", "title": "Draw the picture", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Draw the plant with green leaves.", "quietSeconds": 12 },
-    { "id": "text", "title": "Write the text", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Write two short sentences about the picture.", "quietSeconds": 12 },
-    { "id": "check", "title": "Check everything", "by": "code", "program": ["node", "step.mjs"], "quietSeconds": 12 },
-    { "id": "shelf", "title": "Put it on the shelf", "by": "code", "program": ["node", "step.mjs"], "quietSeconds": 12, "once": true }
+    { "id": "chief", "title": "Chief", "role": "Editor in chief", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Choose the subject, and say how long the story may be.", "quietSeconds": 12 },
+    { "id": "research", "title": "Researcher", "role": "Head of research", "by": "agent", "program": ["node", "step.mjs"], "under": "chief", "instructions": "Send out readers. Bring back facts with the place they come from.", "quietSeconds": 12 },
+    { "id": "facts", "title": "Fact checker", "role": "Research", "by": "agent", "program": ["node", "step.mjs"], "under": "research", "instructions": "Drop every fact that disagrees with the others.", "quietSeconds": 12 },
+    { "id": "writer", "title": "Writer", "role": "Script", "by": "agent", "program": ["node", "step.mjs"], "needs": ["chief", "facts"], "under": "chief", "instructions": "Write one short line for each scene. Use checked facts only.", "quietSeconds": 12 },
+    { "id": "critic", "title": "Critic", "role": "Quality", "by": "agent", "program": ["node", "step.mjs"], "needs": ["writer", "facts"], "under": "chief", "rounds": 2, "instructions": "Be the viewer who wants to scroll away. Send the script back until the first line stops you.", "quietSeconds": 12 },
+    { "id": "art", "title": "Art director", "role": "Pictures", "by": "agent", "program": ["node", "step.mjs"], "needs": ["critic"], "under": "chief", "instructions": "One painter for each scene. The leaves are green.", "quietSeconds": 12 },
+    { "id": "sound", "title": "Sound designer", "role": "Sound", "by": "agent", "program": ["node", "step.mjs"], "needs": ["critic"], "under": "chief", "instructions": "A calm melody that is as long as the story.", "quietSeconds": 12 },
+    { "id": "join", "title": "Cutter", "role": "Assembly", "by": "code", "program": ["node", "step.mjs"], "needs": ["critic", "art", "sound"], "under": "chief", "quietSeconds": 12 },
+    { "id": "check", "title": "Final check", "role": "Assembly", "by": "code", "program": ["node", "step.mjs"], "under": "join", "quietSeconds": 12 },
+    { "id": "shelf", "title": "Publisher", "role": "Delivery", "by": "code", "program": ["node", "step.mjs"], "needs": ["join", "check"], "under": "chief", "quietSeconds": 12, "once": true }
   ]
 }

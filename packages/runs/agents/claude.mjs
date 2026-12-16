@@ -107,7 +107,8 @@ function onWindows([command, ...args]) {
 function finish({ mode, claude }, result) {
   say({ type: "usage", tokens: tokensOf(result), model: claude.model });
   if (result.is_error || result.subtype !== "success") {
-    say({ type: "problem", text: `Claude stopped: ${result.result || (result.errors ?? []).join(" ") || result.subtype}` });
+    const reason = result.result || (result.errors ?? []).join(" ") || result.subtype;
+    say({ type: "problem", text: /authenticat|log ?in|API key/i.test(reason) ? "Claude Code isn't signed in. Run \"claude auth login\" in a terminal, then do this step again." : `Claude stopped: ${reason}` });
     return 1;
   }
   const data = result.structured_output ?? result.result;
