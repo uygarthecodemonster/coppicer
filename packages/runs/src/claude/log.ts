@@ -1,5 +1,5 @@
 // What a session or an agent did, from its log, in the words of Coppicer's own events.
-import type { EventBody, RunEvent } from "../events.js";
+import { withAct, type Act, type EventBody, type RunEvent } from "../events.js";
 import { asList, asNumber, asObject, asText, asTime, type Json } from "./files.js";
 
 export interface Log {
@@ -7,6 +7,8 @@ export interface Log {
   /** What it was told to do first. */
   task: string | null;
   now: string | null;
+  /** The last things it did, one letter each. */
+  acts: string;
   result: unknown;
   /** How much it has in its head: the size of its last request and answer. */
   tokens: number;
@@ -30,6 +32,17 @@ const base = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1
 /** A command can have a key in it, and this page may be on a shared screen. */
 const masked = (text: string): string => text.replace(/(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{24,}/gi, "…");
 const host = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
+
+const KINDS: Record<string, Act> = {
+  Read: "r", Grep: "s", Glob: "s", WebSearch: "b", WebFetch: "b", Edit: "w", MultiEdit: "w", NotebookEdit: "w", Write: "w",
+  Agent: "a", Task: "a", Workflow: "a", SendMessage: "a", ToolSearch: "t", TodoWrite: "t", TaskCreate: "t", TaskUpdate: "t", AskUserQuestion: "t", Skill: "r",
+};
+/** What kind of thing the use of a tool is. */
+export function actOf(name: string): Act {
+  const [, server = "", tool = ""] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  if (/browser|chrome/i.test(server)) return "b";
+  return KINDS[name] ?? (tool === "update_plan" ? "t" : "x");
+}
 
 /** One use of a tool, in plain words. */
 export function toolLine(name: string, given: unknown): string {
@@ -112,7 +125,7 @@ const textOf = (content: unknown): string => (typeof content === "string" ? cont
 
 /** Reads a log, or the end of one. `lead` is the session itself, where every message comes from the operator. */
 export function readLog(records: Json[], run: string, step: string, { lead = false } = {}): Log {
-  const log: Log = { events: [], task: null, now: null, result: null, tokens: 0, model: null, folder: null, lastAt: null, asks: null, turns: [] };
+  const log: Log = { events: [], task: null, now: null, acts: "", result: null, tokens: 0, model: null, folder: null, lastAt: null, asks: null, turns: [] };
   let asked: unknown = null;
   /** The last answer was its final one, so whatever comes next begins a new turn. */
   let ended = true;
@@ -158,8 +171,10 @@ export function readLog(records: Json[], run: string, step: string, { lead = fal
         asked = part.id;
         log.asks = { question: cut(asText(first?.question) ?? "It has a question for you", 300), options: asList(first?.options).map((option) => asText(asObject(option).label)).filter((label) => label !== null) };
       }
+      const act = actOf(name);
       log.now = toolLine(name, part.input);
-      add(at, place, { type: "activity", text: log.now, done: null, total: null });
+      log.acts = withAct(log.acts, act);
+      add(at, place, { type: "activity", text: log.now, done: null, total: null, act });
     });
   }
   return log;

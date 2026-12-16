@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
+import { ACTS, type Act } from "./events.js";
 
 /** What one step passes to the next. */
 export interface Input {
@@ -45,7 +46,7 @@ export type ToStep =
 
 /** What a step's program may say, one JSON object per line. Any other line is kept as plain output. */
 export type FromStep =
-  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string }
+  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string; act?: Act }
   | { type: "said"; text: string; who?: string }
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string }
@@ -69,7 +70,7 @@ function understand(raw: Record<string, unknown>): FromStep | null {
   const by = who ? { who } : {};
   switch (raw.type) {
     case "activity":
-      return { type: "activity", text: short(raw.text, 160), done: number(raw.done), total: number(raw.total), ...by };
+      return { type: "activity", text: short(raw.text, 160), done: number(raw.done), total: number(raw.total), ...by, ...(ACTS.includes(raw.act as Act) ? { act: raw.act as Act } : {}) };
     case "said":
       return { type: "said", text: short(raw.text, 4000), ...by };
     case "reply":

@@ -16,7 +16,9 @@ const run = promisify(execFile);
 const { start, rest } = await connect();
 
 const git = async (path, ...args) => (await run("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path, ...args], { windowsHide: true, maxBuffer: 20_000_000 })).stdout;
-const activity = (text, done, total, who) => say({ type: "activity", text, done, total, ...(who ? { who } : {}) });
+/** The helpers read. What the others do shows in the first word. */
+const actOf = (text, who) => ({ Looking: "s", Comparing: "s", Reading: "r", Writing: "w" })[text.split(" ")[0]] ?? (who ? "r" : "x");
+const activity = (text, done, total, who) => say({ type: "activity", text, act: actOf(text, who), done, total, ...(who ? { who } : {}) });
 const give = (title, data) => say({ type: "output", title, data });
 const from = (step) => start.inputs[step]?.data;
 

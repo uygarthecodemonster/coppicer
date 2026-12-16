@@ -5,6 +5,13 @@ export type Outcome = "done" | "failed" | "stopped";
 export type FileKind = "picture" | "video" | "sound" | "text";
 export type ControlAction = "pause" | "resume" | "stop" | "redo" | "skip";
 
+/** What kind of thing somebody does: reads, searches, looks on the web, writes, runs something, talks to agents, or thinks. */
+export const ACTS = ["r", "s", "b", "w", "x", "a", "t"] as const;
+export type Act = (typeof ACTS)[number];
+/** More than this can't be seen on the ring around an agent. */
+const MOST_ACTS = 48;
+export const withAct = (acts: string | undefined, act: Act): string => `${acts ?? ""}${act}`.slice(-MOST_ACTS);
+
 /** What a run remembers of a step, so that an old run can be read after its workflow changed. */
 export type StepTitle = Pick<StepSpec, "id" | "title" | "role" | "by" | "model" | "needs" | "under" | "once">;
 
@@ -33,7 +40,7 @@ export type EventBody =
   | { type: "helper.started"; who: string; title: string; task: string }
   | { type: "helper.ended"; who: string; ok: boolean; report: string | null }
   | { type: "usage"; tokens: number; model: string | null }
-  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string }
+  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string; act?: Act }
   | { type: "said"; text: string; who?: string }
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string; kind: FileKind }
@@ -58,6 +65,8 @@ export interface HelperView {
   task: string;
   state: "working" | "ok" | "failed";
   now: string | null;
+  /** What kind of thing it does now. */
+  act?: Act;
   report: string | null;
   startedAt: string;
   endedAt: string | null;
@@ -98,6 +107,8 @@ export interface StepView extends StepTitle {
   startedAt: string | null;
   endedAt: string | null;
   now: string | null;
+  /** The last things it did, one letter each, the newest at the end. */
+  acts?: string;
   done: number | null;
   total: number | null;
   reason: string | null;
@@ -156,6 +167,7 @@ export const blank = (title: StepTitle): StepView => ({
   startedAt: null,
   endedAt: null,
   now: null,
+  acts: "",
   done: null,
   total: null,
   reason: null,
@@ -283,6 +295,7 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
         ...step.helpers.filter((candidate) => candidate.who !== event.who),
         { who: event.who, title: event.title, task: event.task, state: "working", now: null, report: null, startedAt: event.at, endedAt: null },
       ];
+      step.acts = withAct(step.acts, "a");
       run.handoffs += 1;
       break;
     case "helper.ended":
@@ -294,8 +307,9 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
       step.tokens += event.tokens;
       break;
     case "activity":
-      if (helper) helper.now = event.text;
-      else Object.assign(step, { now: event.text, done: event.done, total: event.total });
+      // A program that doesn't say what kind of thing it does just runs.
+      if (helper) Object.assign(helper, { now: event.text, act: event.act ?? (step.by === "code" ? "x" : "t") });
+      else Object.assign(step, { now: event.text, done: event.done, total: event.total, acts: withAct(step.acts, event.act ?? (step.by === "code" ? "x" : "t")) });
       break;
     case "file":
       step.files = [...step.files.filter((file) => file.name !== event.name), { name: event.name, title: event.title, kind: event.kind, attempt: step.attempt }];

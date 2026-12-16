@@ -41,6 +41,9 @@ const DECISION = {
   additionalProperties: false,
 };
 
+/** What kind of thing a tool does: reads, searches, looks on the web or writes. Everything else runs something. */
+const ACTS = { Read: "r", Grep: "s", Glob: "s", WebSearch: "b", WebFetch: "b", Write: "w", Edit: "w", StructuredOutput: "w" };
+
 /** What a tool call looks like to someone who watches. */
 export function describe(name, input = {}) {
   const file = input.file_path ? basename(input.file_path) : "a file";
@@ -75,7 +78,7 @@ export function translate(message, helpers) {
     return message.message.content.flatMap((part) => {
       if (part.type === "text" && part.text.trim()) return [{ type: "said", text: part.text, ...who }];
       if (part.type !== "tool_use") return [];
-      if (!isHelper(part.name)) return [{ type: "activity", text: describe(part.name, part.input), ...who }];
+      if (!isHelper(part.name)) return [{ type: "activity", text: describe(part.name, part.input), act: ACTS[part.name] ?? "x", ...who }];
       helpers.add(part.id);
       return [{ type: "helper", who: part.id, title: part.input.subagent_type ?? "Helper", task: part.input.description ?? part.input.prompt ?? "" }];
     });

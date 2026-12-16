@@ -12,8 +12,10 @@ import { asOf, LEAD, nodeOf, pathOf, sessionRun, swarmEvents, swarmRun, watchedH
 
 const REMOVED = "claude.removed";
 const TICK_MS = 2000;
-/** As many cards as the small map of a strip can show. */
-const ON_STRIP = 7;
+/** As many agents as the card of a session can show. */
+const ON_CARD = 8;
+/** How much of what everybody did is read along with a page. */
+const FEED = 60;
 
 export interface SessionLine {
   id: string;
@@ -142,13 +144,13 @@ export class ClaudeWatch {
       const [agents, swarms] = [this.facts.agents(session), this.swarmsOf(session)];
       const log = this.facts.logOf(session.log, "", "", { lead: true });
       const began = this.facts.turnOf(session);
-      const run = sessionRun(session, log, agents, swarms, { most: ON_STRIP, began });
+      const run = sessionRun(session, log, agents, swarms, { most: ON_CARD, began });
       const [lead] = run.steps;
       home.sessions.push({
         ...line, agents: agents.length, swarms: swarms.length,
         live: !isOpen(session) ? null : {
           startedAt: began, atWork: busyIn(agents) + swarms.reduce((sum, swarm) => sum + busyIn(swarm.agents), 0) + (session.state === "working" ? 1 : 0),
-          tokens: log.tokens, now: lead?.now ?? null, nodes: run.flow.map(nodeOf), earlier: run.earlier,
+          tokens: log.tokens, now: lead?.now ?? null, nodes: run.steps.map(nodeOf), earlier: run.earlier,
         },
       });
       home.feed.push(...feedOf(session, agents, swarms));
@@ -166,14 +168,27 @@ export class ClaudeWatch {
   }
 
   /** The page of a session, or of one of its swarms. */
-  page(id: string, swarmId: string | null, options: { all?: boolean; at?: string | undefined }): { run: WatchedRun; tokens: number; endedAt: string | null; history: History } | null {
+  page(id: string, swarmId: string | null, options: { all?: boolean; at?: string | undefined }): { run: WatchedRun; tokens: number; endedAt: string | null; history: History; feed: RunEvent[] } | null {
     const session = this.find(id);
     if (!session) return null;
     const log = swarmId ? null : this.facts.logOf(session.log, id, LEAD, { lead: true, all: true });
     const swarm = swarmId ? this.facts.swarm(session, swarmId) : null;
     if (swarmId && !swarm) return null;
-    const run = swarm ? swarmRun(session, swarm) : sessionRun(session, log ?? this.facts.logOf(session.log, id, LEAD), this.facts.agents(session), this.swarmsOf(session), { ...options, began: this.facts.turnOf(session) });
-    return { run: options.at ? asOf(run, options.at) : run, tokens: swarm?.tokens ?? log?.tokens ?? 0, endedAt: run.endedAt, history: watchedHistory(run, log) };
+    const [agents, swarms] = swarm ? [swarm.agents, []] : [this.facts.agents(session), this.swarmsOf(session)];
+    const run = swarm ? swarmRun(session, swarm) : sessionRun(session, log ?? this.facts.logOf(session.log, id, LEAD), agents, swarms, { ...options, began: this.facts.turnOf(session) });
+    return {
+      run: options.at ? asOf(run, options.at) : run, tokens: swarm?.tokens ?? log?.tokens ?? 0, endedAt: run.endedAt, history: watchedHistory(run, log),
+      feed: this.everyone(run.id, agents, swarms, log?.events ?? [], options.at),
+    };
+  }
+
+  /** What all of them did lately, one after the other. What an agent in a swarm did is said by the swarm. */
+  private everyone(run: string, agents: AgentFact[], swarms: SwarmFact[], lead: RunEvent[], at = "9"): RunEvent[] {
+    const did = (agent: AgentFact): RunEvent[] => this.facts.logOf(agent.log, "", agent.id).events;
+    return [
+      ...lead, ...agents.flatMap(did),
+      ...swarms.flatMap((swarm) => (swarm.state === "working" ? swarm.agents.flatMap((agent) => did(agent).map((event) => ({ ...event, step: swarm.id, who: agent.id }) as RunEvent)) : swarmEvents(swarm, run, swarm.id))),
+    ].filter((event) => event.at <= at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, FEED);
   }
 
   /** What one of them did, was told and handed back. */

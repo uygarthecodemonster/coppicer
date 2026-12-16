@@ -107,6 +107,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
         tokens: tokensOf(run),
         endedAt: runOf(id).endedAt,
         history: historyOf(store.events(id)),
+        feed: store.events(id, until).filter(({ type, step: by }) => by !== null && type !== "usage").slice(-60).reverse().map(withoutData),
       };
     }
     if (what === "runs" && more === "steps" && path.length === 4) {

@@ -20,6 +20,7 @@ export interface AgentFact {
   endedAt: string | null;
   tokens: number;
   now: string | null;
+  acts: string;
   result: string | null;
   /** Characters of its result. */
   size: number;
@@ -226,6 +227,7 @@ export class Facts {
       endedAt: state === "working" || changed === 0 ? null : (end.lastAt ?? new Date(changed).toISOString()),
       tokens: end.tokens,
       now: state === "working" ? end.now : null,
+      acts: end.acts,
       result: state === "ok" ? titleOf(end.result) : null,
       size: state === "ok" ? sizeOf(end.result) : 0,
       parent: asText(meta.parentAgentId),
@@ -283,7 +285,7 @@ export class Facts {
       return {
         id: String(item.agentId), ...labelOf(asText(item.label)), phase: asText(item.phaseTitle), model: asText(item.model), state: ok ? "ok" : "failed", startedAt: start,
         endedAt: asTime(lasted === null ? item.lastProgressAt : Date.parse(start) + lasted) ?? start,
-        tokens: asNumber(item.tokens) ?? 0, now: null, result: ok ? titleOf(asText(item.resultPreview)) : null, size: ok ? (sizes.get(String(item.agentId)) ?? 0) : 0, parent: null, log: join(folder, `agent-${String(item.agentId)}.jsonl`),
+        tokens: asNumber(item.tokens) ?? 0, now: null, acts: this.logOf(join(folder, `agent-${String(item.agentId)}.jsonl`), "", String(item.agentId)).acts, result: ok ? titleOf(asText(item.resultPreview)) : null, size: ok ? (sizes.get(String(item.agentId)) ?? 0) : 0, parent: null, log: join(folder, `agent-${String(item.agentId)}.jsonl`),
       };
     });
     const ok = data.status === "completed";

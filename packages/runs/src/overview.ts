@@ -33,6 +33,17 @@ export interface Node extends StepTitle {
   state: StepState;
   asking: boolean;
   helpers: number;
+  /** The last things it did, one letter each. */
+  acts: string;
+  now: string | null;
+  /** The title of what it passed on. */
+  result: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  done: number | null;
+  total: number | null;
+  /** The map of its own agents. */
+  map?: string | undefined;
   /** Its result was used a while ago. */
   settled?: boolean;
 }
@@ -89,11 +100,12 @@ const FEED = ["run.started", "run.ended", "output", "back", "helper.started", "h
 
 function nodesOf(workflow: Workflow, run: RunView | undefined): Node[] {
   if (run) {
-    return run.steps.map(({ id, title, role, by, model, needs, under, once, state, ask, helpers }) => ({
+    return run.steps.map(({ id, title, role, by, model, needs, under, once, state, ask, helpers, acts, now, output, startedAt, endedAt, done, total }) => ({
       id, title, role, by, model, needs, under, once, state, asking: ask !== null, helpers: helpers.filter((helper) => helper.state === "working").length,
+      acts: acts ?? "", now: ask?.question ?? now, result: output?.title ?? null, startedAt, endedAt, done, total,
     }));
   }
-  return workflow.steps.map(({ id, title, role, by, model, needs, under, once }) => ({ id, title, role, by, model, needs, under, once, state: "todo", asking: false, helpers: 0 }));
+  return workflow.steps.map(({ id, title, role, by, model, needs, under, once }) => ({ id, title, role, by, model, needs, under, once, state: "todo", asking: false, helpers: 0, acts: "", now: null, result: null, startedAt: null, endedAt: null, done: null, total: null }));
 }
 
 function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine {

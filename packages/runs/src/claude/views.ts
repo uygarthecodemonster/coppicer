@@ -1,7 +1,7 @@
 // Turns what Claude Code did into the same shapes as a run of Coppicer, so the
 // same map, timeline and log can show it. A session is a team with Claude as its
 // lead; a swarm is a team that is led by its script.
-import { blank, type HelperView, type RunEvent, type RunState, type RunView, type StepView } from "../events.js";
+import { blank, type Act, type HelperView, type RunEvent, type RunState, type RunView, type StepView } from "../events.js";
 import type { History, Mark, Span } from "../history.js";
 import type { Node } from "../overview.js";
 import type { AgentFact, SessionFact, SwarmFact, WorkState } from "./facts.js";
@@ -59,10 +59,10 @@ function stepOf(id: string, fact: { title: string; state: WorkState; startedAt: 
 const modelName = (model: string | null): string | null => /(fable|opus|sonnet|haiku)/i.exec(model ?? "")?.[1]?.toLowerCase() ?? model;
 
 const agentStep = (agent: AgentFact, more: Partial<WatchedStep> = {}): WatchedStep =>
-  stepOf(agent.id, agent, { role: agent.role ?? "Agent", model: modelName(agent.model), now: agent.now, ...more });
+  stepOf(agent.id, agent, { role: agent.role ?? "Agent", model: modelName(agent.model), now: agent.now, acts: agent.acts, ...more });
 
 const helperOf = (agent: AgentFact): HelperView => ({
-  who: agent.id, title: agent.title, task: agent.phase ?? agent.role ?? "", state: agent.state === "ok" ? "ok" : agent.state === "failed" ? "failed" : "working", now: agent.now, report: agent.result,
+  who: agent.id, title: agent.title, task: agent.phase ?? agent.role ?? "", state: agent.state === "ok" ? "ok" : agent.state === "failed" ? "failed" : "working", now: agent.now, act: (agent.acts.at(-1) ?? "t") as Act, report: agent.result,
   startedAt: agent.startedAt ?? "", endedAt: agent.endedAt,
 });
 
@@ -73,7 +73,7 @@ function swarmStep(swarm: SwarmFact, path: string): WatchedStep {
   const at = swarm.agents.find(({ state }) => state === "working");
   return stepOf(swarm.id, swarm, {
     role: `Swarm, ${several(swarm.agents.length, "agent")}`, by: "code", helpers: swarm.agents.map(helperOf), done, total: swarm.agents.length, map: `${path}/${swarm.id}`,
-    now: at ? (at.phase ? `${at.phase}: ${at.title}` : at.title) : null,
+    now: at ? (at.phase ? `${at.phase}: ${at.title}` : at.title) : null, acts: swarm.agents.map(() => "a").join("").slice(-48),
   });
 }
 
@@ -167,7 +167,7 @@ export function sessionRun(session: SessionFact, log: Log, agents: AgentFact[], 
   const lead: WatchedStep = {
     ...blank({ id: LEAD, title: "Claude", role: "Leads the session", by: "agent", model: modelName(log.model), needs: [], under: null, once: false }),
     state: open ? "working" : "ok", attempt: 1, worked: true, startedAt: began, endedAt: open ? null : (log.turns.at(-1)?.to ?? session.lastAt), tokens: log.tokens,
-    now: open ? (log.now ?? "Thinks") : null, line: open ? undefined : session.state === "rest" ? "Done for now. Your turn." : "Closed",
+    now: open ? (log.now ?? "Thinks") : null, acts: log.acts, line: open ? undefined : session.state === "rest" ? "Done for now. Your turn." : "Closed",
     ask: session.state === "asking" ? { key: "", question: session.waitsFor ?? "It waits for you", options: [], at: session.lastAt } : null,
   };
   return {
@@ -189,7 +189,7 @@ export function swarmRun(session: SessionFact, swarm: SwarmFact): WatchedRun {
     if (phase.length > 0 || !title || swarm.state !== "working") return phase;
     return [stepOf(`phase-${place}`, { title, state: "todo", startedAt: null, endedAt: null, tokens: 0, result: null, size: 0 }, { role: "Comes later", line: "Not begun yet", group: title })];
   }).filter((phase) => phase.length > 0);
-  const lead = stepOf(LEAD, { ...swarm, title: "Script", tokens: 0 }, { role: "Leads the swarm", by: "code", under: null, now: "Waits for its agents", done: work.filter(({ state }) => state === "ok").length, total: work.length });
+  const lead = stepOf(LEAD, { ...swarm, title: "Script", tokens: 0 }, { role: "Leads the swarm", by: "code", under: null, now: "Waits for its agents", acts: swarm.agents.map(() => "a").join("").slice(-48), done: work.filter(({ state }) => state === "ok").length, total: work.length });
   return {
     ...frame(swarm.id, swarm.title, swarm.startedAt, path, session.lastAt),
     watched: "swarm", state: swarm.state === "working" ? "working" : swarm.state === "ok" ? "done" : "stopped", session: brief(session), about: swarm.about, lastAt: swarm.endedAt ?? session.lastAt, endedAt: swarm.endedAt,
@@ -237,5 +237,6 @@ export function swarmEvents(swarm: SwarmFact, run: string, step: string): RunEve
 
 export const nodeOf = (step: WatchedStep): Node => ({
   id: step.id, title: step.title, role: step.role, by: step.by, model: step.model, needs: step.needs, under: step.under, once: false, state: step.state, asking: step.ask !== null, helpers: step.helpers.filter(({ state }) => state === "working").length,
+  acts: step.acts ?? "", now: step.ask?.question ?? step.now, result: step.output?.title ?? null, startedAt: step.startedAt, endedAt: step.endedAt, map: step.map, done: step.done, total: step.total,
   ...(step.settled ? { settled: true } : {}),
 });

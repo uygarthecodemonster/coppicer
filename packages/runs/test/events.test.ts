@@ -36,6 +36,14 @@ describe("a run's view", () => {
     expect(run.steps[1]).toMatchObject({ state: "todo" });
   });
 
+  it("remembers what kind of thing a step did, and not more than fits on a ring", () => {
+    const read: EventBody = { type: "activity", text: "Reads", done: null, total: null, act: "r" };
+    const plain: EventBody = { type: "activity", text: "Works", done: null, total: null };
+    expect(view(["write", begin], ["write", read], ["write", plain]).steps[0]?.acts).toBe("rt");
+    expect(view(["write", begin], ["write", { type: "helper.started", who: "h1", title: "Reader", task: "Read" }], ["write", { ...read, who: "h1" }]).steps[0]).toMatchObject({ acts: "a", helpers: [{ act: "r" }] });
+    expect(view(["write", begin], ...Array.from({ length: 60 }, (): [string, EventBody] => ["write", read])).steps[0]?.acts).toHaveLength(48);
+  });
+
   it("asks, and goes on after the answer", () => {
     expect(view(["write", begin], ["write", ask])).toMatchObject({ state: "asking", steps: [{ ask: { key: "colour" } }, { ask: null }] });
     const answered = view(["write", begin], ["write", ask], ["write", { type: "answer", key: "colour", choice: "Blue" }]);

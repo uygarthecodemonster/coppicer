@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppList } from "../src/claude/app.js";
 import { Facts, projectOf } from "../src/claude/facts.js";
-import { readLog, titleOf, toolLine } from "../src/claude/log.js";
+import { actOf, readLog, titleOf, toolLine } from "../src/claude/log.js";
 import { ClaudeWatch } from "../src/claude/watch.js";
 import { Store } from "../src/store.js";
 import { FakeFolder, minute, says, user, uses } from "./fake-folder.js";
@@ -165,6 +165,14 @@ describe("a session", () => {
     expect(watch.page(TWO, null, {})).toBeNull();
   });
 
+  it("knows what kind of thing everybody did, and tells the newest first", () => {
+    expect(run().steps.map(({ acts }) => acts)).toEqual(["r", "s", "", "w"]);
+    const feed = () => watch.page(ONE, null, {})?.feed ?? [];
+    expect(feed().slice(0, 3).map((event) => [event.step, "text" in event ? event.text : ""])).toEqual([["a3", "Changes roses.txt"], ["lead", "Reads beds.txt"], ["lead", "Go on"]]);
+    expect((watch.page(ONE, null, { at: minute(4) })?.feed ?? []).every(({ at }) => at <= minute(4))).toBe(true);
+    expect(home().sessions[0]?.live?.nodes.map(({ id, acts, now }) => [id, acts, now])).toEqual([["lead", "r", "Reads beds.txt"], ["a1", "s", null], ["a2", "", null], ["a3", "w", "Changes roses.txt"]]);
+  });
+
   it("has a lane for each turn of Claude", () => {
     const spans = watch.page(ONE, null, {})?.history.spans.filter(({ step }) => step === "lead");
     expect(spans?.map(({ from, to, result }) => [from, to, result]).sort()).toEqual([[minute(0), minute(1), "ok"], [minute(20), null, "working"]]);
@@ -197,6 +205,9 @@ describe("a swarm", () => {
       { title: "Report", state: "todo", line: "Not begun yet" },
     ]);
     expect(home().sessions[0]).toMatchObject({ swarms: 1, live: { atWork: 2 } });
+    expect(swarm.steps.map(({ acts }) => acts)).toEqual(["aaa", "r", "r", "r", ""]);
+    expect(run().steps[1]?.helpers.map(({ who, act }) => [who, act])).toEqual([["a1", "r"], ["a2", "r"], ["a3", "r"]]);
+    expect(watch.page(ONE, null, {})?.feed[0]).toMatchObject({ step: SWARM, text: "Reads bed.txt" });
     expect(run().steps[1]).toMatchObject({ id: SWARM, role: "Swarm, 3 agents", map: `/c/${ONE}/${SWARM}`, done: 2, total: 3, now: "Prove: South bed" });
   });
 
@@ -234,6 +245,11 @@ describe("the words for what Claude Code does", () => {
     expect(toolLine("mcp__Some_Browser__navigate", {})).toBe("Uses the browser");
     expect(toolLine("WebFetch", { url: "https://example.com/a?b=c" })).toBe("Reads example.com");
     expect(toolLine("Brand_new", null)).toBe("Uses Brand_new");
+  });
+
+  it("say what kind of thing each tool does", () => {
+    const tools = ["Read", "Grep", "WebFetch", "Edit", "Bash", "Agent", "mcp__Some_Browser__navigate"];
+    expect(tools.map(actOf).join("")).toBe("rsbwxab");
   });
 
   it("never show something that looks like a key", () => {

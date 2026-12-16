@@ -18,10 +18,13 @@ const { start, rest, ask } = await connect({
 
 const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * SECOND));
 
+/** What kind of thing an actor pretends to do, by the first word of it. */
+const ACTS = { Reading: "r", Looking: "r", Watching: "r", Comparing: "s", Searching: "s", Copying: "w", Fact: "s", Writing: "w", Painting: "w", Putting: "w", Laying: "w", Handing: "a", Choosing: "t", Planning: "t", Counting: "x", Tuning: "x", Playing: "x", Listening: "x", Measuring: "x" };
+
 async function work(texts, { seconds = 1.1, who } = {}) {
   for (const [index, text] of texts.entries()) {
     await rest();
-    say({ type: "activity", text, done: index, total: texts.length, ...(who ? { who } : {}) });
+    say({ type: "activity", text, act: ACTS[text.split(" ")[0]] ?? "t", done: index, total: texts.length, ...(who ? { who } : {}) });
     await sleep(seconds);
   }
 }
