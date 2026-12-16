@@ -317,6 +317,8 @@ And these ask, so with nobody to ask they are refused, but a lead that holds the
 
 A coding mission starts only when the operator confirms it in Coppicer, or when the operator has turned on a queue run and it is that goal's turn (limit 11). A deep link from repo-pulse fills in a form and stops there. There are no scheduled coding missions, and nobody but the operator writes a goal.
 
+Workflows (`packages/runs`) are something else: programs the operator put in their own workflows folder. Those may start at a set time every day. They run with the operator's rights and outside these limits, so a workflow must not be a way to start a coding mission.
+
 ## Checking that the limits hold
 
 Each limit gets recorded tests before any live run: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill, and a changing request refused for a missing session, a foreign origin and a foreign host. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.

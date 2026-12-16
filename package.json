@@ -6,6 +6,7 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "start": "pnpm --silent --filter @coppicer/runs start",
     "lint": "eslint .",
     "build": "pnpm -r run build",
     "typecheck": "tsc -p tsconfig.json",

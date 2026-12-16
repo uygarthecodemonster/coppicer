@@ -2,11 +2,25 @@
 
 A local command center for teams of Claude Code agents. You send a team into one of your own repositories. Each agent works in a git worktree of its own, and you stay the only one who can approve a risky action, merge the result or push.
 
-**Status: early, and not usable yet.** No real agent has run under Coppicer. What exists is the safety layer and the mission runner. They are tested against a scripted mock agent that uses no model. There is no app to open, no command-line tool and no published package.
+**Status: early.** Two parts exist, and they aren't connected yet:
+
+- **Workflows you can watch** ([`packages/runs`](packages/runs)) work. `pnpm start` opens a page on your own computer that runs workflows, shows what they do and lets you pause, answer and correct them. The only workflow that comes with it is a practice one without AI.
+- **Coding missions** ([`packages/command-center`](packages/command-center)) can't be used yet. What exists is the safety layer and the mission runner, tested against a scripted mock agent that uses no model. No real agent has run under Coppicer.
 
 ## What works today
 
-All of it is in one TypeScript package, [`packages/command-center`](packages/command-center), with about 300 tests that run real git in throwaway folders (two of them only on Windows).
+### Workflows
+
+- **One page that says whether anything needs you.** The steps, results, checks and logs are one click deeper.
+- **Steps are programs.** Any program that reads and prints lines of JSON can be a step, as described in [its README](packages/runs/README.md).
+- **Trouble.** A step that fails is tried again. One that goes silent or takes too long is ended. After the last try it comes to you.
+- **Corrections.** You say what should be different, for this run, this step, this workflow or all of them. You can take every correction back.
+- **A daily start,** which is made up for if the computer was off, and an alarm when a result is late.
+- **Closing is safe.** Runs continue at the next start. A step that may only happen once is never repeated by itself.
+
+### Coding missions
+
+There are about 300 tests that run real git in throwaway folders (two of them only on Windows).
 
 - **Names and worktrees.** It checks agent names, branches and folders. It gives each agent a worktree of its own under `~/.coppicer/worktrees/`, on a branch named `coppicer/<mission>/<agent>` (the lead's is `coppicer/<mission>/team`). It lists a mission's worktrees, and archives a worktree with a snapshot of any unsaved work.
 - **Tool rules.** Every tool call an agent makes is decided before it runs:
@@ -27,12 +41,12 @@ All of it is in one TypeScript package, [`packages/command-center`](packages/com
 - Running real Claude Code sessions. Only the scripted mock engine exists.
 - Teams. Only a lead runs; workers spawning workers is designed but not built.
 - Approvals, the kill switch, storing missions and traces, and queue runs.
-- The web app, the status API and the link from repo-pulse. They are designed in [INTEGRATION.md](docs/command-center/INTEGRATION.md) and not built.
+- Coding missions on the page, the status API and the link from repo-pulse. They are designed in [INTEGRATION.md](docs/command-center/INTEGRATION.md) and not built.
 - A stronger sandbox than the tool rules. On native Windows nothing contains a shell command once it is allowed to run.
 
 Before the first real mission on a real repository, the whole safety layer gets one full adversarial review. That review is a milestone in the build plan ([ARCHITECTURE.md](docs/command-center/ARCHITECTURE.md) section 10).
 
-## Safety model, in short
+## Safety model for coding missions, in short
 
 The full model, including what it cannot promise, is in [SAFETY.md](docs/command-center/SAFETY.md).
 
@@ -41,7 +55,7 @@ The full model, including what it cannot promise, is in [SAFETY.md](docs/command
 - **Agents never touch a remote.** The result is a local branch with evidence. You push.
 - **Caps on depth, agent count, spend, tokens, time and turns.** The ones already built stop an agent at its cap; the rest are designed.
 - **Only you approve.** Agents below the lead ask their parent, and only a lead asks you. An unanswered approval is a denial. This part is designed, not built.
-- **Nothing starts by itself.** A link can prefill a form, never start a mission.
+- **No coding mission starts by itself.** A link can prefill a form, never start one. Workflows that you add yourself may have a daily start.
 
 ## Running the tests
 
