@@ -5,4 +5,16 @@ export default tseslint.config(
   { ignores: ["**/node_modules/**", "**/dist/**", "docs/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    files: ["packages/runs/workflows/**/*.mjs"],
+    languageOptions: { globals: { process: "readonly", setTimeout: "readonly" } },
+  },
+  {
+    files: ["packages/runs/ui/**/*.js"],
+    languageOptions: {
+      globals: Object.fromEntries(
+        ["document", "window", "location", "history", "fetch", "navigator", "setTimeout", "clearTimeout", "setInterval", "EventSource", "URLSearchParams", "Node"].map((name) => [name, "readonly"]),
+      ),
+    },
+  },
 );

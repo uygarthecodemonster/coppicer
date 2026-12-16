@@ -1,0 +1,19 @@
+{
+  "id": "practice",
+  "name": "Practice run",
+  "about": "Uses no AI and changes nothing. It's here to try every button.",
+  "choices": [
+    { "id": "fine", "title": "Everything works" },
+    { "id": "ask", "title": "It asks you something" },
+    { "id": "check", "title": "A check fails until you change something" },
+    { "id": "break", "title": "It breaks once and repairs itself" },
+    { "id": "silent", "title": "It goes silent" }
+  ],
+  "steps": [
+    { "id": "idea", "title": "Find an idea", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Think of one small plant to draw.", "quietSeconds": 12 },
+    { "id": "draw", "title": "Draw the picture", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Draw the plant with green leaves.", "quietSeconds": 12 },
+    { "id": "text", "title": "Write the text", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Write two short sentences about the picture.", "quietSeconds": 12 },
+    { "id": "check", "title": "Check everything", "by": "code", "program": ["node", "step.mjs"], "quietSeconds": 12 },
+    { "id": "shelf", "title": "Put it on the shelf", "by": "code", "program": ["node", "step.mjs"], "quietSeconds": 12, "once": true }
+  ]
+}
