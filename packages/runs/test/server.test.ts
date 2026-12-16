@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startApp, type App } from "../src/app.js";
 import { makeCode } from "../src/door.js";
 import type { OutputView, RunView } from "../src/events.js";
+import { removeFolder } from "../src/folder.js";
 
 import { FakeFolder, minute, says, user, uses } from "./fake-folder.js";
 
@@ -51,7 +52,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app.close();
-  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  removeFolder(home, 10_000);
 });
 
 it("can be closed from its page, but not by a stranger", async () => {

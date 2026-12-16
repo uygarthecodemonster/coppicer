@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeFolder } from "../src/folder.js";
 
 type Json = Record<string, unknown>;
 export const minute = (number: number): string => new Date(Date.UTC(2026, 0, 5, 10, 0) + number * 60_000).toISOString();
@@ -77,6 +78,6 @@ export class FakeFolder {
   }
 
   clean(): void {
-    rmSync(this.home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    removeFolder(this.home, 10_000);
   }
 }

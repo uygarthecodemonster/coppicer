@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "../src/engine.js";
 import type { RunView } from "../src/events.js";
+import { removeFolder } from "../src/folder.js";
 import { Store } from "../src/store.js";
 import { loadWorkflows, type Workflow } from "../src/workflow.js";
 
@@ -81,7 +82,6 @@ export class Bench {
   async clean(): Promise<void> {
     this.engine.close();
     this.store.close();
-    // Windows keeps a folder busy until the last program in it is gone.
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    removeFolder(this.dir, 10_000);
   }
 }

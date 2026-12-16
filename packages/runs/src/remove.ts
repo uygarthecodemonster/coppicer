@@ -1,7 +1,7 @@
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { EngineError } from "./engine.js";
 import { isOver } from "./events.js";
+import { removeFolder } from "./folder.js";
 import { hide } from "./schedule.js";
 import type { Store } from "./store.js";
 
@@ -17,7 +17,7 @@ export function removeWorkflow(store: Store, runsFolder: string, workflow: strin
   refuseAtWork(store, workflow);
   try {
     for (const path of [...store.runs(workflow).map((run) => join(runsFolder, run.id)), ...(own ? [own] : [])]) {
-      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      removeFolder(path);
     }
   } catch (error) {
     console.error(error);
