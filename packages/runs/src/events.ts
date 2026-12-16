@@ -144,6 +144,8 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
         for (const later of run.steps.slice(run.steps.indexOf(step))) Object.assign(later, blank(later), { attempt: later.attempt });
         run.state = "working";
         run.reason = null;
+        run.endedAt = null;
+        run.ask = null;
       }
       if (event.action === "skip" && run.state === "stuck") run.state = "working";
       break;
