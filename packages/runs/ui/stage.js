@@ -208,7 +208,7 @@ function fly(now) {
       return false;
     }
     const along = 1 - (1 - Math.max(0, part)) ** 3;
-    const { x, y } = parcel.path.getPointAtLength(parcel.length * along);
+    const { x, y } = parcel.path.getPointAtLength(parcel.length * (parcel.against ? 1 - along : along));
     const [a, b] = [parcel.from, parcel.to].map((key) => bodies.get(key)?.at.z ?? 0);
     parcel.item.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${((riseAt(a, b, along) + 12) * height()).toFixed(1)}px) translate(-50%, -50%)`;
     parcel.item.style.opacity = Math.min(1, part * 8, (1 - part) * 7).toFixed(2);
@@ -278,7 +278,7 @@ function wave(id, kind, power, now) {
 }
 
 /** What was passed on, as a label that travels along its wire. */
-function send({ wire, from, to, text, kind }, now) {
+function send({ wire, from, to, text, kind, against = false }, now) {
   const stage = stageOf();
   const path = stage.querySelector(`[data-wire="${CSS.escape(wire)}"]`);
   if (!path) return;
@@ -287,7 +287,7 @@ function send({ wire, from, to, text, kind }, now) {
   item.className = `sent ${kind}`;
   item.textContent = text;
   stage.querySelector(".parcels").append(item);
-  parcels.push({ item, path, from, to, kind, length, began: now, lasts: flight(length) });
+  parcels.push({ item, path, from, to, kind, length, against, began: now, lasts: flight(length) });
   relight(`${stage.dataset.run}:${wire}`, now);
 }
 
@@ -295,15 +295,20 @@ let last = null;
 /** Shows what happened since the last look: results on their way, work that goes back, signs of life. */
 export function traffic(run) {
   const before = last?.id === run?.id ? last : null;
-  last = run && { id: run.id, steps: new Map(run.steps.map((step) => [step.id, { out: step.output?.at, now: step.now, state: step.state }])), backs: run.backs.length, seen: run.lastSignAt };
   const stage = stageOf();
+  const team = stage?.dataset.lens === "team";
+  const steps = team ? run?.steps : (run?.flow ?? run?.steps);
+  last = run && { id: run.id, steps: new Map((run.flow ?? run.steps).map((step) => [step.id, { out: step.output?.at, now: step.now, state: step.state }])), backs: run.backs.length, seen: run.lastSignAt };
   if (!before || !stage || still.matches || document.hidden || run.lastSignAt < before.seen) return;
   const now = performance.now();
-  for (const step of run.steps) {
+  for (const step of steps) {
     const was = before.steps.get(step.id);
+    const line = team && step.under && `${step.under}/${step.id}`;
+    if (line && !was && step.state === "working") send({ wire: line, from: step.under, to: step.id, text: step.title, kind: "live" }, now);
     if (step.output && step.output.at !== was?.out) {
       wave(step.id, "ok", 1, now);
-      for (const to of run.steps.filter(({ needs }) => needs.includes(step.id))) send({ wire: `${step.id}>${to.id}`, from: step.id, to: to.id, text: step.output.title, kind: "live" }, now);
+      if (line) send({ wire: line, from: step.id, to: step.under, text: step.output.title, kind: "live", against: true }, now);
+      else for (const to of steps.filter(({ needs }) => needs.includes(step.id))) send({ wire: `${step.id}>${to.id}`, from: step.id, to: to.id, text: step.output.title, kind: "live" }, now);
     } else if (step.state !== was?.state && step.state === "stuck") wave(step.id, "stuck", 1.5, now);
     else if (step.now !== was?.now && step.state === "working") wave(step.id, "working", 0.35, now);
   }

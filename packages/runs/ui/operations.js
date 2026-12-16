@@ -3,7 +3,7 @@ import { html } from "./html.js";
 import { icon } from "./icons.js";
 import { atWork, button, isOpen, meter, running, smallMap } from "./parts.js";
 import { day } from "./timeline.js";
-import { clock, eventLine, headline, nextLine, runState, short } from "./words.js";
+import { ago, clock, count, eventLine, headline, nextLine, runState, short } from "./words.js";
 
 const startButton = (workflow) => button(workflow.choices.length > 0 ? "choose" : "start", "Start", { sign: "play", kind: "main", workflow: workflow.id });
 
@@ -11,6 +11,10 @@ function need(item, index) {
   const at = html`<span class="since">${item.since && running(item.since)}</span>`;
   const open = (kind = "") => html`<a class="button ${kind}" data-nav href="/r/${item.run}/${item.step ?? ""}">Open</a>`;
   switch (item.kind) {
+    case "claude":
+      return html`<li class="need asking" data-key="${item.path}"><header>${icon("hand")}<b>Asks you</b>${at}</header>
+        <h3>${item.question}</h3><p>${item.name}, ${item.title}. Answer it in Claude Code.</p>
+        <div class="row"><a class="button main" data-nav href="${item.path}">Look at it</a></div></li>`;
     case "question":
       return html`<li class="need asking" data-key="${item.run}-${item.step}"><header>${icon("hand")}<b>Asks you</b>${at}</header>
         <h3>${item.ask.question}</h3><p>${item.name}, ${item.title}</p>
@@ -54,6 +58,45 @@ function strip(workflow, name) {
         <a class="button bare" href="/w/${workflow.id}/settings" aria-label="Settings" title="Settings">${icon("sliders")}</a></div></div></li>`;
 }
 
+const sent = ({ agents, swarms }) => [agents > 0 && count(agents, "agent"), swarms > 0 && count(swarms, "swarm")].filter(Boolean).join(", ");
+
+/** A session of Claude Code that is at work now. */
+function sessionStrip({ id, name, project, path, state, waitsFor, agents, swarms, live }) {
+  return html`<li class="strip glass watched ${state}" data-key="${id}">
+    <div class="who"><p class="state"><i class="pulse"></i>${runState(state)}</p><h2><a href="${path}" data-nav>${name}</a></h2><p>${project}</p></div>
+    <div class="map">${smallMap(live.nodes, 600, 118, id)}
+      <p class="line"><b>Claude</b> ${waitsFor ?? live.now ?? "Thinks"}</p></div>
+    <div class="facts"><dl>${meter("At work", live.atWork)}${meter("This turn", running(live.startedAt))}${meter("Agents", agents)}${meter("Swarms", swarms)}</dl>
+      <div class="runs"><span>${short(live.tokens)} tokens in its head</span></div>
+      <div class="row"><a class="button main" href="${path}">${icon("eye")}<span>Watch</span></a></div></div></li>`;
+}
+
+const sessionRow = ({ id, name, project, path, state, lastAt, ...more }) =>
+  html`<li class="${state}" data-key="${id}"><a href="${path}" data-nav><i></i><b>${name}</b></a><span class="project">${project}</span><span class="sent-out">${sent(more)}</span><em>${state === "closed" ? "" : runState(state)}</em><time>${ago(lastAt)}</time>${button("remove", "", { kind: "bare", sign: "x", tip: `Remove ${name} from Coppicer`, session: id })}</li>`;
+
+/** How many sessions are listed before "more" has to be opened. */
+const FIRST = 4;
+
+/** Everything that Claude Code does on this computer, also what Coppicer didn't start. */
+function claudeCode({ sessions, removed }) {
+  const busy = sessions.filter(({ state }) => state === "working" || state === "asking");
+  const others = sessions.filter((session) => !busy.includes(session));
+  const rest = [...others.filter(({ state }) => state === "rest"), ...others.filter(({ state }) => state !== "rest")];
+  const older = rest.slice(FIRST);
+  return html`<header class="part"><h2>Claude Code</h2><p>${count(sessions.length, "session")} on this computer${removed > 0 && html`, ${removed} removed ${button("restore", "Bring back", { kind: "bare" })}`}</p></header>
+    <ul>${busy.map(sessionStrip)}</ul>
+    ${rest.length > 0 && html`<div class="sessions glass" data-key="sessions"><ul>${rest.slice(0, FIRST).map(sessionRow)}</ul>
+      ${older.length > 0 && html`<details data-key="older"><summary>${older.length} older</summary><ul>${older.map(sessionRow)}</ul></details>`}</div>`}`;
+}
+
+/** What happened in the own runs and in Claude Code, newest first. */
+function traffic(home, titles) {
+  const verb = { start: "begins", result: "hands back", stopped: "" };
+  const own = home.feed.map((event) => ({ at: event.at, key: event.seq, kind: event.type.replace(".", "-"), path: `/r/${event.run}/${event.step ?? ""}`, who: event.stepTitle ?? event.name, text: eventLine(event, titles(event)) }));
+  const watched = (home.claude?.feed ?? []).map(({ at, kind, path, who, text }) => ({ at, key: `${path}-${kind}`, kind: { result: "output", stopped: "step-ended" }[kind] ?? kind, path, who, text: `${verb[kind]} ${kind === "result" ? `"${text}"` : kind === "start" ? `(${text})` : text}` }));
+  return [...own, ...watched].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+}
+
 /** A workflow that goes on with the result of another one stands under it. */
 function inOrder(workflows) {
   const under = (id) => workflows.filter((workflow) => workflow.after === id).flatMap((workflow) => [workflow, ...under(workflow.id)]);
@@ -61,20 +104,32 @@ function inOrder(workflows) {
   return tops.flatMap((workflow) => [workflow, ...under(workflow.id)]);
 }
 
-export function operations(home) {
+const SHOWS = [["all", "All"], ["own", "My workflows"], ["claude", "Claude Code"]];
+
+/** The first page. `show` leaves out the own workflows or Claude Code, for whoever only wants to see the other. */
+export function operations(everything, show = "all") {
+  const home = !everything.claude || show === "all" ? everything : show === "own" ? { ...everything, claude: null } : { ...everything, workflows: [], feed: [] };
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
   const titles = (event) => (id) => home.workflows.find((workflow) => workflow.id === event.workflow)?.nodes.find((node) => node.id === id)?.title ?? name(id);
   const { teams, agents } = atWork(home);
+  const feed = traffic(home, titles);
+  const own = html`${home.claude && home.workflows.length > 0 && html`<header class="part"><h2>My workflows</h2><p>They start by themselves, and Coppicer runs them</p></header>`}
+      <ul>${inOrder(home.workflows).map((workflow) => strip(workflow, name))}</ul>`;
+  const watched = home.claude && claudeCode(home.claude);
+  // The own workflows stand first, unless they all rest while Claude Code is at work.
+  const resting = !home.workflows.some(({ run }) => run && isOpen(run));
+  const busy = (home.claude?.sessions ?? []).some(({ state }) => state === "working" || state === "asking");
   return html`<div class="operations">
     <div class="sky" data-own></div>
     <section class="teams"><header class="title"><h1>${headline(home)}</h1>
-        <dl class="meters">${meter("Teams at work", teams, { of: home.workflows.length })}${meter("Agents at work", agents)}${meter("Tokens today", short(home.tokensToday))}</dl></header>
-      <ul>${inOrder(home.workflows).map((workflow) => strip(workflow, name))}</ul></section>
+        <dl class="meters">${meter("Teams at work", teams)}${meter("Agents at work", agents)}${home.tokensToday > 0 && meter("Tokens today", short(home.tokensToday))}</dl></header>
+      ${everything.claude && html`<div class="switch shows" role="group" aria-label="What to show">${SHOWS.map(([id, label]) => button("show-only", label, { kind: show === id ? "on" : "", show: id }))}</div>`}
+      ${resting && busy ? [watched, own] : [own, watched]}</section>
     <aside class="rail glass">
       <section><h2>Needs you <b class="${home.needs.length > 0 && "some"}">${home.needs.length}</b></h2>
         ${home.needs.length > 0 ? html`<ul class="needs">${home.needs.map(need)}</ul>` : html`<p class="empty">When an agent has a question or can't go on, it shows up here.</p>`}</section>
       <section class="feed"><h2>Traffic</h2>
-        ${home.feed.length > 0 ? html`<ol>${home.feed.map((event) => html`<li class="${event.type.replace(".", "-")}" data-key="${event.seq}"><time>${clock(event.at, true)}</time><a href="/r/${event.run}/${event.step ?? ""}"><b>${event.stepTitle ?? event.name}</b> ${eventLine(event, titles(event))}</a></li>`)}</ol>` : html`<p class="empty">Every result that one agent passes to another appears here. Start a workflow to see it.</p>`}</section>
+        ${feed.length > 0 ? html`<ol>${feed.map(({ at, key, kind, path, who, text }) => html`<li class="${kind}" data-key="${key}"><time>${clock(at, true)}</time><a href="${path}"><b>${who}</b> ${text}</a></li>`)}</ol>` : html`<p class="empty">Every result that one agent passes to another appears here. Start a workflow to see it.</p>`}</section>
     </aside>
     <section class="day time glass"><h2>Today</h2><div class="lanes-box">${day({ ...home, workflows: inOrder(home.workflows) })}</div></section>
   </div>`;

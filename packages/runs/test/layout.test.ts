@@ -81,6 +81,20 @@ it("puts each lead above its team, and the operator above all", () => {
   for (const [index, node] of tree.nodes.entries()) expect(tree.nodes.slice(index + 1).filter((other) => overlaps(node, other)), node.id).toEqual([]);
 });
 
+it("stands a big team in short columns, and only next to its own group", () => {
+  const big = Array.from({ length: 24 }, (_, index) => ({ id: `s${index}`, needs: [], under: index === 0 ? null : index === 23 ? "s5" : "s0", group: index < 12 ? "a" : "b", helpers: [] }));
+  const tree = layout.tree(big) as Layout;
+  for (const [index, node] of tree.nodes.entries()) expect(tree.nodes.slice(index + 1).filter((other) => overlaps(node, other)), node.id).toEqual([]);
+  expect(tree.nodes).toHaveLength(25);
+  expect(tree.wires).toHaveLength(24);
+  expect(tree.width / tree.height).toBeGreaterThan(1.5);
+  expect(tree.width / tree.height).toBeLessThan(4);
+  const team = tree.nodes.filter(({ id }) => id !== "you" && id !== "s0" && id !== "s23");
+  const groupOf = (id: string) => big.find((step) => step.id === id)?.group;
+  for (const node of team) for (const other of team) if (node.x === other.x) expect(groupOf(node.id)).toBe(groupOf(other.id));
+  expect(tree.height).toBe(Math.max(...tree.nodes.map(({ y, height }) => y + height)) + 44);
+});
+
 describe("the line of time", () => {
   const at = (second: number) => new Date(Date.UTC(2026, 0, 1) + second * 1000).toISOString();
 

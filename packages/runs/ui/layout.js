@@ -183,6 +183,24 @@ export function returnPath(layout, from, to, size = UNIT) {
   return rounded([[left, below ? start.y + start.height : start.y], [left, channel], [right, channel], [right, end.y + end.height]]);
 }
 
+/** More people than this stand in columns, or the map would get wider and wider. */
+const SIDE_BY_SIDE = 5;
+const RAIL = 24;
+
+/** A team as columns. Who has an own team gets a column alone, and a group never shares one with another. */
+function columnsOf(team, isLead) {
+  if (team.length <= SIDE_BY_SIDE) return team.map((step) => [step]);
+  // A screen is wide, so the columns are short.
+  const deep = Math.max(2, Math.ceil(Math.sqrt(team.length * 0.35)));
+  const columns = [];
+  for (const step of team) {
+    const last = columns.at(-1);
+    if (last && last.length < deep && !isLead(step) && !isLead(last[0]) && last[0].group === step.group) last.push(step);
+    else columns.push([step]);
+  }
+  return columns;
+}
+
 /** Who answers to whom. `you` stands above everyone who has no lead. */
 export function tree(steps, heightOf = unitHeight, size = UNIT) {
   const nodes = [];
@@ -201,7 +219,19 @@ export function tree(steps, heightOf = unitHeight, size = UNIT) {
   let edge = size.pad + 70;
   const place = (id, height, level, team) => {
     const first = edge;
-    const members = team.map((step) => place(step.id, heightOf(step), level + 1, teamOf(step.id)));
+    const below = [];
+    const members = columnsOf(team, ({ id: lead }) => teamOf(lead).length > 0).map(([step, ...others]) => {
+      if (others.length > 0) edge += RAIL;
+      const member = place(step.id, heightOf(step), level + 1, teamOf(step.id));
+      let y = member.y + member.height + gap;
+      for (const other of others) {
+        const node = { id: other.id, x: member.x, y, width: size.width, height: heightOf(other), level: level + 1 };
+        nodes.push(node);
+        below.push(node);
+        y += node.height + gap;
+      }
+      return member;
+    });
     if (members.length === 0) edge += size.width + gap;
     const x = members.length > 0 ? (members[0].x + members.at(-1).x) / 2 : first;
     const node = { id, x, y: levels[level].top, width: size.width, height, level };
@@ -211,10 +241,14 @@ export function tree(steps, heightOf = unitHeight, size = UNIT) {
       const [from, to] = [x + size.width / 2, member.x + size.width / 2];
       wires.push({ from: id, to: member.id, path: rounded([[from, node.y + height], [from, bus], [to, bus], [to, member.y]]) });
     }
+    for (const member of below) {
+      const [from, rail, to] = [x + size.width / 2, member.x - RAIL * 0.6, member.y + size.height / 2];
+      wires.push({ from: id, to: member.id, path: rounded([[from, node.y + height], [from, bus], [rail, bus], [rail, to], [member.x, to]], 14) });
+    }
     return node;
   };
   place("you", levels[0].height, 0, teamOf(null));
-  return { width: edge - gap + size.pad, height: levels.at(-1).top + levels.at(-1).height + size.pad, levels, nodes, wires };
+  return { width: edge - gap + size.pad, height: Math.max(...nodes.map((node) => node.y + node.height)) + size.pad, levels, nodes, wires };
 }
 
 export const zoomFor = (layout, width, height) => Math.min(1, width / layout.width, height / layout.height);

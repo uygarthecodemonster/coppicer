@@ -33,6 +33,15 @@ describe("the command bar", () => {
     expect(labels(all)).not.toContain("Start Practice studio");
   });
 
+  it("goes to every session of Claude Code, and first to the one that asks", () => {
+    const watched = { ...home, needs: [{ kind: "claude", path: "/c/s1", name: "Roses", title: "garden", question: "Red or white?" }], claude: { sessions: [{ id: "s1", name: "Roses", project: "garden", path: "/c/s1", state: "asking" }, { id: "s2", name: "Tulips", project: "garden", path: "/c/s2", state: "closed" }] } };
+    const list = everywhere(watched) as Command[];
+    expect(list[0]).toMatchObject({ group: "Needs you", label: "Red or white?", data: { do: "go", path: "/c/s1" } });
+    expect(list.filter(({ group }) => group === "Claude Code")).toMatchObject([{ label: "Roses", hint: "garden, Asks you" }, { label: "Tulips", hint: "garden", data: { path: "/c/s2" } }]);
+    // It only watches them, so there is nothing to say to them and no rule to make.
+    expect(labels(sayings("make the roses red", { run: { watched: "session", name: "Roses" }, step: { by: "agent", state: "working" } }) as Command[])).toEqual(["Rule for all workflows: “make the roses red”"]);
+  });
+
   it("names what every command does", () => {
     expect(all.filter(({ data }) => !data.do)).toEqual([]);
   });

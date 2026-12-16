@@ -29,7 +29,7 @@ export const sign = (kind, { lead, by }) => html`<i class="sign ${lead ? "lead" 
 export const isOpen = (run) => ["working", "pausing", "paused", "asking", "stuck"].includes(run.state);
 
 /** What is going on with a wire. */
-export const wireKind = (from, to) => (!["ok", "skipped"].includes(from) ? "todo" : to === "working" ? "live" : "passed");
+export const wireKind = (from, to, settled = false) => (!["ok", "skipped"].includes(from) ? "todo" : to === "working" && !settled ? "live" : "passed");
 
 /** A whole workflow as a small map of its agents. */
 export function smallMap(nodes, width, height, run) {
@@ -38,7 +38,7 @@ export function smallMap(nodes, width, height, run) {
   const state = new Map(nodes.map((node) => [node.id, node]));
   return html`<svg class="small-map" data-run="${run}" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMinYMid" role="img" aria-label="The agents and what they pass on">
     ${layout.wires.map((wire) => {
-      const kind = wireKind(state.get(wire.from).state, state.get(wire.to).state);
+      const kind = wireKind(state.get(wire.from).state, state.get(wire.to).state, state.get(wire.from).settled);
       return html`<path class="wire ${kind}" data-wire="${wire.from}>${wire.to}" data-kind="${kind}" d="${wire.path}"></path>`;
     })}
     ${layout.nodes.map(({ id, x, y, width: w, height: h }) => {
@@ -52,12 +52,17 @@ export function smallMap(nodes, width, height, run) {
 /** How many teams and agents are busy right now. */
 export function atWork(home) {
   const open = home.workflows.filter(({ run }) => run && ["working", "pausing"].includes(run.state));
-  return { teams: open.length, agents: open.flatMap(({ nodes }) => nodes.filter(({ state }) => state === "working").map(({ helpers }) => 1 + helpers)).reduce((sum, number) => sum + number, 0) };
+  const watched = (home.claude?.sessions ?? []).filter(({ state }) => state === "working");
+  return { teams: open.length + watched.length, agents: watched.reduce((sum, { live }) => sum + live.atWork, 0) + open.flatMap(({ nodes }) => nodes.filter(({ state }) => state === "working").map(({ helpers }) => 1 + helpers)).reduce((sum, number) => sum + number, 0) };
 }
+
+/** The rings of a cut tree, which grows back as many. The light goes round while somebody is at work. */
+export const logo = (size, live) => html`<svg class="logo ${live && "live"}" width="${size}" height="${size}" viewBox="8 8 48 48" aria-hidden="true"><defs><linearGradient id="logo-rings" x1="0" y1="1" x2="1" y2="0"><stop offset="0"></stop><stop offset="0.55"></stop><stop offset="1"></stop></linearGradient></defs>
+    <path d="M49.66 41.39A20 20 0 1 1 48.18 20.24"></path><path d="M38.53 40.35A10.6 10.6 0 1 1 37.3 22.82"></path><circle cx="32" cy="32" r="3.6"></circle><circle class="light" cx="48.18" cy="20.24" r="4.8"></circle></svg>`;
 
 /** The bar that is on every page. */
 export function top({ home, crumbs, at, small }) {
-  return html`<a class="brand" href="/" aria-label="Coppicer, all workflows"><img src="/icon.svg" alt="" width="26" height="26"><span>Coppicer</span></a>
+  return html`<a class="brand" href="/" aria-label="Coppicer, all workflows">${logo(28, atWork(home).agents > 0)}<span>Coppicer</span></a>
   <nav class="crumbs" aria-label="Where you are">${crumbs.map(({ href, label }) => (href ? html`<a href="${href}">${label}</a>` : html`<b>${label}</b>`))}</nav>
   <button type="button" class="find" data-do="find" aria-keyshortcuts="Control+K">${icon("search", 15)}<span>Find or do anything</span><kbd>Ctrl K</kbd></button>
   ${home.needs.length > 0 ? button("next-need", `${home.needs.length} need${home.needs.length === 1 ? "s" : ""} you`, { kind: "alarm", sign: "hand", hot: " " }) : html`<p class="calm">${icon("check", 15)}Nothing needs you</p>`}

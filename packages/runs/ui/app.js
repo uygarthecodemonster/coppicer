@@ -8,7 +8,7 @@ import { lightHome, still } from "./sky.js";
 import { small } from "./small.js";
 import { arrange, fit, stageSize, traffic, zoomBy } from "./stage.js";
 import { scaleOf } from "./timeline.js";
-import { between, clock, repairNote } from "./words.js";
+import { addressOf, between, clock, needPath, repairNote } from "./words.js";
 
 const page = document.getElementById("page");
 const bar = document.getElementById("top");
@@ -17,7 +17,7 @@ const dialog = document.getElementById("dialog");
 const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { lens: "flow", deep: window.localStorage.getItem("deep") !== "no", follow: window.localStorage.getItem("follow") !== "no", tab: null, at: null, playing: null };
+const look = { show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, deep: window.localStorage.getItem("deep") !== "no", follow: window.localStorage.getItem("follow") !== "no", tab: null, at: null, playing: null };
 /** The window that stays on top, while it is open. */
 let mini = null;
 /** The run on the screen, for the parts that move by themselves. */
@@ -55,8 +55,10 @@ async function readTexts(run, step) {
 }
 
 /** Without a chosen agent: who needs the operator, who began last, or who gave the last result. */
-function follow({ steps, endedAt }) {
+function follow({ steps, endedAt, watched }) {
   const newest = (list, key) => list.toSorted((a, b) => String(b[key]).localeCompare(String(a[key])))[0];
+  // Claude goes on while its agents work, and it has the last word when they are done.
+  if (watched) return steps.find(({ ask }) => ask) ?? newest(steps.filter(({ id, state }) => id !== "lead" && state === "working"), "startedAt") ?? steps[0];
   return (
     steps.find(({ ask }) => ask) ??
     steps.find(({ state }) => state === "stuck" || state === "consulting") ??
@@ -84,10 +86,27 @@ async function runPage(home, runId, workflowId, stepId) {
   const log = await call(`runs/${run.id}/steps/${step.id}${past}`);
   await readTexts(run, step);
   const view = {
-    ...answer, ...look, tab: look.tab ?? (run.endedAt && step.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null,
+    ...answer, ...look, lens: look.lens ?? "flow", tab: look.tab ?? (run.endedAt && step.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null,
     workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(),
   };
   return { title: run.name, crumbs: [{ href: `/w/${run.workflow}`, label: run.name }, { label: step.title }], content: room(view), run: view };
+}
+
+/** A session of Claude Code, or one of its swarms. */
+async function watchedPage([id, ...more]) {
+  const swarm = more[0]?.startsWith("wf_") ? more[0] : null;
+  const stepId = more[swarm ? 1 : 0];
+  const base = `claude/${id}${swarm ? `/swarms/${swarm}` : ""}`;
+  const past = look.at ? `at=${encodeURIComponent(look.at)}` : "";
+  const answer = await call(`${base}?${look.all ? "all=1&" : ""}${past}`);
+  const { run } = answer;
+  const step = run.steps.find((item) => item.id === stepId) ?? follow(run);
+  const log = await call(`${base}/steps/${step.id}?${past}`);
+  const lens = look.lens ?? (run.watched === "session" ? "team" : "flow");
+  const tab = look.tab ?? (run.watched === "swarm" && run.endedAt && step.id === "lead" ? "data" : "live");
+  const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize() };
+  const crumbs = [{ href: run.session.path, label: run.session.name }, ...(swarm ? [{ href: run.path, label: run.name }] : []), { label: step.title }];
+  return { title: run.name, crumbs, content: room(view), run: view };
 }
 
 async function load() {
@@ -95,7 +114,7 @@ async function load() {
   const home = await call("home");
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
-    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home), lights: true };
+    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show), lights: true };
     if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
@@ -103,6 +122,7 @@ async function load() {
     }
     if (area === "w" && id) return runPage(home, null, id, null);
     if (area === "r" && id) return runPage(home, id, null, more);
+    if (area === "c" && id) return watchedPage(location.pathname.split("/").filter(Boolean).slice(1));
     return { title: "Coppicer", crumbs: [], content: sheets.missing };
   })();
   return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area, small: { can: "documentPictureInPicture" in window, open: mini !== null } }) };
@@ -164,7 +184,7 @@ async function refresh({ fresh = false } = {}) {
 /** From one page to the next: the small map of a workflow grows into its big one, and back. */
 async function flyTo(paint, workflow) {
   if (!document.startViewTransition || still.matches || document.hidden) return paint();
-  const mark = (on) => page.querySelector(`.strip[data-key="${CSS.escape(workflow ?? "")}"]`)?.classList.toggle("same", on);
+  const mark = (on) => page.querySelector(`:is(.strip, .unit.swarm)[data-key="${CSS.escape(workflow ?? "")}"]`)?.classList.toggle("same", on);
   mark(true);
   const flight = document.startViewTransition(() => {
     paint();
@@ -189,10 +209,15 @@ async function changed() {
   busy = false;
 }
 
+/** The map that an address belongs to. Behind it is only the agent that was chosen. */
+const mapOf = (path) => /^\/(r\/[^/]+|c\/[^/]+(\/wf_[^/]+)?)/.exec(path)?.[0] ?? null;
+
 async function go(path) {
-  const [area, id] = path.split("/").filter(Boolean);
-  const same = area === "r" && shown?.run.id === id;
-  if (!same) backToNow();
+  const same = shown !== null && mapOf(path) === addressOf(shown.run);
+  if (!same) {
+    backToNow();
+    look.all = false;
+  }
   history.pushState(null, "", path);
   await refresh({ fresh: !same });
   if (!same) window.scrollTo(0, 0);
@@ -294,13 +319,24 @@ const actions = {
   close: () => camera(true),
   play,
   now: backToNow,
-  follow: () => go(`/r/${shown.run.id}`),
+  follow: () => go(addressOf(shown.run)),
+  "show-only"({ show }) {
+    look.show = show;
+    window.localStorage.setItem("show", show);
+  },
+  all: () => void (look.all = !look.all),
+  async remove({ session, swarm }) {
+    await call(`claude/${session}/remove`, { swarm: swarm ?? null });
+    tell("Removed from Coppicer. Claude Code still has it.");
+    if (shown) await go(swarm ? `/c/${session}` : "/");
+  },
+  restore: () => call("claude/restore", {}),
   message: () => page.querySelector(".say input")?.focus(),
   "next-need": () => {
     const needs = known?.needs ?? [];
-    const at = needs.findIndex((need) => need.run && location.pathname === `/r/${need.run}/${need.step}`);
-    const next = needs.slice(at + 1).find((need) => need.run) ?? needs.find((need) => need.run);
-    return go(next ? `/r/${next.run}/${next.step ?? ""}` : "/");
+    const at = needs.findIndex((need) => needPath(need) === location.pathname);
+    const next = needs.slice(at + 1).find(needPath) ?? needs.find(needPath);
+    return go(next ? needPath(next) : "/");
   },
   choose: async ({ workflow }) => openDialog(sheets.chooseDialog(await call(`workflows/${workflow}`))),
   async start({ workflow, choice }) {

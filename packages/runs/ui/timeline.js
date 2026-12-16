@@ -78,7 +78,7 @@ const MARKS = {
 export function timeline({ steps, history, from, to, at, selected, scale, narrow }) {
   const height = TOP + steps.length * LANE + 4;
   const lane = new Map(steps.map((step, index) => [step.id, TOP + index * LANE]));
-  return html`<ol class="lanes">${steps.map((step) => html`<li class="${step.id === selected && "chosen"}">${step.title}</li>`)}</ol>
+  return html`<ol class="lanes">${steps.map((step) => html`<li class="${step.id === selected && "chosen"}" title="${step.title}">${step.group && step.group !== step.title && html`<i>${step.group}</i> `}${step.title}</li>`)}</ol>
     <svg class="track" height="${height}" role="img" aria-label="When each agent worked">
       ${ticks(scale, from, to, narrow).map(({ at: place, second }) => html`<line class="tick" x1="${percent(place)}" x2="${percent(place)}" y1="14" y2="${height}"></line><text x="${percent(place)}" y="10" dx="3">${counter(second)}</text>`)}
       ${steps.map((step) => html`<line class="base" x1="0" x2="100%" y1="${lane.get(step.id) + LANE / 2}" y2="${lane.get(step.id) + LANE / 2}"></line>`)}
@@ -93,15 +93,21 @@ export function timeline({ steps, history, from, to, at, selected, scale, narrow
 }
 
 /** All runs since midnight, what is still to come, and where the day is now. */
-export function day({ workflows, today }, now = new Date()) {
+export function day({ workflows, today, claude }, now = new Date()) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const place = (time) => Math.min(1, Math.max(0, (ms(time) - midnight) / 86_400_000));
-  const height = TOP + workflows.length * LANE + 4;
-  return html`<ol class="lanes">${workflows.map(({ name }) => html`<li>${name}</li>`)}</ol>
+  const sessions = claude?.today ?? [];
+  const height = TOP + (sessions.length + workflows.length) * LANE + 4;
+  return html`<ol class="lanes">${[...sessions, ...workflows].map(({ name }) => html`<li title="${name}">${name}</li>`)}</ol>
     <svg class="track" height="${height}" role="img" aria-label="The runs of today">
       ${Array.from({ length: 24 }, (_, hour) => html`<line class="tick ${hour % 6 === 0 && "strong"}" x1="${percent(hour / 24)}" x2="${percent(hour / 24)}" y1="14" y2="${height}"></line>${hour % 2 === 0 && html`<text x="${percent(hour / 24)}" y="10" dx="3">${String(hour).padStart(2, "0")}</text>`}`)}
-      ${workflows.map((workflow, index) => {
+      ${sessions.map(({ path, spans }, index) => {
         const y = TOP + index * LANE;
+        return html`<line class="base" x1="0" x2="100%" y1="${y + LANE / 2}" y2="${y + LANE / 2}"></line>
+          <a href="${path}">${spans.map(({ from, to, state }) => html`<rect class="span ${state}" x="${percent(place(from))}" y="${y + 3}" width="${percent(Math.max(0.002, place(to ?? now) - place(from)))}" height="${LANE - 6}"></rect>`)}</a>`;
+      })}
+      ${workflows.map((workflow, index) => {
+        const y = TOP + (sessions.length + index) * LANE;
         const next = workflow.next && ms(workflow.next) < midnight + 86_400_000 ? place(workflow.next) : null;
         return html`<line class="base" x1="0" x2="100%" y1="${y + LANE / 2}" y2="${y + LANE / 2}"></line>
           ${next !== null && html`<svg class="next" x="${percent(next)}" y="${y + LANE / 2}" overflow="visible"><circle r="4.5"></circle></svg>`}

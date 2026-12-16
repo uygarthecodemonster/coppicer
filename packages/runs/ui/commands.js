@@ -1,15 +1,16 @@
 // The command bar: everything the operator can do or go to, found by typing.
 // It only makes lists. What a command does is named in `data`, like on a button.
 import { isOpen } from "./parts.js";
-import { nextLine, runState } from "./words.js";
+import { needPath, nextLine, runState } from "./words.js";
 
 const go = (path) => ({ do: "go", path });
 
 /** What can be done from every page. */
 export function everywhere(home) {
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
-  const needs = home.needs.filter((need) => need.run).flatMap((need) => {
-    const open = { group: "Needs you", label: need.kind === "question" ? need.ask.question : `${need.title ?? need.name} is stuck`, hint: need.name, sign: need.kind === "question" ? "hand" : "octagon-x", data: go(`/r/${need.run}/${need.step ?? ""}`) };
+  const needs = home.needs.filter(needPath).flatMap((need) => {
+    const question = need.kind === "question" ? need.ask.question : need.kind === "claude" ? need.question : null;
+    const open = { group: "Needs you", label: question ?? `${need.title ?? need.name} is stuck`, hint: need.name, sign: question ? "hand" : "octagon-x", data: go(needPath(need)) };
     const answers = need.kind === "question" ? need.ask.options.map((option) => ({ group: "Needs you", label: `Answer: ${option}`, hint: need.title, sign: "check", data: { do: "answer", run: need.run, step: need.step, ask: need.ask.key, choice: option } })) : [];
     return [open, ...answers];
   });
@@ -23,8 +24,9 @@ export function everywhere(home) {
     ];
   });
   const agents = home.workflows.filter(({ run }) => run).flatMap(({ name: team, run, nodes }) => nodes.map((node) => ({ group: "Agents", label: node.title, hint: [node.role, team].filter(Boolean).join(", "), sign: "bot", data: go(`/r/${run.id}/${node.id}`) })));
+  const sessions = (home.claude?.sessions ?? []).map(({ name: label, project, path, state }) => ({ group: "Claude Code", label, hint: [project, state !== "closed" && runState(state)].filter(Boolean).join(", "), sign: "bot", data: go(path) }));
   return [
-    ...needs, ...workflows, ...agents,
+    ...needs, ...workflows, ...agents, ...sessions,
     { group: "Coppicer", label: "All workflows", hint: "The first page", sign: "network", data: go("/") },
     { group: "Coppicer", label: "Rules", hint: "What agents follow in every run", sign: "book-open", hot: "u", data: go("/rules") },
     { group: "Coppicer", label: home.hold ? "Continue all" : "Hold all", hint: home.hold ? "Everything goes on" : "Every workflow waits", sign: home.hold ? "play" : "pause", hot: "h", data: { do: "hold", on: home.hold ? "no" : "yes" } },
@@ -37,10 +39,10 @@ export function sayings(text, view) {
   const words = text.trim();
   if (words.length < 4) return [];
   const said = words.length > 60 ? `${words.slice(0, 59)}…` : words;
-  const listens = view && !view.past && view.step.by === "agent" && view.step.state === "working";
+  const listens = view && !view.run.watched && !view.past && view.step.by === "agent" && view.step.state === "working";
   return [
     listens && { group: "Say it", label: `Tell ${view.step.title}: “${said}”`, hint: "Right now", sign: "send", data: { do: "tell", run: view.run.id, step: view.step.id, text: words } },
-    view && { group: "Say it", label: `Rule for ${view.run.name}: “${said}”`, hint: "From the next step on", sign: "book-open", data: { do: "rule", workflow: view.run.workflow, text: words } },
+    view && !view.run.watched && { group: "Say it", label: `Rule for ${view.run.name}: “${said}”`, hint: "From the next step on", sign: "book-open", data: { do: "rule", workflow: view.run.workflow, text: words } },
     { group: "Say it", label: `Rule for all workflows: “${said}”`, hint: "From the next step on", sign: "book-open", data: { do: "rule", text: words } },
   ].filter(Boolean);
 }

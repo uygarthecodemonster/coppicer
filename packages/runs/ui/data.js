@@ -12,6 +12,9 @@ function cell(value) {
   return String(value);
 }
 
+/** A table only helps where every field is short. */
+const fitsTable = (rows) => rows.every((row) => Object.values(row).every((value) => (typeof value === "object" && value !== null ? JSON.stringify(value).length <= 40 : String(value).length <= 90)));
+
 const spaced = (name) => name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 function table(rows) {
@@ -25,7 +28,7 @@ function table(rows) {
 export function data(value, depth = 0) {
   if (Array.isArray(value)) {
     if (value.length === 0) return html`<p class="none">An empty list</p>`;
-    if (value.every(isThing)) return table(value);
+    if (value.every(isThing)) return fitsTable(value) || depth >= 3 ? table(value) : html`<ol class="things">${value.slice(0, MAX_ROWS).map((item) => html`<li>${data(item, depth + 1)}</li>`)}</ol>${value.length > MAX_ROWS && html`<p class="more">and ${value.length - MAX_ROWS} more</p>`}`;
     return html`<ul class="list">${value.slice(0, MAX_ROWS).map((item) => html`<li>${cell(item)}</li>`)}</ul>`;
   }
   if (isThing(value) && depth < 3) {

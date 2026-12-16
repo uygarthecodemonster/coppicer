@@ -41,13 +41,16 @@ export function when(value, now = new Date()) {
 export const size = (characters) => (characters < 1000 ? `${characters} B` : `${(characters / 1000).toFixed(characters < 10_000 ? 1 : 0)} kB`);
 export const short = (number) => (number < 1000 ? String(number) : number < 1_000_000 ? `${(number / 1000).toFixed(number < 10_000 ? 1 : 0)}k` : `${(number / 1_000_000).toFixed(1)}M`);
 
-const RUN_STATES = { working: "Working", pausing: "Pausing", paused: "Paused", asking: "Asks you", stuck: "Stuck", done: "Done", failed: "Went wrong", stopped: "Stopped" };
+const RUN_STATES = { working: "Working", pausing: "Pausing", paused: "Paused", asking: "Asks you", stuck: "Stuck", done: "Done", failed: "Went wrong", stopped: "Stopped", rest: "Your turn", closed: "Closed", archived: "Archived" };
 export const runState = (state) => RUN_STATES[state] ?? "Never ran";
 
 /** The state of a step as the operator should see it: a question is more than just work. */
 export function unitState(step, run) {
   if (step.ask || step.asking) return { kind: "asking", label: "Asks you" };
   if (run?.state === "paused" && step.state === "working") return { kind: "paused", label: "Paused" };
+  if (step.opens) return { kind: step.state, label: step.state === "todo" ? "Waiting" : "Passed on" };
+  // Nobody tries again in Claude Code: there it was simply stopped.
+  if (run?.watched && step.state === "skipped") return { kind: "skipped", label: "Stopped" };
   const label = { todo: "Waiting", working: "Working", ok: "Done", failed: "Trying again", consulting: "Lead decides", stuck: "Stuck", skipped: "Skipped" }[step.state];
   return { kind: step.state, label };
 }
@@ -55,6 +58,7 @@ export function unitState(step, run) {
 /** What a step is busy with, or what came of it. */
 export function unitLine(step, run) {
   if (step.ask) return step.ask.question;
+  if (step.line) return step.line;
   switch (step.state) {
     case "working":
       return step.now ?? "Getting ready";
@@ -76,11 +80,15 @@ export function nextLine({ on, next, after }, name = (id) => id, now = new Date(
   return after ? `Starts after ${name(after)}` : "Starts by hand";
 }
 
+/** The page of a run, or of one agent in it. */
+export const addressOf = (run, step) => `${run.path ?? `/r/${run.id}`}${step ? `/${step}` : ""}`;
+export const needPath = (need) => need.path ?? (need.run ? `/r/${need.run}/${need.step ?? ""}` : null);
+
 /** The headline of the first page. */
-export function headline({ needs, workflows, hold }) {
+export function headline({ needs, workflows, hold, claude }) {
   if (needs.length > 0) return `${count(needs.length, "thing needs", "things need")} you`;
   if (hold) return "Everything is paused";
-  const working = workflows.filter(({ run }) => run && ["working", "pausing"].includes(run.state)).length;
+  const working = workflows.filter(({ run }) => run && ["working", "pausing"].includes(run.state)).length + (claude?.sessions ?? []).filter(({ state }) => state === "working").length;
   return working > 0 ? `All is well, ${count(working, "team")} at work` : "All is well, and all is quiet";
 }
 
