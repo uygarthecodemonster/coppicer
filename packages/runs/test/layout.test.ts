@@ -59,6 +59,14 @@ describe("the flow of work", () => {
     }
   });
 
+  it.each([[1040, 457], [390, 500], [560, 112], [2200, 700]])("keeps every wire inside a room of %i by %i", (width, height) => {
+    const flow = layout.bestFlow(steps, width, height) as Layout;
+    for (const wire of flow.wires) {
+      const points = numbers(wire.path);
+      expect(points.every((value, index) => value >= 0 && value <= (index % 2 === 0 ? flow.width : flow.height)), `${wire.from} to ${wire.to}`).toBe(true);
+    }
+  });
+
   it("uses more rows in a narrow room, and survives a room without size", () => {
     const rows = (width: number, height: number) => new Set((layout.bestFlow(steps, width, height) as Layout).nodes.map((node) => node.row)).size;
     expect(rows(3000, 400)).toBe(1);

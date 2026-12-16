@@ -157,8 +157,10 @@ export function flow(steps, columns, size = UNIT, heightOf = () => size.height) 
         const before = wire.way[index];
         const y = node.step ? port(wire) : leave(node);
         const part = track(before.layer, wire.from);
-        const right = before.x + size.width + part * size.gapX;
-        if (rowOf(before) === rowOf(node)) points.push([right, points.at(-1)[1]], [right, y]);
+        const same = rowOf(before) === rowOf(node);
+        // After the last column of a row there is only the margin to turn in.
+        const right = before.x + size.width + part * (same ? size.gapX : Math.min(size.gapX, size.pad));
+        if (same) points.push([right, points.at(-1)[1]], [right, y]);
         else {
           const channel = rows[rowOf(before)].bottom + size.gapRow * (0.35 + 0.4 * part);
           const left = node.x - size.pad * 0.8 * (1 - part * 0.7);
