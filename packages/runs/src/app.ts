@@ -1,0 +1,60 @@
+import { mkdirSync } from "node:fs";
+import { createServer, type RequestListener } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Door } from "./door.js";
+import { Engine } from "./engine.js";
+import { startDue } from "./schedule.js";
+import { makeListener } from "./server.js";
+import { Store } from "./store.js";
+import { loadWorkflows } from "./workflow.js";
+
+const BUNDLED = fileURLToPath(new URL("../workflows/", import.meta.url));
+const TICK_MS = 10_000;
+
+export interface App {
+  port: number;
+  store: Store;
+  engine: Engine;
+  close: () => Promise<void>;
+}
+
+/** Starts everything on 127.0.0.1. Port 0 picks a free one. */
+export async function startApp(home: string, port: number): Promise<App> {
+  mkdirSync(join(home, "workflows"), { recursive: true });
+  mkdirSync(join(home, "codes"), { recursive: true });
+  const folder = join(home, "runs");
+
+  // The port is taken first: it is also what keeps a second Coppicer away from the same files.
+  let listener: RequestListener = (_request, response) => void response.writeHead(503).end();
+  const server = createServer((request, response) => listener(request, response));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  const actual = typeof address === "object" && address ? address.port : port;
+
+  const store = new Store(join(home, "runs.db"));
+  const files = () => loadWorkflows([join(home, "workflows"), BUNDLED]);
+  const engine = new Engine({ store, folder, workflows: () => files().workflows });
+  const door = new Door(store, home, () => [`127.0.0.1:${actual}`, `localhost:${actual}`]);
+  listener = makeListener({ store, engine, door, folder, files });
+  engine.resumeUnfinished();
+  const tick = () => startDue(store, engine, files().workflows, new Date());
+  tick();
+  const clock = setInterval(tick, TICK_MS);
+
+  return {
+    port: actual,
+    store,
+    engine,
+    close: async () => {
+      clearInterval(clock);
+      engine.close();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      store.close();
+    },
+  };
+}
