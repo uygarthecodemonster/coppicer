@@ -51,13 +51,15 @@ export function scaleOf(spans, from, to) {
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 14_400, 43_200, 86_400];
 
-function ticks(scale, from, to) {
+/** The times above the lanes. None may touch the next, also where a long wait is drawn short. */
+export function ticks(scale, from, to, narrow = false) {
+  const apart = narrow ? 0.17 : 0.06;
   const seconds = (ms(to) - ms(from)) / 1000;
   const found = [];
-  const step = STEPS.find((size) => seconds / size <= 12) ?? seconds / 12;
+  const step = STEPS.find((size) => seconds / size <= (narrow ? 5 : 12)) ?? seconds / 12;
   for (let second = 0; second <= seconds; second += step) {
     const at = scale.ratio(new Date(ms(from) + second * 1000));
-    if (found.length === 0 || at - found.at(-1).at > 0.06) found.push({ at, second });
+    if (found.length === 0 || at - found.at(-1).at > apart) found.push({ at, second });
   }
   return found;
 }
@@ -73,12 +75,12 @@ const MARKS = {
 };
 
 /** One lane for each agent. Drawn in per cent, so it fits any width without being told. */
-export function timeline({ steps, history, from, to, at, selected, scale }) {
+export function timeline({ steps, history, from, to, at, selected, scale, narrow }) {
   const height = TOP + steps.length * LANE + 4;
   const lane = new Map(steps.map((step, index) => [step.id, TOP + index * LANE]));
   return html`<ol class="lanes">${steps.map((step) => html`<li class="${step.id === selected && "chosen"}">${step.title}</li>`)}</ol>
     <svg class="track" height="${height}" role="img" aria-label="When each agent worked">
-      ${ticks(scale, from, to).map(({ at: place, second }) => html`<line class="tick" x1="${percent(place)}" x2="${percent(place)}" y1="14" y2="${height}"></line><text x="${percent(place)}" y="10" dx="3">${counter(second)}</text>`)}
+      ${ticks(scale, from, to, narrow).map(({ at: place, second }) => html`<line class="tick" x1="${percent(place)}" x2="${percent(place)}" y1="14" y2="${height}"></line><text x="${percent(place)}" y="10" dx="3">${counter(second)}</text>`)}
       ${steps.map((step) => html`<line class="base" x1="0" x2="100%" y1="${lane.get(step.id) + LANE / 2}" y2="${lane.get(step.id) + LANE / 2}"></line>`)}
       ${scale.breaks.map((place) => html`<svg x="${percent(place)}" overflow="visible" class="gap"><path d="M-3 ${height}L3 14"></path></svg>`)}
       ${history.spans.map((span) => {

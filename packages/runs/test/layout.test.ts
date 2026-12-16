@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
 import * as layout from "../ui/layout.js";
 // @ts-expect-error The page's own files are plain JavaScript.
-import { scaleOf } from "../ui/timeline.js";
+import { scaleOf, ticks } from "../ui/timeline.js";
 
 interface Box {
   id: string;
@@ -87,6 +87,10 @@ describe("the line of time", () => {
     const scale = scaleOf([{ from: at(0), to: at(60) }, { from: at(36_000), to: at(36_040) }], at(0), at(36_040));
     expect(scale.breaks).toHaveLength(1);
     expect(scale.ratio(at(60))).toBeGreaterThan(0.5);
+    for (const narrow of [false, true]) {
+      const places = (ticks(scale, at(0), at(36_040), narrow) as { at: number }[]).map((tick) => tick.at);
+      expect(places.slice(1).every((place, index) => place - (places[index] as number) > (narrow ? 0.17 : 0.06))).toBe(true);
+    }
     for (const second of [10, 60, 36_010]) expect(Math.abs(Date.parse(scale.time(scale.ratio(at(second)))) - Date.parse(at(second)))).toBeLessThan(5);
   });
 });

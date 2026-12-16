@@ -180,7 +180,7 @@ function time({ run, history, endedAt, at, step, playing }) {
   return html`<section class="time" data-from="${run.startedAt}" data-to="${to}"><header><h2>Time</h2>
       ${button("play", playing ? "Stop" : "Play it again", { sign: playing ? "pause" : "play", hot: "t" })}
       ${at ? html`<b class="back-then">${between(run.startedAt, at)} of ${between(run.startedAt, to)}</b>${button("now", "Back to now", { kind: "main", sign: "activity", hot: "n" })}` : html`<p>Drag over the lanes to look back</p>`}</header>
-    <div class="lanes-box">${timeline({ steps: run.steps, history, from: run.startedAt, to, at, selected: step?.id, scale })}</div></section>`;
+    <div class="lanes-box">${timeline({ steps: run.steps, history, from: run.startedAt, to, at, selected: step?.id, scale, narrow: window.innerWidth < 700 })}</div></section>`;
 }
 
 export function room(view) {
