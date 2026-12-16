@@ -288,13 +288,13 @@ header.head { grid-area: head; display: flex; align-items: center; gap: 26px; pa
 .level { position: absolute; white-space: nowrap; font: 500 14px var(--caps); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
 
 /* From far away only what matters most stays, and it gets bigger. */
-.far .unit { padding: 12px; }
+.far .unit { padding: 10px 12px 8px; }
 .far .unit .name { flex-wrap: wrap; row-gap: 5px; }
 .far .unit .name b { font-size: 27px; flex: 1; letter-spacing: -0.01em; }
 .far .unit .name em { order: 3; flex-basis: 100%; margin: 0; font-size: 23px; line-height: 1; }
 .far .unit .sign { scale: 1.3; margin: 3px 6px 3px 3px; }
 .far .unit :is(.tag, .role, .foot) { display: none; }
-.far .unit .doing { font-size: 18px; line-height: 1.2; margin: 6px 0 0; -webkit-line-clamp: 2; line-clamp: 2; }
+.far .unit .doing { font-size: 18px; line-height: 1.2; margin: 5px 0 0; flex: none; -webkit-line-clamp: 2; line-clamp: 2; }
 .far .crew > span { font-size: 17px; }
 .far .unit:is(.ok, .skipped) .doing { color: var(--text-3); }
 
