@@ -4,17 +4,18 @@ A local command center for teams of Claude Code agents. You send a team into one
 
 **Status: early.** Two parts exist, and they aren't connected yet:
 
-- **Workflows you can watch** ([`packages/runs`](packages/runs)) work. `pnpm start` opens a page on your own computer that runs workflows, shows what they do and lets you pause, answer and correct them. The only workflow that comes with it is a practice one without AI.
+- **Workflows you can watch** ([`packages/runs`](packages/runs)) work. `pnpm start` opens a control room on your own computer. It runs teams of agents, shows what they pass to each other, and lets you pause, answer and correct them. Three workflows come with it, two of them without AI.
 - **Coding missions** ([`packages/command-center`](packages/command-center)) can't be used yet. What exists is the safety layer and the mission runner, tested against a scripted mock agent that uses no model. No real agent has run under Coppicer.
 
 ## What works today
 
 ### Workflows
 
-- **One page that says whether anything needs you.** The steps, results, checks and logs are one click deeper.
-- **Steps are programs.** Any program that reads and prints lines of JSON can be a step, as described in [its README](packages/runs/README.md).
-- **Trouble.** A step that fails is tried again. One that goes silent or takes too long is ended. After the last try it comes to you.
-- **Corrections.** You say what should be different, for this run, this step, this workflow or all of them. You can take every correction back.
+- **Teams.** Agents work side by side, each gets the results it needs, and a checker can send work back to the one who made it. One workflow's result can start the next.
+- **A live map** of the work and of the chain of command, with the data each agent got and passed on. You can go back to any moment of a run.
+- **Steps are programs or Claude Code sessions.** Any program that reads and prints lines of JSON can be a step, as described in [its README](packages/runs/README.md).
+- **Trouble.** A step that fails is tried again. One that goes silent or takes too long is ended. After the last try its lead decides, and what the lead can't solve comes to you.
+- **Corrections.** You say what should be different, for this run, one agent, one team or all of them. You can take every correction back.
 - **A daily start,** which is made up for if the computer was off, and an alarm when a result is late.
 - **Closing is safe.** Runs continue at the next start. A step that may only happen once is never repeated by itself.
 
@@ -38,8 +39,8 @@ There are about 300 tests that run real git in throwaway folders (two of them on
 
 ## What does not work yet
 
-- Running real Claude Code sessions. Only the scripted mock engine exists.
-- Teams. Only a lead runs; workers spawning workers is designed but not built.
+- Real Claude Code sessions in coding missions. Only the scripted mock engine exists.
+- Teams in coding missions. Only a lead runs; workers spawning workers is designed but not built.
 - Approvals, the kill switch, storing missions and traces, and queue runs.
 - Coding missions on the page, the status API and the link from repo-pulse. They are designed in [INTEGRATION.md](docs/command-center/INTEGRATION.md) and not built.
 - A stronger sandbox than the tool rules. On native Windows nothing contains a shell command once it is allowed to run.

@@ -1,6 +1,6 @@
 # Coppicer runs
 
-Runs your workflows on your own computer, on a schedule or by hand, and shows them on one calm page. The page tells you when something needs you. Everything else is one click deeper.
+A control room for teams of agents on your own computer. A workflow is a team: each member does one job, gets the results it needs from the others and passes on its own. Coppicer runs the team, on a schedule or by hand, and shows who works on what, what they hand each other and where it needs you.
 
 It's plain TypeScript on Node's own modules, without runtime dependencies.
 
@@ -13,9 +13,25 @@ pnpm start
 
 It opens a page on `http://127.0.0.1:4310`. Keep the terminal open: closing it closes Coppicer. Running the command again only opens the page. Runs that were going on when Coppicer closed continue at the next start.
 
-**Practice run** comes with it. It uses no AI and changes nothing, and it can go wrong in every way a real workflow can.
+Three workflows come with it:
+
+| Workflow | What it does |
+| --- | --- |
+| [Practice studio](workflows/practice) | Ten scripted actors make a short picture story. No AI and nothing to lose. It can go wrong in every way a real workflow can, so it's the place to try the buttons. |
+| [Repo patrol](workflows/patrol) | Walks through the git repositories next to Coppicer's folder and finds work that could get lost, such as commits that were never pushed. No AI, and it only reads. |
+| [Daily brief](workflows/brief) | Starts when the patrol is done. Two small Claude Code sessions choose what matters and write it down, and a program checks every name and number. It needs a signed-in `claude` command. |
 
 Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs made in `runs/`, and the record in `runs.db`. `COPPICER_HOME` and `COPPICER_PORT` change the folder and the port.
+
+## The page
+
+The first page has a live map of every team, what needs you, the traffic between agents and today's runs. Click a team to open its run:
+
+- **Flow of work** shows who passes results to whom, and **Chain of command** shows who answers to whom, with you at the top.
+- Click an agent for its live log, the data it got and passed on, its files, and its instructions and rules.
+- Drag over the line of time to see the run as it was at that moment, or play it again.
+
+Every button has a key. Press `?` for the list, and `Space` to go to the next thing that needs you.
 
 ## Changing what goes wrong
 
@@ -24,8 +40,8 @@ Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs ma
 | You choose | What happens |
 | --- | --- |
 | Only this time | The step runs again with your words. Nothing is kept. |
-| Always, in this step | It becomes a rule for that step. |
-| Always, in all steps of the workflow | It becomes a rule for the workflow. |
+| Always, for this agent | It becomes a rule for that step. |
+| Always, for the whole team | It becomes a rule for the workflow. |
 | Always, in every workflow | It becomes a rule everywhere. |
 
 Agents get the rules at the start of every step. The Rules page says whether things still went wrong after a rule, and takes it back with one click. A workflow's settings (start time, instructions, tries, limits) can be changed on the page too. Those changes are kept apart from the workflow's file, so each can be undone.
@@ -43,8 +59,10 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
   "at": "07:30",
   "doneBy": "08:00",
   "steps": [
-    { "id": "read", "title": "Read the news", "by": "agent", "program": ["node", "read.mjs"], "instructions": "Pick three stories." },
-    { "id": "send", "title": "Send it", "by": "code", "program": ["python", "send.py"], "once": true }
+    { "id": "read", "title": "Reader", "role": "Finds stories", "by": "code", "program": ["node", "read.mjs"] },
+    { "id": "pick", "title": "Editor", "role": "Lead", "by": "agent", "model": "haiku", "instructions": "Pick three stories." },
+    { "id": "check", "title": "Checker", "by": "code", "program": ["node", "check.mjs"], "needs": ["read", "pick"], "under": "pick" },
+    { "id": "send", "title": "Sender", "by": "code", "program": ["python", "send.py"], "once": true }
   ]
 }
 ```
@@ -53,25 +71,52 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | --- | --- | --- |
 | `at` | Local time of the daily start. A start that was missed is made up for on the same day. | by hand |
 | `doneBy` | When today's run isn't finished by then, the page says so. | no alarm |
+| `after` | The workflow whose result starts this one. Its first steps get that result. | |
+| `slots` | How many steps may work at the same time. | 4 |
+| `needs` | The steps whose results it gets. It starts when all of them are done. | the step before it |
+| `under` | The step that leads it. When it can't go on, its lead is asked before you. | you |
+| `role` | What it is in its team, in a few words. | |
+| `rounds` | How often it may send work back to the same step. | 3 |
 | `by` | `agent` if the step can follow instructions and rules, else `code`. | |
 | `tries` | How often a step is tried before it comes to you. | 2 |
 | `quietSeconds` | A step that says nothing for this long is ended. | 300 |
 | `limitMinutes` | The longest a step may take. | 60 |
 | `once` | The step is never repeated by itself, for anything that posts or sends. | `false` |
 
+### A step that is a Claude Code session
+
+Leave out `program` and name a `model`. Coppicer then starts a `claude` session with your plan, the step's instructions and rules, and the results it needs.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `model` | A model name that Claude Code knows, such as `haiku` or `sonnet`. | |
+| `tools` | The tools it may use, such as `["Read", "WebSearch"]`. | none |
+| `shape` | A JSON schema. The step passes on data of that shape. | plain text |
+
+The session loads none of your settings, plugins or connected services, and it can't ask for more rights. If it leads others, it's also asked what to do when one of them fails.
+
+### A step that is a program
+
 A step's program talks to Coppicer with one JSON object per line. The first line on its standard input has everything it needs:
 
 ```json
-{"type":"start","run":"…","workflow":"news","step":"read","attempt":1,"choice":null,"folder":"…","instructions":"…","rules":["…"],"notes":["…"],"answers":{},"earlier":{"read":["…"]}}
+{"type":"start","mode":"work","run":"…","workflow":"news","step":"check","title":"Checker","role":null,"attempt":1,"choice":null,"folder":"…","instructions":"…","rules":["…"],"notes":["…"],"answers":{},"inputs":{"pick":{"title":"Three stories","data":{},"files":["…"]}},"about":null,"claude":null}
 ```
 
-`folder` is where it puts its files, `notes` has your words for this step and what went wrong before, and `earlier` lists the files of the steps before it. Later lines can be `message`, `answer`, `pause` and `resume`.
+`folder` is where it puts its files. `inputs` has the results it needs, by the step that made them. `notes` has words for this step: yours, its lead's, and those of a step that sent the work back. Later lines can be `message`, `answer`, `pause` and `resume`.
+
+With `"mode":"repair"` a lead is asked about the failed step in `about`. It answers with `decide` and ends.
 
 It may print:
 
 | Line | Meaning |
 | --- | --- |
-| `{"type":"activity","text":"Reading"}` | What it's doing now. |
+| `{"type":"output","title":"Three stories","data":{}}` | The result that it passes on. `data` is any JSON. |
+| `{"type":"back","to":"pick","note":"Too long"}` | Sends the work back to a step whose result it needs. That step works again with the note, and so does everyone after it. |
+| `{"type":"decide","redo":true,"note":"Use fewer"}` | A lead's answer to `repair`. With `"redo":false` the trouble goes to the next lead, and in the end to you. |
+| `{"type":"helper","who":"a","title":"Scout 1","task":"…"}` | It sent out a helper. `helper-done` with `who`, `ok` and `report` ends it. `activity` and `said` can name the helper in `who`. |
+| `{"type":"usage","tokens":1200,"model":"haiku"}` | What it used. |
+| `{"type":"activity","text":"Reading","done":2,"total":5}` | What it's doing now. `done` and `total` are optional. |
 | `{"type":"file","name":"a.png","title":"The picture"}` | A file it put in `folder`. Pictures, videos, sounds and texts are shown. |
 | `{"type":"check","name":"Short enough","result":"pass"}` | `pass`, `warn` or `fail`, with `evidence` in plain words. A `fail` fails the step. |
 | `{"type":"ask","key":"size","question":"How big?","options":["Small","Big"]}` | Waits for you. The answer comes as `{"type":"answer","key":"size","choice":"Big"}`. |
@@ -80,7 +125,7 @@ It may print:
 | `{"type":"paused"}` | It stopped because you pressed Pause. A program that can't do this is paused before the next step. |
 | `{"type":"alive"}` | It's still working and has nothing to say. |
 
-Any other output is kept as it is. The step worked if the program ends with exit code 0 and no check failed.
+Any other output is kept as it is. The step worked if the program ends with exit code 0 and no check failed. Programs in JavaScript can use [`agents/step.mjs`](agents/step.mjs) for the talking.
 
 Two things to know about a step that is marked `once`:
 

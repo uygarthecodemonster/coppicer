@@ -319,6 +319,8 @@ A coding mission starts only when the operator confirms it in Coppicer, or when 
 
 Workflows (`packages/runs`) are something else: programs the operator put in their own workflows folder. Those may start at a set time every day. They run with the operator's rights and outside these limits, so a workflow must not be a way to start a coding mission.
 
+A workflow's step can also be a Claude Code session. It gets only the tools its workflow file names, none by default, and it loads no settings, plugins or connected services. That is a list of tools and not a sandbox: a step that is given `Bash` can do what the operator can.
+
 ## Checking that the limits hold
 
 Each limit gets recorded tests before any live run: a refused spawn at each cap, a budget stop, a denied path, a denied remote command in each of its known disguises, an approval that times out, a kill, and a changing request refused for a missing session, a foreign origin and a foreign host. The denial rules are run over a set of at least thirty realistic commands, and what they reject and what they pass is read by a person. A rule that is too strict stops work; one that is too loose is the incident.
