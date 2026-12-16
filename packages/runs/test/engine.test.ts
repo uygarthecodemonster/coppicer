@@ -199,6 +199,16 @@ describe("the operator", () => {
     expect(says(run, "write")).toEqual(["Use a king"]);
   });
 
+  it("never posts twice because an earlier step was done again", async () => {
+    bench.workflow("daily", [{ id: "draw", code: "" }, { id: "post", code: "", once: true }]);
+    const run = begin();
+    await bench.state(run, "done");
+    bench.engine.redo(run, "draw", "More blue");
+    expect((await bench.state(run, "done")).steps.map((step) => [step.state, step.attempt])).toEqual([["ok", 2], ["skipped", 1]]);
+    bench.engine.redo(run, "post", null);
+    expect((await bench.state(run, "done")).steps.map((step) => [step.state, step.attempt])).toEqual([["ok", 2], ["ok", 2]]);
+  });
+
   it("does a step of a finished run again", async () => {
     bench.workflow("daily", [{ id: "write", code: "" }, { id: "draw", code: "" }]);
     const run = begin();

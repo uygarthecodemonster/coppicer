@@ -9,6 +9,7 @@ export interface StepTitle {
   id: string;
   title: string;
   by: StepSpec["by"];
+  once: boolean;
 }
 
 /** What happened in a run. The list of events is the only record; every screen is computed from it. */
@@ -42,6 +43,8 @@ export interface FileView {
 export interface StepView extends StepTitle {
   state: "todo" | "working" | "ok" | "failed" | "skipped";
   attempt: number;
+  /** It ended well at some time in this run, even if it was sent back since. */
+  worked: boolean;
   startedAt: string | null;
   endedAt: string | null;
   now: string | null;
@@ -83,6 +86,7 @@ const blank = (title: StepTitle): StepView => ({
   ...title,
   state: "todo",
   attempt: 0,
+  worked: false,
   startedAt: null,
   endedAt: null,
   now: null,
@@ -141,7 +145,7 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
       if (event.action === "pause" && (run.state === "working" || run.state === "asking")) run.state = "pausing";
       if (event.action === "redo" && step) {
         // Work that came after this step was built on the old result.
-        for (const later of run.steps.slice(run.steps.indexOf(step))) Object.assign(later, blank(later), { attempt: later.attempt });
+        for (const later of run.steps.slice(run.steps.indexOf(step))) Object.assign(later, blank(later), { attempt: later.attempt, worked: later.worked });
         run.state = "working";
         run.reason = null;
         run.endedAt = null;
@@ -165,12 +169,13 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
 function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
   switch (event.type) {
     case "step.started":
-      Object.assign(step, blank(step), { state: "working", attempt: event.attempt, startedAt: event.at });
+      Object.assign(step, blank(step), { state: "working", attempt: event.attempt, worked: step.worked, startedAt: event.at });
       run.current = step.id;
       run.reason = null;
       break;
     case "step.ended":
       step.state = event.result;
+      step.worked ||= event.result === "ok";
       step.reason = event.reason;
       step.endedAt = event.at;
       step.now = null;

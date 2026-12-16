@@ -9,8 +9,8 @@ const started: EventBody = {
   choice: null,
   due: null,
   steps: [
-    { id: "write", title: "Write", by: "agent" },
-    { id: "draw", title: "Draw", by: "code" },
+    { id: "write", title: "Write", by: "agent", once: false },
+    { id: "draw", title: "Draw", by: "code", once: false },
   ],
 };
 

@@ -11,7 +11,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const start = (store: Store, run: string) =>
-  store.append(run, null, { type: "run.started", workflow: "daily", name: "Daily", trigger: "hand", choice: null, due: null, steps: [{ id: "write", title: "Write", by: "agent" }] });
+  store.append(run, null, { type: "run.started", workflow: "daily", name: "Daily", trigger: "hand", choice: null, due: null, steps: [{ id: "write", title: "Write", by: "agent", once: false }] });
 
 describe("Store", () => {
   it("has the same runs after it is opened again", () => {

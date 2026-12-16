@@ -26,6 +26,8 @@ interface Active {
   resting: boolean;
   stop: boolean;
   jumpTo: number | null;
+  /** The step the operator sent the run back to. */
+  asked: string | null;
   notes: string[];
   wake: (() => void) | null;
 }
@@ -63,7 +65,7 @@ export class Engine {
       trigger: request.trigger,
       choice,
       due: request.due ?? null,
-      steps: workflow.steps.map(({ id: step, title, by }) => ({ id: step, title, by })),
+      steps: workflow.steps.map(({ id: step, title, by, once }) => ({ id: step, title, by, once })),
     });
     this.go(id, 0);
     return id;
@@ -112,14 +114,15 @@ export class Engine {
     const notes = note?.trim() ? [note.trim()] : [];
     if (active) {
       active.jumpTo = index;
+      active.asked = step;
       active.notes = notes;
-      if (active.process) active.process.kill();
+      active.process?.kill();
       this.store.append(id, step, { type: "control", action: "redo", note });
       if (active.pause) this.resume(id);
       return;
     }
     this.store.append(id, step, { type: "control", action: "redo", note });
-    this.go(id, index, { notes });
+    this.go(id, index, { asked: step, notes });
   }
 
   skip(id: string): void {
@@ -203,7 +206,7 @@ export class Engine {
   }
 
   private go(id: string, from: number, state: Partial<Active> = {}): void {
-    const active: Active = { process: null, pause: false, resting: false, stop: false, jumpTo: null, notes: [], wake: null, ...state };
+    const active: Active = { process: null, pause: false, resting: false, stop: false, jumpTo: null, asked: null, notes: [], wake: null, ...state };
     this.active.set(id, active);
     this.drive(id, from, active).catch((error: unknown) => {
       if (this.closed) return;
@@ -214,12 +217,18 @@ export class Engine {
 
   private async drive(id: string, from: number, active: Active): Promise<void> {
     let index = from;
-    const steps = this.run(id).steps;
-    while (index < steps.length) {
+    const { length } = this.run(id).steps;
+    while (index < length) {
       await this.gate(id, active);
       if (this.closed) return;
       if (active.stop) break;
-      const problem = active.jumpTo === null ? await this.step(id, steps[index]?.id ?? "", active) : null;
+      const step = this.run(id).steps[index];
+      if (active.jumpTo === null && step?.once && step.worked && active.asked !== step.id) {
+        this.store.append(id, step.id, { type: "step.ended", result: "skipped", reason: "It was already done in this run, so it wasn't done twice." });
+        index += 1;
+        continue;
+      }
+      const problem = active.jumpTo === null ? await this.step(id, step?.id ?? "", active) : null;
       if (this.closed) return;
       if (active.stop) break;
       if (active.jumpTo !== null) {
@@ -233,6 +242,7 @@ export class Engine {
         return;
       }
       active.notes = [];
+      active.asked = null;
       index += 1;
     }
     this.active.delete(id);
