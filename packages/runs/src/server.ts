@@ -20,7 +20,8 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
 };
-const ASSETS = new Set(readdirSync(UI, { recursive: true, encoding: "utf8" }).map((name) => name.replaceAll("\\", "/")).filter((name) => extname(name) in TYPES));
+/** The page's files as they were at the start, so that an update on disk never mixes a new page with an old server. */
+const ASSETS = new Map(readdirSync(UI, { recursive: true, encoding: "utf8" }).filter((name) => extname(name) in TYPES).map((name) => [name.replaceAll("\\", "/"), readFileSync(join(UI, name))]));
 const PAGE_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_BODY = 64 * 1024;
@@ -251,9 +252,8 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     if (area !== "api") {
       const asset = [area, ...path].join("/");
       const name = ASSETS.has(asset) ? asset : "index.html";
-      const content = readFileSync(join(UI, name));
       response.writeHead(200, { "content-type": TYPES[extname(name)] ?? "text/plain", "content-security-policy": PAGE_POLICY, "cache-control": "no-cache" });
-      response.end(content);
+      response.end(ASSETS.get(name));
       return;
     }
     if (request.method === "GET" && path[0] === "hello") return send(response, 200, { name: "coppicer" });

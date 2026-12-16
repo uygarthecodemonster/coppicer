@@ -108,7 +108,7 @@ async function watchedPage([id, ...more]) {
 
 async function load() {
   const [area, id, more] = location.pathname.split("/").filter(Boolean);
-  const home = await call("home");
+  const home = { away: [], ...(await call("home")) };
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
     if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show) };

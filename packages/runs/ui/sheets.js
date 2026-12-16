@@ -19,7 +19,7 @@ const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length
 export const settings = ({ workflow, hidden, changes }, name) => html`<div class="sheet">
   <h1>${workflow.name}: settings</h1>
   <p class="lead">A change counts from the next step that starts. You can take every change back.</p>
-  ${hidden && html`<section class="plate changes"><li><div><b>It's hidden</b><p>It isn't on the first page and doesn't start by itself.</p></div>${button("hide", "Bring it back", { kind: "main", sign: "eye", workflow: workflow.id, on: "no" })}</li></section>`}
+  ${hidden && html`<section class="plate"><ul class="changes"><li><div><b>It's hidden</b><p>It isn't on the first page and doesn't start by itself.</p></div>${button("hide", "Bring it back", { kind: "main", sign: "eye", workflow: workflow.id, on: "no" })}</li></ul></section>`}
   <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
     ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
   <div><h2>${workflow.at ? `It starts every day at ${workflow.at}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
