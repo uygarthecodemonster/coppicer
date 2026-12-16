@@ -86,7 +86,7 @@ async function runPage(home, runId, workflowId, stepId) {
     ...answer, ...look, lens: look.lens ?? usual(run), tab: look.tab ?? (run.endedAt && step?.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, playing: look.playing !== null,
     workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(),
   };
-  return { title: run.name, crumbs: [{ href: `/w/${run.workflow}`, label: run.name }, ...(step ? [{ label: step.title }] : [])], content: room(view), run: view };
+  return { title: run.name, crumbs: [{ href: run.id === newest ? null : `/w/${run.workflow}`, label: run.name }], content: room(view), run: view };
 }
 
 /** A session of Claude Code, or one of its swarms. */
@@ -102,7 +102,7 @@ async function watchedPage([id, ...more]) {
   const lens = look.lens ?? usual(run);
   const tab = look.tab ?? (run.watched === "swarm" && run.endedAt && step?.id === "lead" ? "data" : "live");
   const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize() };
-  const crumbs = [{ href: run.session.path, label: run.session.name }, ...(swarm ? [{ href: run.path, label: run.name }] : []), ...(step ? [{ label: step.title }] : [])];
+  const crumbs = swarm ? [{ href: run.session.path, label: run.session.name }, { label: run.name }] : [{ label: run.name }];
   return { title: run.name, crumbs, content: room(view), run: view };
 }
 
