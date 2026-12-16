@@ -3,6 +3,8 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-expect-error The agents are plain JavaScript without types.
+import { describe as told } from "../agents/claude.mjs";
 import { Bench } from "./scratch.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -50,6 +52,12 @@ describe("a step that is a Claude Code session", () => {
     expect(args.filter((_, index) => args[index - 1] === "--add-dir")).toEqual([homedir(), resolve(tmpdir())]);
     const { permissions } = JSON.parse(args[args.indexOf("--settings") + 1] ?? "") as { permissions: { deny: string[] } };
     expect(permissions.deny).toEqual(expect.arrayContaining(["Read(//**/.env)", "Edit(//**/.env)", "Read(~/.ssh/**)"]));
+  });
+
+  it("says what it does in words, also with a tool that the workflow brought", () => {
+    expect(told("WebSearch", { query: "old bridges" })).toBe("Searching the web: old bridges");
+    expect(told("mcp__studio__look_at_the_film", { from: 1 })).toBe("Look at the film");
+    expect(told("Bash", { description: "Count the files" })).toBe("Bash: Count the files");
   });
 
   it("says why it stopped", async () => {

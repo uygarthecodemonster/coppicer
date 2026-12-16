@@ -63,8 +63,12 @@ export function describe(name, input = {}) {
       return `Opening ${input.url}`;
     case "StructuredOutput":
       return "Writing the result";
-    default:
+    default: {
+      // A tool of the workflow's own: "mcp__studio__look_at_the_film" reads as "Look at the film".
+      const own = /^mcp__.+?__(.+)$/.exec(name)?.[1].replaceAll("_", " ");
+      if (own) return own[0].toUpperCase() + own.slice(1);
       return input.description ? `${name}: ${input.description}` : `Using ${name}`;
+    }
   }
 }
 
