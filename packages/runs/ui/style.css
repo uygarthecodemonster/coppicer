@@ -588,6 +588,7 @@ body.mini { display: block; height: auto; overflow: auto; padding: 12px; }
 #notice { position: fixed; left: 50%; bottom: 26px; translate: -50%; z-index: 5; padding: 12px 18px; border-radius: 14px; background: var(--text); color: var(--bg); font-weight: 500; box-shadow: var(--shadow); transition: opacity 0.3s, translate 0.5s var(--spring); }
 @starting-style { #notice { opacity: 0; translate: -50% 20px; } }
 #notice:empty { display: none; }
+.opening { display: grid; place-items: center; margin: 0; color: var(--text-3); font-size: 18px; }
 .silent::before { content: "Coppicer is closed. Start it again to see what is going on."; position: fixed; inset: 10px 10px auto; z-index: 9; padding: 15px; border-radius: 16px; background: var(--red); color: oklch(0.2 0.05 25); font-weight: 600; font-size: 16px; text-align: center; }
 .silent #page { opacity: 0.35; pointer-events: none; }
 

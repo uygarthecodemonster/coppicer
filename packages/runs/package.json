@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "app": "tsc -p tsconfig.build.json && node --disable-warning=ExperimentalWarning dist/main.js app",
     "start": "tsc -p tsconfig.build.json && node --disable-warning=ExperimentalWarning dist/main.js",
     "test": "vitest run"
   },

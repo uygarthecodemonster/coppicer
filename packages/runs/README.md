@@ -13,6 +13,20 @@ pnpm start
 
 It opens a page on `http://127.0.0.1:4310`. Keep the terminal open: closing it closes Coppicer. Running the command again only opens the page. Runs that were going on when Coppicer closed continue at the next start.
 
+### As an app
+
+On Windows, Coppicer can have an icon and run without a terminal:
+
+```sh
+pnpm app
+```
+
+This puts Coppicer on your desktop and in the start menu, and starts it when you log in, so that workflows run on time. The icon opens it in a window of its own, with Edge or Chrome. Run the same command after an update.
+
+Closing the window doesn't stop the workflows. To stop everything, press `Ctrl K` and choose **Close Coppicer**. `pnpm app remove` takes the icons and the start at login away again.
+
+What it says without a terminal is in `~/.coppicer/coppicer.log`.
+
 Three workflows come with it:
 
 | Workflow | What it does |

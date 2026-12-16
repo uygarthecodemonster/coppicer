@@ -2,49 +2,120 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startApp } from "./app.js";
 import { appFolders } from "./claude/app.js";
+import { install, openCommand, startHidden, uninstall } from "./desktop.js";
 import { makeCode } from "./door.js";
 
 const home = process.env.COPPICER_HOME ?? join(homedir(), ".coppicer");
 const port = Number(process.env.COPPICER_PORT ?? 4310);
+const address = `http://127.0.0.1:${port}`;
 /** Shown unless COPPICER_CLAUDE=off. Both folders are only read. */
 const claude = process.env.COPPICER_CLAUDE === "off" ? null : { root: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), app: appFolders() };
+const program = fileURLToPath(import.meta.url);
+const has = (word: string) => process.argv.includes(word);
 
 function open(): void {
   // After the # so that the code never reaches a log or another server.
-  const link = `http://127.0.0.1:${port}/#code=${makeCode(home)}`;
-  if (process.argv.includes("--no-open")) {
-    console.log(`Open this link once, within ten minutes:\n${link}`);
+  const link = `${address}/#code=${makeCode(home)}`;
+  if (has("--no-open")) {
+    if (!has("--background")) console.log(`Open this link once, within ten minutes:\n${link}`);
     return;
   }
-  const [command, ...args] = process.platform === "win32" ? ["rundll32", "url.dll,FileProtocolHandler", link] : process.platform === "darwin" ? ["open", link] : ["xdg-open", link];
-  spawn(command ?? "", args, { stdio: "ignore", detached: true }).on("error", () => console.log(`Open this link in your browser:\n${link}`)).unref();
+  const [command, args] = openCommand(link);
+  spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => console.log(`Open this link in your browser:\n${link}`)).unref();
 }
 
 async function isCoppicer(): Promise<boolean> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/hello`, { signal: AbortSignal.timeout(2000) });
+    const response = await fetch(`${address}/api/hello`, { signal: AbortSignal.timeout(2000) });
     return ((await response.json()) as { name?: string }).name === "coppicer";
   } catch {
     return false;
   }
 }
 
-try {
-  const app = await startApp(home, port, claude);
-  console.log(`Coppicer is running on http://127.0.0.1:${port}. Keep this window open. Ctrl+C closes it.`);
-  open();
+/** Asks again and again, for at most fifteen seconds. */
+async function until(wanted: boolean): Promise<boolean> {
+  for (let tries = 0; tries < 60; tries += 1) {
+    if ((await isCoppicer()) === wanted) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
+/** In this terminal, until it's closed. */
+async function start(): Promise<void> {
+  const app = await startApp(home, port, claude, () => close());
   const close = () => void app.close().then(() => process.exit(0));
+  if (!has("--hidden")) {
+    console.log(`Coppicer is running on ${address}. Keep this window open. Ctrl+C closes it.`);
+    open();
+  }
   process.once("SIGINT", close);
   process.once("SIGTERM", close);
-} catch (error) {
-  if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
-  if (await isCoppicer()) {
-    console.log("Coppicer is already running. Opening it.");
-    open();
-  } else {
-    console.error(`Port ${port} is used by another program. Set COPPICER_PORT to another number.`);
+}
+
+/** Without a terminal. It goes on until somebody closes it from its page or with "stop". */
+async function startInBackground(): Promise<void> {
+  if (!(await isCoppicer())) {
+    const log = startHidden(program, home);
+    if (!(await until(true))) {
+      console.error(`Coppicer couldn't start. See ${log}`);
+      if (process.platform === "win32") spawn("notepad.exe", [log], { stdio: "ignore", detached: true }).unref();
+      process.exitCode = 1;
+      return;
+    }
+  }
+  open();
+}
+
+/** Closes a Coppicer that has no terminal. Its open runs go on at the next start. */
+async function stop(): Promise<boolean> {
+  if (!(await isCoppicer())) return true;
+  const post = (path: string, body: unknown, cookie = "") => fetch(`${address}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", origin: address, cookie }, body: JSON.stringify(body) });
+  const entered = await post("session", { code: makeCode(home) });
+  const answer = await post("quit", {}, entered.headers.get("set-cookie")?.split(";")[0]);
+  return answer.ok && (await until(false));
+}
+
+async function makeApp(): Promise<void> {
+  if (process.platform !== "win32") {
+    console.error("The icon is only made on Windows for now. Start Coppicer with: pnpm start");
     process.exitCode = 1;
+    return;
+  }
+  const stopped = await stop();
+  if (has("remove")) {
+    uninstall();
+    console.log(`The icons are gone, and Coppicer doesn't start by itself anymore. Your own files are still in ${home}.`);
+    return;
+  }
+  if (!stopped) {
+    console.error("An older Coppicer is still running. Close its terminal window, and run this again.");
+    process.exitCode = 1;
+    return;
+  }
+  install(program);
+  console.log("Coppicer is an app now. Its icon is on your desktop and in the start menu, and it starts by itself when you log in.\nRun this again after an update. To undo it: pnpm app remove");
+  await startInBackground();
+}
+
+if (process.argv[2] === "app") await makeApp();
+else if (process.argv[2] === "stop") console.log((await stop()) ? "Coppicer is closed." : "Coppicer didn't close. If it has a terminal window, close that.");
+else if (has("--background")) await startInBackground();
+else {
+  try {
+    await start();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    if (await isCoppicer()) {
+      console.log("Coppicer is already running. Opening it.");
+      open();
+    } else {
+      console.error(`Port ${port} is used by another program. Set COPPICER_PORT to another number.`);
+      process.exitCode = 1;
+    }
   }
 }

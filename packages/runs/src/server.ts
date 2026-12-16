@@ -38,6 +38,8 @@ export interface ServerOptions {
   files: () => { workflows: Workflow[]; problems: WorkflowProblem[] };
   /** What Claude Code does on this computer, if it should be shown. */
   claude?: ClaudeWatch | null;
+  /** Closes the whole program. */
+  quit?: () => void;
   now?: () => Date;
 }
 
@@ -49,7 +51,7 @@ const text = (body: Body, key: string): string => {
 };
 const optional = (body: Body, key: string): string | null => (typeof body[key] === "string" ? body[key] : null);
 
-export function makeListener({ store, engine, door, folder, files, claude = null, now = () => new Date() }: ServerOptions): RequestListener {
+export function makeListener({ store, engine, door, folder, files, claude = null, quit, now = () => new Date() }: ServerOptions): RequestListener {
   const effective = (id: string): Workflow => {
     const workflow = files().workflows.find((candidate) => candidate.id === id);
     if (!workflow) throw new HttpError(404, "This workflow doesn't exist.");
@@ -170,6 +172,11 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     }
     if (what === "claude" && claude && path.length === 2 && id === "restore") {
       claude.restore();
+      return {};
+    }
+    if (what === "quit" && path.length === 1 && quit) {
+      // A moment later, so that the answer still gets out.
+      setTimeout(quit, 100);
       return {};
     }
     if (what === "hold" && path.length === 1) {

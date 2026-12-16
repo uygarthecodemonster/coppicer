@@ -28,8 +28,8 @@ export interface ClaudeFolders {
   app: string[];
 }
 
-/** Starts everything on 127.0.0.1. Port 0 picks a free one. */
-export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null): Promise<App> {
+/** Starts everything on 127.0.0.1. Port 0 picks a free one. `quit` is called when the operator closes Coppicer from its page. */
+export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null, quit?: () => void): Promise<App> {
   mkdirSync(join(home, "workflows"), { recursive: true });
   mkdirSync(join(home, "codes"), { recursive: true });
   const folder = join(home, "runs");
@@ -49,7 +49,13 @@ export async function startApp(home: string, port: number, folders: ClaudeFolder
   const engine = new Engine({ store, folder, workflows: () => files().workflows });
   const door = new Door(store, home, () => [`127.0.0.1:${actual}`, `localhost:${actual}`]);
   const claude = folders ? new ClaudeWatch(new Facts(folders.root, new AppList(folders.app)), store) : null;
-  listener = makeListener({ store, engine, door, folder, files, claude });
+  try {
+    // The first look reads every session, which takes a while. Better now than in front of the operator.
+    claude?.home(new Date());
+  } catch (error) {
+    console.error(error);
+  }
+  listener = makeListener({ store, engine, door, folder, files, claude, quit });
   engine.resumeUnfinished();
   let closed = false;
   const tick = () => startDue(store, engine, files().workflows, new Date());

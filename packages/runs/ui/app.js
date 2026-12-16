@@ -323,6 +323,7 @@ const actions = {
   },
   "ask-redo": async (data) => openDialog(sheets.onceDialog(await stepOf(data))),
   answer: ({ run, step, ask, choice }) => control(run, "answer", { step, key: ask, choice }),
+  quit: () => call("quit", {}),
   hold: ({ on }) => call("hold", { on: on === "yes" }),
   undo: ({ change }) => call(`changes/${change}/undo`, {}),
   set: ({ workflow, field, value }) => call("changes", { workflow, field, value: JSON.parse(value) }),

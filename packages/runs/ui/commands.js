@@ -30,6 +30,7 @@ export function everywhere(home) {
     { group: "Coppicer", label: "All workflows", hint: "The first page", sign: "network", data: go("/") },
     { group: "Coppicer", label: "Rules", hint: "What agents follow in every run", sign: "book-open", hot: "u", data: go("/rules") },
     { group: "Coppicer", label: home.hold ? "Continue all" : "Hold all", hint: home.hold ? "Everything goes on" : "Every workflow waits", sign: home.hold ? "play" : "pause", hot: "h", data: { do: "hold", on: home.hold ? "no" : "yes" } },
+    { group: "Coppicer", label: "Close Coppicer", hint: "Open runs go on at the next start", sign: "power", data: { do: "quit" } },
     { group: "Coppicer", label: "All keys", hint: "", sign: "keyboard", hot: "?", data: { do: "keys" } },
   ];
 }
@@ -39,7 +40,7 @@ export function sayings(text, view) {
   const words = text.trim();
   if (words.length < 4) return [];
   const said = words.length > 60 ? `${words.slice(0, 59)}…` : words;
-  const listens = view && !view.run.watched && !view.past && view.step.by === "agent" && view.step.state === "working";
+  const listens = view?.step && !view.run.watched && !view.past && view.step.by === "agent" && view.step.state === "working";
   return [
     listens && { group: "Say it", label: `Tell ${view.step.title}: “${said}”`, hint: "Right now", sign: "send", data: { do: "tell", run: view.run.id, step: view.step.id, text: words } },
     view && !view.run.watched && { group: "Say it", label: `Rule for ${view.run.name}: “${said}”`, hint: "From the next step on", sign: "book-open", data: { do: "rule", workflow: view.run.workflow, text: words } },
