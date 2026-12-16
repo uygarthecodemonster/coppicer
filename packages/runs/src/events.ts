@@ -1,3 +1,4 @@
+import type { Saved } from "./saves.js";
 import type { StepSpec } from "./workflow.js";
 
 export type Trigger = "hand" | "schedule" | "workflow";
@@ -30,6 +31,7 @@ export type EventBody =
   | { type: "run.started"; workflow: string; name: string; trigger: Trigger; choice: string | null; due: string | null; source: Source | null; steps: StepTitle[] }
   | { type: "run.paused" }
   | { type: "run.ended"; outcome: Outcome; reason: string | null }
+  | ({ type: "run.saved" } & Saved)
   | { type: "step.started"; attempt: number }
   | { type: "step.ended"; result: "ok" | "failed" | "skipped"; reason: string | null; interrupted?: boolean }
   | { type: "step.stuck"; reason: string }
@@ -154,6 +156,8 @@ export interface RunView {
   rounds: Record<string, number>;
   /** How often one agent passed something to another. */
   handoffs: number;
+  /** The work that went into git, the newest last. */
+  saved: (Saved & { at: string })[];
 }
 
 export const blank = (title: StepTitle): StepView => ({
@@ -212,7 +216,7 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
     return {
       id, workflow, name, trigger, choice, due, source,
       state: "working", reason: null, startedAt: at, endedAt: null, lastSignAt: at, hold: null,
-      steps: steps.map(blank), answers: {}, backs: [], rounds: {}, handoffs: 0,
+      steps: steps.map(blank), answers: {}, backs: [], rounds: {}, handoffs: 0, saved: [],
     };
   }
   if (!run) return null;
@@ -225,6 +229,9 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
     run.endedAt = event.at;
     run.hold = null;
     for (const candidate of run.steps) candidate.ask = null;
+  } else if (event.type === "run.saved") {
+    const { folder, files, commit, pushed, problem, at } = event;
+    run.saved = [...run.saved, { folder, files, commit, pushed, problem, at }];
   } else if (event.type === "control") applyControl(run, step, event.action, event.note);
   else if (step) applyToStep(run, step, event);
   run.state = stateOf(run);

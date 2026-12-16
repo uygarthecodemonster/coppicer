@@ -52,6 +52,8 @@ export interface Workflow {
   /** Local time of day by which today's run should be finished. */
   doneBy: string | null;
   steps: StepSpec[];
+  /** Folders with finished work. What changed in them is committed after each step and pushed when the run ends. */
+  saves: string[];
   /** Variants the operator can pick when starting by hand. */
   choices: Choice[];
 }
@@ -118,8 +120,10 @@ function texts(raw: Raw, key: string, what: string, fallback: string[]): string[
 }
 
 /** "~" is the home folder. */
+const fromHome = (folder: string): string => folder.replace(/^~(?=$|[\\/])/, homedir());
+
 function wholePath(folder: string, what: string): string {
-  const path = folder.replace(/^~(?=$|[\\/])/, homedir());
+  const path = fromHome(folder);
   if (!isAbsolute(path)) throw new WorkflowError(`"folders" in ${what} needs whole paths, such as "~/Documents".`);
   return resolve(path);
 }
@@ -191,7 +195,7 @@ function checkLinks(steps: StepSpec[]): void {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "steps", "choices"], "The workflow");
+  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -217,6 +221,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     after: raw.after ?? null,
     slots: count(raw, "slots", "the workflow", 4, 16),
     doneBy: parseTime(raw.doneBy, '"doneBy"'),
+    saves: texts(raw, "saves", "the workflow", []).map((path) => resolve(folder, fromHome(path))),
     steps,
     choices: parsed,
   };

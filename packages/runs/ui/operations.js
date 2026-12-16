@@ -24,6 +24,10 @@ function need(item, index) {
       return html`<li class="need stuck" data-key="${item.run}-${item.step}"><header>${icon("octagon-x")}<b>Stuck</b>${at}</header>
         <h3>${item.reason}</h3><p>${item.name}, ${item.title}</p>
         <div class="row">${open("main")}${button("change", "Change something", { run: item.run, step: item.step })}${button("redo", "Try again", { run: item.run, step: item.step })}</div></li>`;
+    case "unsaved":
+      return html`<li class="need stuck" data-key="${item.run}-unsaved"><header>${icon("wrench")}<b>Not on GitHub</b>${at}</header>
+        <h3>${item.reason}</h3><p>${item.name}, the folder ${item.folder}. The next run tries again.</p>
+        <div class="row">${open("main")}</div></li>`;
     case "late":
       return html`<li class="need stuck" data-key="${item.workflow}-late"><header>${icon("timer")}<b>Late</b>${at}</header>
         <h3>Today's result should have been here at ${item.doneBy}.</h3><p>${item.name}</p>

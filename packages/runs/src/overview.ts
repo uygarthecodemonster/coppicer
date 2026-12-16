@@ -17,6 +17,7 @@ interface At {
 export type Need =
   | ({ kind: "question"; ask: AskView } & At)
   | ({ kind: "stuck"; reason: string | null } & At)
+  | { kind: "unsaved"; run: string; workflow: string; name: string; folder: string; reason: string; since: string }
   | { kind: "late"; run: string | null; workflow: string; name: string; doneBy: string; since: string }
   | { kind: "broken"; folder: string; message: string };
 
@@ -98,6 +99,14 @@ function needsOf(run: RunView): Need[] {
   });
 }
 
+/** Work that isn't in git or on GitHub, because the newest run couldn't put it there. */
+function unsavedOf(store: Store, workflow: Workflow): Need[] {
+  const [run] = store.runs(workflow.id);
+  if (!run || !isOver(run)) return [];
+  const last = new Map(run.saved.map((saved) => [saved.folder, saved]));
+  return [...last.values()].flatMap(({ folder, problem, at }) => (problem === null ? [] : [{ kind: "unsaved" as const, run: run.id, workflow: workflow.id, name: workflow.name, folder, reason: problem, since: at }]));
+}
+
 function lateOf(store: Store, workflow: Workflow, now: Date): Need | null {
   const due = dueToday(store, workflow, now);
   if (!due || workflow.doneBy === null || store.note(HOLD)) return null;
@@ -157,6 +166,7 @@ export function overview(store: Store, files: { workflows: Workflow[]; problems:
     needs: [
       ...store.openRuns().reverse().flatMap(needsOf),
       ...workflows.map((workflow) => lateOf(store, workflow, now)).filter((need) => need !== null),
+      ...workflows.flatMap((workflow) => unsavedOf(store, workflow)),
       ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
     ],
     workflows: workflows.map((workflow) => workflowLine(store, workflow, now)),

@@ -6,7 +6,7 @@ import { SIZES, UNIT, bestFlow, returnPath, yard } from "./layout.js";
 import { button, isOpen, key, meter, running, wireKind } from "./parts.js";
 import { scaleOf, timeline } from "./timeline.js";
 import { LOOKS, actOf, token } from "./token.js";
-import { addressOf, ago, between, clock, count, eventLine, nextLine, runState, short, size, speaker, unitLine, unitState, when } from "./words.js";
+import { addressOf, ago, between, clock, count, eventLine, nextLine, runState, savedLine, short, size, speaker, unitLine, unitState, when } from "./words.js";
 
 const redo = (run, step, options) => button(step.once && step.worked ? "ask-redo" : "redo", options.label, { ...options, run: run.id, step: step.id });
 
@@ -246,7 +246,7 @@ function head({ run, runs, workflow, tokens, past, latest, at }) {
   const choice = workflow?.choices.find(({ id }) => id === run.choice)?.title;
   return html`<header class="head glass ${run.state}">
     <div class="who"><p class="state">${isOpen(run) && !past && html`<i class="pulse"></i>`}${past ? "Looking back" : runState(run.state)}</p><h1>${workflow?.name ?? run.name}</h1>
-      <p class="run">${run.id}</p><p>${when(run.startedAt)}, ${{ hand: "started by you", schedule: "on schedule", workflow: "after another workflow" }[run.trigger]}${choice && `, "${choice}"`}</p></div>
+      <p class="run">${run.id}</p><p>${when(run.startedAt)}, ${{ hand: "started by you", schedule: "on schedule", workflow: "after another workflow" }[run.trigger]}${choice && `, "${choice}"`}</p>${run.saved?.length > 0 && html`<p class="${run.saved.at(-1).problem ? "unsaved" : "saved"}">${savedLine(run.saved.at(-1))}</p>`}</div>
     <dl class="meters">${meter("Steps", done, { of: run.steps.length, part: done / run.steps.length })}${meter("Time", past ? between(run.startedAt, at) : running(run.startedAt, run.endedAt))}${run.backs.length > 0 && meter("Sent back", run.backs.length, { kind: "warm" })}${meter("Agents at work", live, { of: everyone, part: live / everyone })}${meter("Hand-offs", run.handoffs)}${tokens > 0 && meter("Tokens", short(tokens))}</dl>
     <div class="row">${!past && isOpen(run) && run.state !== "stuck" && button(resting ? "resume" : "pause", resting ? "Go on" : "Pause", { kind: "main", sign: resting ? "play" : "pause", hot: "p", run: run.id })}
       ${!past && isOpen(run) && button("stop", "Stop", { kind: "danger", sign: "power", hot: "x", run: run.id })}

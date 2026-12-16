@@ -100,6 +100,13 @@ export function ruleLine({ undoneAt, runsSince, troubleSince }, now = new Date()
   return `${used}. It still went wrong in ${troubleSince === runsSince ? "every one" : troubleSince}.`;
 }
 
+/** What became of the finished work: in git here, and on GitHub or not. */
+export function savedLine({ files, commit, pushed, problem }) {
+  const made = commit ? `${count(files, "file")} saved in git as ${commit}` : "Saved in git before";
+  if (problem) return `${commit ? `${made}, but` : "Not saved:"} ${problem}`;
+  return pushed ? `${made}, and on GitHub` : made;
+}
+
 /** The helper that says this itself. A helper that is only sent out doesn't. */
 export const speaker = (event) => (event.type === "helper.started" ? null : (event.who ?? null));
 
@@ -110,6 +117,8 @@ export function eventLine(event, name = (id) => id) {
       return `Started ${{ hand: "by you", schedule: "on schedule", workflow: `with the result of ${name(event.source?.workflow)}` }[event.trigger]}`;
     case "run.ended":
       return { done: "Everything is done", failed: "Ended without a result", stopped: "Stopped by you" }[event.outcome];
+    case "run.saved":
+      return savedLine(event);
     case "step.started":
       return event.attempt > 1 ? `Try ${event.attempt} begins` : "Begins";
     case "step.ended":

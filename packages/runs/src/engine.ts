@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rulesFor, withChanges } from "./changes.js";
 import { downstream, isOver, isReady, type FileKind, type RunView, type Source, type StepView, type Trigger } from "./events.js";
+import { save } from "./saves.js";
 import { StepProcess, type FromStep, type Input, type StepStart } from "./step-process.js";
 import type { Store } from "./store.js";
 import type { StepSpec, Workflow } from "./workflow.js";
@@ -262,6 +263,17 @@ export class Engine {
   private finish(id: string, outcome: "done" | "stopped"): void {
     this.active.delete(id);
     this.store.append(id, null, { type: "run.ended", outcome, reason: null });
+    this.save(id, outcome === "done" ? "finished" : "stopped", true);
+  }
+
+  /** Puts finished work into git: a commit after each step, and a push when the run is over. */
+  private save(id: string, what: string, over: boolean): void {
+    const run = this.run(id);
+    for (const folder of this.workflow(run.workflow)?.saves ?? []) {
+      void save(folder, `${run.name}: ${what}\n\nRun ${id}`, over).then((saved) => {
+        if (saved && !this.closed) this.store.append(id, null, { type: "run.saved", ...saved });
+      });
+    }
   }
 
   private work(id: string, workflow: Workflow, spec: StepSpec): void {
@@ -288,6 +300,7 @@ export class Engine {
       }
       const reason = problem ?? (back ? `It tried to send work back to "${back.to}", which doesn't come before it.` : null);
       this.store.append(id, spec.id, { type: "step.ended", result: reason === null ? "ok" : "failed", reason });
+      if (reason === null) this.save(id, this.step(id, spec.id).output?.title ?? spec.title, false);
       if (reason === null || (!spec.once && this.step(id, spec.id).failures < spec.tries)) return;
       // A step that must not be repeated comes straight to the operator.
       if (spec.under && !spec.once && !step.repaired) this.store.append(id, spec.id, { type: "lead.asked", lead: spec.under, reason });

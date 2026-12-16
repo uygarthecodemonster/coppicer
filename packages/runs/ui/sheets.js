@@ -33,6 +33,7 @@ export const settings = ({ workflow, hidden, changes }, name) => html`<div class
         <label>Time limit in minutes <input type="number" name="limitMinutes" min="1" max="720" value="${step.limitMinutes}" data-was="${step.limitMinutes}" required></label>
         <button class="main">Save</button></div></form></details>`,
   )}</section>
+  ${workflow.saves.length > 0 && html`<section class="plate"><h2>Its work goes to GitHub</h2><p>A commit after each step, and a push when the run ends.</p><ul class="changes">${workflow.saves.map((folder) => html`<li data-key="${folder}"><div><b>${folder}</b></div></li>`)}</ul></section>`}
   ${changes.length > 0 && html`<section class="plate"><h2>What you changed</h2><ul class="changes">${changes.map(
     (change) => html`<li data-key="${change.id}" class="${change.undoneAt && "undone"}"><div><b>${FIELDS[change.field]}: ${valueOf(change)}</b>
       <p>${workflow.steps.find(({ id }) => id === change.step)?.title ?? (change.workflow ? "The whole team" : "All workflows")}, ${ago(change.at)}</p></div>
@@ -50,7 +51,7 @@ export function rules({ rules: all, workflows }) {
   const active = all.filter((rule) => !rule.undoneAt);
   const old = all.filter((rule) => rule.undoneAt);
   return html`<div class="sheet"><h1>Rules</h1>
-  <p class="lead">Agents follow these in every run, from the next step that starts.</p>
+  <p class="lead">Agents follow these in every run, from the next step that starts. One rule is built in: finished work is committed after each step and pushed to GitHub when the run ends.</p>
   <form class="plate" data-do="rule"><label>New rule<textarea name="value" rows="2" maxlength="500" required placeholder="For example: keep every sentence under ten words"></textarea></label>
     <div class="row"><label>For <select name="workflow"><option value="">all workflows</option>${workflows.map(({ id, name }) => html`<option value="${id}">${name}</option>`)}</select></label><button class="main">Add the rule</button></div></form>
   ${active.length > 0 ? html`<section class="plate"><ul class="changes">${active.map(ruleItem)}</ul></section>` : html`<p class="empty">There are no rules yet.</p>`}

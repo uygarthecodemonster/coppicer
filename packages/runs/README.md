@@ -114,6 +114,7 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | `at` | Local time of the daily start. A start that was missed is made up for on the same day. | by hand |
 | `doneBy` | When today's run isn't finished by then, the page says so. | no alarm |
 | `after` | The workflow whose result starts this one. Its first steps get that result. | |
+| `saves` | Folders where it puts finished work, whole or seen from the workflow's own folder. See below. | none |
 | `slots` | How many steps may work at the same time. | 4 |
 | `needs` | The steps whose results it gets. It starts when all of them are done. | the step before it |
 | `under` | The step that leads it. When it can't go on, its lead is asked before you. | you |
@@ -124,6 +125,10 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | `quietSeconds` | A step that says nothing for this long is ended. | 300 |
 | `limitMinutes` | The longest a step may take. | 60 |
 | `once` | The step is never repeated by itself, for anything that posts or sends. | `false` |
+
+### Finished work goes into git
+
+A workflow that builds something names its folders: `"saves": ["~/work/reports"]`. After every step that ends well, Coppicer commits what is new in them, with the step's result as the message. When the run ends, it pushes the branch to where it belongs. It commits nothing outside these folders, leaves out what `.gitignore` names, runs your git hooks, and never forces a push. When something can't be saved, the first page says why, and the next run tries again.
 
 ### A step that is a Claude Code session
 
