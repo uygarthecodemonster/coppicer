@@ -11,7 +11,7 @@ const at = (day: number, time: string) => new Date(`2026-12-${day}T${time}:00`);
 
 beforeEach(() => {
   bench = new Bench();
-  bench.workflow("daily", [{ id: "write", code: "" }], { at: "07:30", doneBy: "09:00" });
+  bench.workflow("daily", [{ id: "write", code: `say({ type: "output", title: "News", data: "12 news" });` }], { at: "07:30", doneBy: "09:00" });
   workflows = loadWorkflows([join(bench.dir, "workflows")]).workflows;
 });
 afterEach(() => bench.clean());
@@ -49,6 +49,22 @@ describe("the schedule", () => {
     bench.store.setNote(HOLD, null);
     bench.store.addChange({ workflow: "daily", step: null, field: "on", value: false });
     expect(tick(at(16, "07:31"))).toBe(0);
+  });
+
+  it("starts a workflow with the result of the one before it, once", async () => {
+    bench.workflow("brief", [{ id: "read", code: `console.log(start.inputs.daily.data);` }], { after: "daily" });
+    const step = (now: Date) => startDue(bench.store, bench.engine, bench.all, now);
+    step(at(16, "07:00"));
+    const run = bench.engine.start("daily", { trigger: "hand" });
+    await bench.state(run, "done");
+    // The run's own clock is the real one, so the workflow must have been known before it.
+    bench.store.setNote("since:brief", JSON.stringify({ setting: "true null daily", since: "2000-01-01T00:00:00.000Z" }));
+    for (let round = 0; round < 2; round += 1) {
+      step(at(16, "07:10"));
+      await bench.until(bench.store.runs("brief")[0]?.id ?? "", (view) => view.state === "done", "the brief");
+    }
+    expect(bench.store.runs("brief")).toMatchObject([{ trigger: "workflow", source: { workflow: "daily", run } }]);
+    expect(bench.store.stepEvents(bench.store.runs("brief")[0]?.id ?? "", "read", 10)).toContainEqual(expect.objectContaining({ type: "said", text: "12 news" }));
   });
 
   it("knows the next start", () => {

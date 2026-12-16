@@ -11,6 +11,7 @@ describe("parseWorkflow", () => {
   it("fills in safe defaults", () => {
     const workflow = parseWorkflow(minimal, "/w");
     expect(workflow).toMatchObject({ on: true, at: null, doneBy: null, choices: [], about: "" });
+    expect(parseWorkflow({ ...minimal, steps: [step, { ...step, id: "b" }, { ...step, id: "c", needs: [] }] }, "/w").steps.map((item) => item.needs)).toEqual([[], ["write"], []]);
     expect(workflow.steps[0]).toMatchObject({ tries: 2, quietSeconds: 300, limitMinutes: 60, once: false, instructions: "" });
   });
 
@@ -23,6 +24,10 @@ describe("parseWorkflow", () => {
     ["a step without a worker", { ...minimal, steps: [{ ...step, by: "magic" }] }, '"code" or "agent"'],
     ["an empty program", { ...minimal, steps: [{ ...step, program: [] }] }, 'needs a "program"'],
     ["too many tries", { ...minimal, steps: [{ ...step, tries: 50 }] }, "from 1 to 5"],
+    ["a need that doesn't exist", { ...minimal, steps: [{ ...step, needs: ["plan"] }] }, 'names a step "plan"'],
+    ["steps that wait for each other", { ...minimal, steps: [{ ...step, needs: ["b"] }, { ...step, id: "b" }] }, "waits for itself"],
+    ["a step that leads its own lead", { ...minimal, steps: [{ ...step, under: "b" }, { ...step, id: "b", under: "write" }] }, "its own lead"],
+    ["a session without a model", { ...minimal, steps: [{ ...step, program: undefined }] }, 'or a "model"'],
     ["two steps with one id", { ...minimal, steps: [step, step] }, 'the id "write"'],
   ])("refuses %s", (_name, value, message) => {
     expect(() => parseWorkflow(value, "/w")).toThrow(message);

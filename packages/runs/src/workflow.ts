@@ -4,10 +4,22 @@ import { join } from "node:path";
 export interface StepSpec {
   id: string;
   title: string;
+  /** What the agent is in its team, such as "Fact checker". */
+  role: string | null;
   /** Who does the work. Only an agent can follow rules written in plain words. */
   by: "code" | "agent";
-  /** The program and its arguments, run from the workflow's own folder. */
+  /** The program and its arguments, run from the workflow's own folder. Empty means a Claude Code session. */
   program: string[];
+  /** For a Claude Code session: the model, the tools it may use and the shape of its result as a JSON schema. */
+  model: string | null;
+  tools: string[];
+  shape: Record<string, unknown> | null;
+  /** The steps whose results it gets. It starts when they are all done. */
+  needs: string[];
+  /** The step that leads it: the first to be asked when it can't go on. */
+  under: string | null;
+  /** How often it may send work back to one step before it counts as stuck. */
+  rounds: number;
   instructions: string;
   tries: number;
   /** Seconds without a sign of life before the step counts as stuck. */
@@ -30,6 +42,10 @@ export interface Workflow {
   on: boolean;
   /** Local time of day, "07:30", or null when it only starts by hand. */
   at: string | null;
+  /** The workflow whose result starts this one and is given to its first steps. */
+  after: string | null;
+  /** How many steps may work at the same time. */
+  slots: number;
   /** Local time of day by which today's run should be finished. */
   doneBy: string | null;
   steps: StepSpec[];
@@ -92,20 +108,36 @@ export function parseTime(value: unknown, what: string): string | null {
   return value;
 }
 
-function parseStep(value: unknown, index: number): StepSpec {
+function texts(raw: Raw, key: string, what: string, fallback: string[]): string[] {
+  const value = raw[key] ?? fallback;
+  if (!Array.isArray(value) || !value.every((part) => typeof part === "string" && part)) throw new WorkflowError(`"${key}" in ${what} must be a list of texts.`);
+  return value as string[];
+}
+
+const MODEL = /^[a-z0-9][a-z0-9.-]{0,60}$/;
+
+function parseStep(value: unknown, index: number, before: string | null): StepSpec {
   const what = `step ${index + 1}`;
   const raw = object(value, what);
-  only(raw, ["id", "title", "by", "program", "instructions", "tries", "quietSeconds", "limitMinutes", "once"], what);
+  only(raw, ["id", "title", "role", "by", "program", "model", "tools", "shape", "needs", "under", "rounds", "instructions", "tries", "quietSeconds", "limitMinutes", "once"], what);
   if (raw.by !== "code" && raw.by !== "agent") throw new WorkflowError(`"by" in ${what} must be "code" or "agent".`);
-  const program = raw.program;
-  if (!Array.isArray(program) || program.length === 0 || !program.every((part) => typeof part === "string" && part)) {
-    throw new WorkflowError(`${what} needs a "program", a list such as ["node", "step.mjs"].`);
-  }
+  const program = texts(raw, "program", what, []);
+  if (program.length === 0 && raw.by === "code") throw new WorkflowError(`${what} needs a "program", a list such as ["node", "step.mjs"].`);
+  if (program.length === 0 && typeof raw.model !== "string") throw new WorkflowError(`${what} needs a "program", or a "model" for a Claude Code session.`);
+  if (raw.model !== undefined && (typeof raw.model !== "string" || !MODEL.test(raw.model))) throw new WorkflowError(`"model" in ${what} must be a name such as "sonnet".`);
+  if (raw.under !== undefined && typeof raw.under !== "string") throw new WorkflowError(`"under" in ${what} must be the id of a step.`);
   return {
     id: id(raw, what),
     title: text(raw, "title", what, 60),
+    role: raw.role === undefined ? null : text(raw, "role", what, 40),
     by: raw.by,
-    program: program as string[],
+    program,
+    model: raw.model ?? null,
+    tools: texts(raw, "tools", what, []),
+    shape: raw.shape === undefined ? null : object(raw.shape, `"shape" in ${what}`),
+    needs: texts(raw, "needs", what, before === null ? [] : [before]),
+    under: raw.under ?? null,
+    rounds: count(raw, "rounds", what, 3, 10),
     instructions: text(raw, "instructions", what, 8000, ""),
     tries: count(raw, "tries", what, 2, 5),
     quietSeconds: count(raw, "quietSeconds", what, 300, 7200),
@@ -119,12 +151,42 @@ function unique(ids: string[], what: string): void {
   if (twice) throw new WorkflowError(`Two ${what} have the id "${twice}".`);
 }
 
+/** Follows a link between steps and says whether it comes back to where it began. */
+function circular(steps: StepSpec[], next: (step: StepSpec) => string[]): StepSpec | undefined {
+  const reach = (from: StepSpec): Set<string> => {
+    const seen = new Set<string>();
+    const open = next(from);
+    for (let id = open.pop(); id !== undefined; id = open.pop()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const step = steps.find((candidate) => candidate.id === id);
+      if (step) open.push(...next(step));
+    }
+    return seen;
+  };
+  return steps.find((step) => reach(step).has(step.id));
+}
+
+function checkLinks(steps: StepSpec[]): void {
+  for (const step of steps) {
+    const unknown = [...step.needs, ...(step.under ? [step.under] : [])].find((id) => !steps.some((other) => other.id === id));
+    if (unknown) throw new WorkflowError(`The step "${step.id}" names a step "${unknown}" that doesn't exist.`);
+  }
+  const waiting = circular(steps, (step) => [...step.needs]);
+  if (waiting) throw new WorkflowError(`The step "${waiting.id}" waits for itself, through "needs".`);
+  const own = circular(steps, (step) => (step.under ? [step.under] : []));
+  if (own) throw new WorkflowError(`The step "${own.id}" is its own lead, through "under".`);
+}
+
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "on", "at", "doneBy", "steps", "choices"], "The workflow");
+  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "steps", "choices"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
-  const steps = raw.steps.map(parseStep);
+  const steps: StepSpec[] = [];
+  for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
   unique(steps.map((step) => step.id), "steps");
+  checkLinks(steps);
+  if (raw.after !== undefined && (typeof raw.after !== "string" || raw.after === raw.id)) throw new WorkflowError('"after" must be the id of another workflow.');
   const choices = raw.choices ?? [];
   if (!Array.isArray(choices)) throw new WorkflowError('"choices" must be a list.');
   const parsed = choices.map((choice, index): Choice => {
@@ -141,6 +203,8 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     folder,
     on: flag(raw, "on", "the workflow", true),
     at: parseTime(raw.at, '"at"'),
+    after: raw.after ?? null,
+    slots: count(raw, "slots", "the workflow", 4, 16),
     doneBy: parseTime(raw.doneBy, '"doneBy"'),
     steps,
     choices: parsed,

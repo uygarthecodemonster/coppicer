@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import { checkChange, rulesFor, withChanges, type NewChange } from "./changes.js";
 import { cookieFor, type Door } from "./door.js";
 import { EngineError, type Engine } from "./engine.js";
-import { lineOf, overview, rules } from "./overview.js";
+import { viewOf, type FileView, type OutputView, type RunView } from "./events.js";
+import { historyOf } from "./history.js";
+import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
 import { HOLD, nextStart } from "./schedule.js";
 import type { Store } from "./store.js";
 import { WorkflowError, type Workflow, type WorkflowProblem } from "./workflow.js";
@@ -16,7 +18,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
 };
-const ASSETS = ["app.js", "pages.js", "words.js", "html.js", "style.css", "icon.svg", "fonts/archivo-latin-400-normal.woff2", "fonts/archivo-latin-500-normal.woff2", "fonts/archivo-latin-700-normal.woff2"];
+const ASSETS = ["app.js", "pages.js", "words.js", "html.js", "style.css", "icon.svg", ];
 const PAGE_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_BODY = 64 * 1024;
@@ -56,7 +58,13 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     return run;
   };
 
-  function read(path: string[]): unknown {
+  /** The run as it was at a moment, or as it is now. */
+  const runAt = (id: string, until: string | undefined): RunView => {
+    const run = runOf(id);
+    return (until && viewOf(store.events(id, until))) || run;
+  };
+
+  function read(path: string[], until: string | undefined): unknown {
     const [what, id = "", more, step = ""] = path;
     if (what === "home" && path.length === 1) return overview(store, files(), now());
     if (what === "rules" && path.length === 1) return { rules: rules(store, files().workflows), workflows: files().workflows.map(({ id: key, name }) => ({ id: key, name })) };
@@ -65,17 +73,43 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
       return {
         workflow: { ...workflow, folder: undefined },
         next: nextStart(store, workflow, now())?.toISOString() ?? null,
-        runs: store.runs(id).slice(0, 20).map(lineOf),
+        runs: store.runs(id).slice(0, 40).map(lineOf),
         changes: store.changes().filter((change) => change.workflow === id || change.workflow === null).reverse(),
       };
     }
-    if (what === "runs" && path.length === 2) return runOf(id);
+    if (what === "runs" && path.length === 2) {
+      const run = runAt(id, until);
+      return {
+        run: { ...run, steps: run.steps.map((item) => ({ ...item, output: item.output && { ...item.output, data: null } })) },
+        tokens: tokensOf(run),
+        endedAt: runOf(id).endedAt,
+        history: historyOf(store.events(id)),
+      };
+    }
     if (what === "runs" && more === "steps" && path.length === 4) {
-      const run = runOf(id);
+      const run = runAt(id, until);
+      const shown = run.steps.find((candidate) => candidate.id === step);
+      if (!shown) throw new HttpError(404, "This step doesn't exist.");
       const spec = files().workflows.some((workflow) => workflow.id === run.workflow) ? effective(run.workflow).steps.find((candidate) => candidate.id === step) : undefined;
-      return { events: store.stepEvents(id, step, 400), instructions: spec?.instructions ?? null, rules: rulesFor(run.workflow, step, store.changes()) };
+      return {
+        events: store.stepEvents(id, step, 500, until).map(withoutData),
+        instructions: spec?.instructions ?? null,
+        rules: rulesFor(run.workflow, step, store.changes()),
+        inputs: passedTo(run, shown.needs),
+        output: shown.output,
+      };
     }
     throw new HttpError(404, "This doesn't exist.");
+  }
+
+  /** What a step was given, with the name of who made it. */
+  function passedTo(run: RunView, needs: string[]): { run: string; step: string; from: string; output: OutputView | null; files: FileView[] }[] {
+    const source = needs.length === 0 && run.source ? store.run(run.source.run) : null;
+    const from = source ?? run;
+    const makers = source ? source.steps.filter((step) => !source.steps.some((other) => other.needs.includes(step.id))) : run.steps.filter((step) => needs.includes(step.id));
+    return makers
+      .filter((step) => step.output || step.files.length > 0)
+      .map((step) => ({ run: from.id, step: step.id, from: source ? `${source.name}, ${step.title}` : step.title, output: step.output, files: step.files }));
   }
 
   function write(path: string[], body: Body): unknown {
@@ -88,10 +122,10 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
       if (action === "pause") engine.pause(id);
       else if (action === "resume") engine.resume(id);
       else if (action === "stop") engine.stop(id);
-      else if (action === "skip") engine.skip(id);
+      else if (action === "skip") engine.skip(id, text(body, "step"));
       else if (action === "redo") engine.redo(id, text(body, "step"), optional(body, "note"));
-      else if (action === "message") engine.message(id, text(body, "text"));
-      else if (action === "answer") engine.answer(id, text(body, "key"), text(body, "choice"), optional(body, "note"));
+      else if (action === "message") engine.message(id, text(body, "step"), text(body, "text"));
+      else if (action === "answer") engine.answer(id, text(body, "step"), text(body, "key"), text(body, "choice"));
       else throw new HttpError(400, "Unknown action.");
       return {};
     }
@@ -174,7 +208,7 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     if (request.method === "POST") return send(response, 200, write(path, body));
     if (path[0] === "live") return live(request, response);
     if (path[0] === "runs" && path[2] === "files" && path.length === 6) return sendFile(response, path);
-    send(response, 200, read(path));
+    send(response, 200, read(path, url.searchParams.get("at") ?? undefined));
   }
 
   return (request, response) => {

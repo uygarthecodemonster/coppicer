@@ -68,10 +68,23 @@ export class Store {
     return this.runs().filter((run) => !isOver(run));
   }
 
-  /** The newest events of one step, oldest first. */
-  stepEvents(run: string, step: string, limit: number): RunEvent[] {
-    const rows = this.db.prepare("SELECT * FROM events WHERE run = ? AND step = ? ORDER BY seq DESC LIMIT ?").all(run, step, limit);
+  /** The newest events of one step up to a moment, oldest first. */
+  stepEvents(run: string, step: string, limit: number, until = "9"): RunEvent[] {
+    const rows = this.db.prepare("SELECT * FROM events WHERE run = ? AND step = ? AND at <= ? ORDER BY seq DESC LIMIT ?").all(run, step, until, limit);
     return rows.map((row) => toEvent(row as unknown as EventRow)).reverse();
+  }
+
+  /** Everything that happened in a run up to a moment, without the chatter, which changes nothing. */
+  events(run: string, until = "9"): RunEvent[] {
+    const rows = this.db.prepare("SELECT * FROM events WHERE run = ? AND at <= ? AND json_extract(body, '$.type') <> 'said' ORDER BY seq").all(run, until);
+    return rows.map((row) => toEvent(row as unknown as EventRow));
+  }
+
+  /** The newest events of some kinds in all runs, newest first. */
+  recent(types: EventBody["type"][] | string[], limit: number): RunEvent[] {
+    const wanted = types.map(() => "?").join(", ");
+    const rows = this.db.prepare(`SELECT * FROM events WHERE json_extract(body, '$.type') IN (${wanted}) ORDER BY seq DESC LIMIT ?`).all(...types, limit);
+    return rows.map((row) => toEvent(row as unknown as EventRow));
   }
 
   changes(): Change[] {

@@ -1,33 +1,45 @@
 import type { StepSpec } from "./workflow.js";
 
-export type Trigger = "hand" | "schedule";
+export type Trigger = "hand" | "schedule" | "workflow";
 export type Outcome = "done" | "failed" | "stopped";
 export type FileKind = "picture" | "video" | "sound" | "text";
 export type ControlAction = "pause" | "resume" | "stop" | "redo" | "skip";
 
-export interface StepTitle {
-  id: string;
-  title: string;
-  by: StepSpec["by"];
-  once: boolean;
+/** What a run remembers of a step, so that an old run can be read after its workflow changed. */
+export type StepTitle = Pick<StepSpec, "id" | "title" | "role" | "by" | "model" | "needs" | "under" | "once">;
+
+/** Where the data of a run came from when another workflow started it. */
+export interface Source {
+  workflow: string;
+  run: string;
 }
 
-/** What happened in a run. The list of events is the only record; every screen is computed from it. */
+/**
+ * What happened in a run. The list of events is the only record; every screen
+ * is computed from it. `who` names a helper that a step started, so that its
+ * work can be shown apart from the work of the step itself.
+ */
 export type EventBody =
-  | { type: "run.started"; workflow: string; name: string; trigger: Trigger; choice: string | null; due: string | null; steps: StepTitle[] }
+  | { type: "run.started"; workflow: string; name: string; trigger: Trigger; choice: string | null; due: string | null; source: Source | null; steps: StepTitle[] }
   | { type: "run.paused" }
-  | { type: "run.resumed" }
-  | { type: "run.stuck"; reason: string }
   | { type: "run.ended"; outcome: Outcome; reason: string | null }
   | { type: "step.started"; attempt: number }
   | { type: "step.ended"; result: "ok" | "failed" | "skipped"; reason: string | null; interrupted?: boolean }
-  | { type: "activity"; text: string; done: number | null; total: number | null }
-  | { type: "said"; text: string }
+  | { type: "step.stuck"; reason: string }
+  | { type: "lead.asked"; lead: string; reason: string }
+  | { type: "lead.decided"; lead: string; redo: boolean; note: string | null }
+  | { type: "back"; to: string; note: string }
+  | { type: "output"; title: string; data: unknown }
+  | { type: "helper.started"; who: string; title: string; task: string }
+  | { type: "helper.ended"; who: string; ok: boolean; report: string | null }
+  | { type: "usage"; tokens: number; model: string | null }
+  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string }
+  | { type: "said"; text: string; who?: string }
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string; kind: FileKind }
   | { type: "check"; name: string; result: "pass" | "warn" | "fail"; evidence: string | null }
   | { type: "ask"; key: string; question: string; options: string[] }
-  | { type: "answer"; key: string; choice: string; note: string | null }
+  | { type: "answer"; key: string; choice: string }
   | { type: "message"; text: string }
   | { type: "control"; action: ControlAction; note: string | null };
 
@@ -40,26 +52,71 @@ export interface FileView {
   attempt: number;
 }
 
+export interface HelperView {
+  who: string;
+  title: string;
+  task: string;
+  state: "working" | "ok" | "failed";
+  now: string | null;
+  report: string | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface OutputView {
+  title: string;
+  data: unknown;
+  /** Characters of the data as JSON. */
+  size: number;
+  at: string;
+}
+
+export interface AskView {
+  key: string;
+  question: string;
+  options: string[];
+  at: string;
+}
+
+/**
+ * `failed` will be tried again. `consulting` means that the step's lead is
+ * deciding what to do about a failure. `stuck` waits for the operator.
+ */
+export type StepState = "todo" | "working" | "ok" | "failed" | "consulting" | "stuck" | "skipped";
+
 export interface StepView extends StepTitle {
-  state: "todo" | "working" | "ok" | "failed" | "skipped";
+  state: StepState;
   attempt: number;
+  /** Failed attempts in a row since the step was last sent to work. */
+  failures: number;
+  /** Whether its lead has already repaired it once. */
+  repaired: boolean;
   /** It ended well at some time in this run, even if it was sent back since. */
   worked: boolean;
+  /** The operator asked for this very step again. */
+  again: boolean;
   startedAt: string | null;
   endedAt: string | null;
   now: string | null;
   done: number | null;
   total: number | null;
   reason: string | null;
+  ask: AskView | null;
+  /** Words it has to hear at its next start. */
+  notes: string[];
+  helpers: HelperView[];
+  output: OutputView | null;
   files: FileView[];
   checks: { name: string; result: "pass" | "warn" | "fail"; evidence: string | null }[];
+  /** Over all attempts in this run. */
+  tokens: number;
 }
 
-export interface AskView {
-  step: string;
-  key: string;
-  question: string;
-  options: string[];
+export interface BackView {
+  from: string;
+  to: string;
+  note: string;
+  at: string;
 }
 
 export type RunState = "working" | "pausing" | "paused" | "asking" | "stuck" | Outcome;
@@ -71,121 +128,172 @@ export interface RunView {
   trigger: Trigger;
   choice: string | null;
   due: string | null;
+  source: Source | null;
   state: RunState;
   reason: string | null;
   startedAt: string;
   endedAt: string | null;
   lastSignAt: string;
-  current: string | null;
-  ask: AskView | null;
+  hold: "pausing" | "paused" | null;
   steps: StepView[];
   answers: Record<string, string>;
+  /** Every time work was sent back, also when it was repaired since. */
+  backs: BackView[];
+  /** How often each pair sent work back since the operator last stepped in, as "from>to". */
+  rounds: Record<string, number>;
+  /** How often one agent passed something to another. */
+  handoffs: number;
 }
 
 const blank = (title: StepTitle): StepView => ({
   ...title,
   state: "todo",
   attempt: 0,
+  failures: 0,
+  repaired: false,
   worked: false,
+  again: false,
   startedAt: null,
   endedAt: null,
   now: null,
   done: null,
   total: null,
   reason: null,
+  ask: null,
+  notes: [],
+  helpers: [],
+  output: null,
   files: [],
   checks: [],
+  tokens: 0,
 });
 
+/** A step without its work, but with what happened to it before. */
+const emptied = (step: StepView): StepView => ({ ...blank(step), attempt: step.attempt, worked: step.worked, tokens: step.tokens, repaired: step.repaired });
+
 export const isOver = (run: RunView): boolean => run.endedAt !== null;
+export const isReady = (step: StepView): boolean => step.state === "ok" || step.state === "skipped";
+
+/** The step and every step that builds on it. */
+export function downstream<Step extends Pick<StepTitle, "id" | "needs">>(steps: Step[], id: string): Set<string> {
+  const found = new Set([id]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const step of steps) if (step.needs.some((need) => found.has(need))) found.add(step.id);
+  }
+  return found;
+}
+
+function stateOf(run: RunView): RunState {
+  if (isOver(run)) return run.state;
+  if (run.hold) return run.hold;
+  const busy = run.steps.filter((step) => step.state === "working" || step.state === "consulting");
+  if (busy.some((step) => !step.ask)) return "working";
+  if (busy.length > 0) return "asking";
+  return run.steps.some((step) => step.state === "stuck") ? "stuck" : "working";
+}
 
 /** Adds one event to a view. Returns the new view, or null for events before the start. */
 export function apply(run: RunView | null, event: RunEvent): RunView | null {
   if (event.type === "run.started") {
+    const { workflow, name, trigger, choice, due, source, steps, run: id, at } = event;
     return {
-      id: event.run,
-      workflow: event.workflow,
-      name: event.name,
-      trigger: event.trigger,
-      choice: event.choice,
-      due: event.due,
-      state: "working",
-      reason: null,
-      startedAt: event.at,
-      endedAt: null,
-      lastSignAt: event.at,
-      current: null,
-      ask: null,
-      steps: event.steps.map(blank),
-      answers: {},
+      id, workflow, name, trigger, choice, due, source,
+      state: "working", reason: null, startedAt: at, endedAt: null, lastSignAt: at, hold: null,
+      steps: steps.map(blank), answers: {}, backs: [], rounds: {}, handoffs: 0,
     };
   }
   if (!run) return null;
   run.lastSignAt = event.at;
   const step = run.steps.find((candidate) => candidate.id === event.step);
-  switch (event.type) {
-    case "run.paused":
-      run.state = "paused";
-      break;
-    case "run.resumed":
-      run.state = run.ask ? "asking" : "working";
-      break;
-    case "run.stuck":
-      run.state = "stuck";
-      run.reason = event.reason;
-      run.ask = null;
-      break;
-    case "run.ended":
-      run.state = event.outcome;
-      run.reason = event.reason;
-      run.endedAt = event.at;
-      run.ask = null;
-      break;
-    case "control":
-      if (event.action === "pause" && (run.state === "working" || run.state === "asking")) run.state = "pausing";
-      if (event.action === "redo" && step) {
-        // Work that came after this step was built on the old result.
-        for (const later of run.steps.slice(run.steps.indexOf(step))) Object.assign(later, blank(later), { attempt: later.attempt, worked: later.worked });
-        run.state = "working";
-        run.reason = null;
-        run.endedAt = null;
-        run.ask = null;
-      }
-      if (event.action === "skip" && run.state === "stuck") run.state = "working";
-      break;
-    case "answer":
-      run.answers[event.key] = event.choice;
-      if (run.ask?.key === event.key) {
-        run.ask = null;
-        if (run.state === "asking") run.state = "working";
-      }
-      break;
-    default:
-      if (step) applyToStep(run, step, event);
-  }
+  if (event.type === "run.paused") run.hold = "paused";
+  else if (event.type === "run.ended") {
+    run.state = event.outcome;
+    run.reason = event.reason;
+    run.endedAt = event.at;
+    run.hold = null;
+    for (const candidate of run.steps) candidate.ask = null;
+  } else if (event.type === "control") applyControl(run, step, event.action, event.note);
+  else if (step) applyToStep(run, step, event);
+  run.state = stateOf(run);
   return run;
 }
 
+/** Work that came after this step was built on its old result, so it goes too. */
+function clear(run: RunView, from: StepView): void {
+  const affected = downstream(run.steps, from.id);
+  for (const step of run.steps) if (affected.has(step.id)) Object.assign(step, emptied(step));
+}
+
+function applyControl(run: RunView, step: StepView | undefined, action: ControlAction, note: string | null): void {
+  if (action === "pause" && !isOver(run)) run.hold ??= "pausing";
+  if (action === "resume" || action === "redo") run.hold = null;
+  if (action !== "redo" || !step) return;
+  clear(run, step);
+  Object.assign(step, { again: true, repaired: false, notes: note ? [note] : [] });
+  run.rounds = {};
+  run.reason = null;
+  run.endedAt = null;
+}
+
 function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
+  const helper = "who" in event ? step.helpers.find((candidate) => candidate.who === event.who) : undefined;
   switch (event.type) {
     case "step.started":
-      Object.assign(step, blank(step), { state: "working", attempt: event.attempt, worked: step.worked, startedAt: event.at });
-      run.current = step.id;
-      run.reason = null;
+      run.handoffs += run.steps.filter((other) => step.needs.includes(other.id) && other.output).length;
+      Object.assign(step, emptied(step), { state: "working", attempt: event.attempt, failures: step.failures, notes: step.notes, startedAt: event.at });
       break;
     case "step.ended":
-      step.state = event.result;
-      step.worked ||= event.result === "ok";
-      step.reason = event.reason;
-      step.endedAt = event.at;
-      step.now = null;
-      run.ask = null;
-      if (run.state === "asking") run.state = "working";
+      for (const open of step.helpers) if (open.state === "working") Object.assign(open, { state: event.result === "ok" ? "ok" : "failed", endedAt: event.at });
+      Object.assign(step, { state: event.result, reason: event.reason, endedAt: event.at, now: null, ask: null });
+      if (event.result === "ok") Object.assign(step, { worked: true, failures: 0, notes: [] });
+      else if (event.interrupted) step.state = "todo";
+      else if (event.result === "failed") step.failures += 1;
+      break;
+    case "step.stuck":
+      Object.assign(step, { state: "stuck", reason: event.reason, ask: null, now: null });
+      break;
+    case "lead.asked":
+      Object.assign(step, { state: "consulting", reason: event.reason });
+      run.handoffs += 1;
+      break;
+    case "lead.decided":
+      run.handoffs += 1;
+      for (const lead of run.steps) if (lead.id === event.lead) lead.now = null;
+      if (event.redo) Object.assign(step, { state: "todo", failures: 0, repaired: true, notes: event.note ? [...step.notes, event.note] : step.notes });
+      break;
+    case "back": {
+      const target = run.steps.find((candidate) => candidate.id === event.to);
+      if (!target) break;
+      const pair = `${step.id}>${target.id}`;
+      run.backs.push({ from: step.id, to: target.id, note: event.note, at: event.at });
+      run.rounds[pair] = (run.rounds[pair] ?? 0) + 1;
+      run.handoffs += 1;
+      clear(run, target);
+      target.notes = [event.note];
+      break;
+    }
+    case "output":
+      step.output = { title: event.title, data: event.data, size: JSON.stringify(event.data ?? null).length, at: event.at };
+      break;
+    case "helper.started":
+      step.helpers = [
+        ...step.helpers.filter((candidate) => candidate.who !== event.who),
+        { who: event.who, title: event.title, task: event.task, state: "working", now: null, report: null, startedAt: event.at, endedAt: null },
+      ];
+      run.handoffs += 1;
+      break;
+    case "helper.ended":
+      if (!helper) break;
+      Object.assign(helper, { state: event.ok ? "ok" : "failed", report: event.report, now: null, endedAt: event.at });
+      run.handoffs += 1;
+      break;
+    case "usage":
+      step.tokens += event.tokens;
       break;
     case "activity":
-      step.now = event.text;
-      step.done = event.done;
-      step.total = event.total;
+      if (helper) helper.now = event.text;
+      else Object.assign(step, { now: event.text, done: event.done, total: event.total });
       break;
     case "file":
       step.files = [...step.files.filter((file) => file.name !== event.name), { name: event.name, title: event.title, kind: event.kind, attempt: step.attempt }];
@@ -194,9 +302,14 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
       step.checks = [...step.checks.filter((check) => check.name !== event.name), { name: event.name, result: event.result, evidence: event.evidence }];
       break;
     case "ask":
-      run.ask = { step: step.id, key: event.key, question: event.question, options: event.options };
-      if (run.state === "working") run.state = "asking";
+      step.ask = { key: event.key, question: event.question, options: event.options, at: event.at };
       break;
+    case "answer":
+      run.answers[event.key] = event.choice;
+      step.ask = null;
+      break;
+    case "message":
+      if (step.state !== "working") step.notes.push(event.text);
   }
 }
 

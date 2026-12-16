@@ -1,40 +1,62 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 
+/** What one step passes to the next. */
+export interface Input {
+  title: string | null;
+  data: unknown;
+  /** Full paths of the files it made. */
+  files: string[];
+}
+
 /** What a step's program gets as its first line on standard input. */
 export interface StepStart {
   type: "start";
+  /** "repair" asks a lead what to do about a step of its team that failed. */
+  mode: "work" | "repair";
   run: string;
   workflow: string;
   step: string;
+  title: string;
+  role: string | null;
   attempt: number;
   choice: string | null;
   /** The folder for everything this attempt makes. */
   folder: string;
   instructions: string;
   rules: string[];
-  /** Words from the operator for this step, and what went wrong in the attempt before. */
+  /** Words for this step from the operator, from its lead or from a step that sent the work back. */
   notes: string[];
   answers: Record<string, string>;
-  /** The files that the steps before this one made. */
-  earlier: Record<string, string[]>;
+  /** The results it needs, by the id of the step that made them. */
+  inputs: Record<string, Input>;
+  /** Only for "repair". */
+  about: { step: string; title: string; problem: string; instructions: string } | null;
+  /** Only for a Claude Code session. */
+  claude: { command: string[]; model: string | null; tools: string[]; shape: Record<string, unknown> | null } | null;
 }
 
 export type ToStep =
   | StepStart
   | { type: "message"; text: string }
-  | { type: "answer"; key: string; choice: string; note: string | null }
+  | { type: "answer"; key: string; choice: string }
   | { type: "pause" }
   | { type: "resume" };
 
 /** What a step's program may say, one JSON object per line. Any other line is kept as plain output. */
 export type FromStep =
-  | { type: "activity"; text: string; done: number | null; total: number | null }
-  | { type: "said"; text: string }
+  | { type: "activity"; text: string; done: number | null; total: number | null; who?: string }
+  | { type: "said"; text: string; who?: string }
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string }
   | { type: "check"; name: string; result: "pass" | "warn" | "fail"; evidence: string | null }
   | { type: "ask"; key: string; question: string; options: string[] }
+  | { type: "helper"; who: string; title: string; task: string }
+  | { type: "helper-done"; who: string; ok: boolean; report: string | null }
+  | { type: "output"; title: string; data: unknown }
+  | { type: "back"; to: string; note: string }
+  | { type: "decide"; redo: boolean; note: string | null }
+  | { type: "usage"; tokens: number; model: string | null }
   | { type: "problem"; text: string }
   | { type: "alive" }
   | { type: "paused" };
@@ -42,36 +64,54 @@ export type FromStep =
 const short = (value: unknown, max: number): string => (typeof value === "string" ? value.slice(0, max) : "");
 const number = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
-export function parseLine(line: string): FromStep {
-  const said: FromStep = { type: "said", text: line.slice(0, 2000) };
-  if (!line.startsWith("{")) return said;
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(line) as Record<string, unknown>;
-  } catch {
-    return said;
-  }
+function understand(raw: Record<string, unknown>): FromStep | null {
+  const who = short(raw.who, 60);
+  const by = who ? { who } : {};
   switch (raw.type) {
     case "activity":
-      return { type: "activity", text: short(raw.text, 160), done: number(raw.done), total: number(raw.total) };
+      return { type: "activity", text: short(raw.text, 160), done: number(raw.done), total: number(raw.total), ...by };
+    case "said":
+      return { type: "said", text: short(raw.text, 4000), ...by };
     case "reply":
     case "problem":
       return { type: raw.type, text: short(raw.text, 2000) };
     case "file":
       return { type: "file", name: short(raw.name, 100), title: short(raw.title, 80) || short(raw.name, 80) };
     case "check":
-      if (raw.result !== "pass" && raw.result !== "warn" && raw.result !== "fail") return said;
+      if (raw.result !== "pass" && raw.result !== "warn" && raw.result !== "fail") return null;
       return { type: "check", name: short(raw.name, 80), result: raw.result, evidence: short(raw.evidence, 500) || null };
     case "ask": {
       const options = Array.isArray(raw.options) ? raw.options.filter((option): option is string => typeof option === "string" && option !== "") : [];
-      if (!short(raw.key, 60) || !short(raw.question, 500) || options.length === 0) return said;
+      if (!short(raw.key, 60) || !short(raw.question, 500) || options.length === 0) return null;
       return { type: "ask", key: short(raw.key, 60), question: short(raw.question, 500), options: options.slice(0, 5).map((option) => option.slice(0, 60)) };
     }
+    case "helper":
+      return who ? { type: "helper", who, title: short(raw.title, 60) || who, task: short(raw.task, 500) } : null;
+    case "helper-done":
+      return who ? { type: "helper-done", who, ok: raw.ok !== false, report: short(raw.report, 4000) || null } : null;
+    case "output":
+      return { type: "output", title: short(raw.title, 80) || "Result", data: raw.data ?? null };
+    case "back":
+      return short(raw.to, 60) && short(raw.note, 2000) ? { type: "back", to: short(raw.to, 60), note: short(raw.note, 2000) } : null;
+    case "decide":
+      return { type: "decide", redo: raw.redo === true, note: short(raw.note, 2000) || null };
+    case "usage":
+      return { type: "usage", tokens: Math.max(0, Math.round(number(raw.tokens) ?? 0)), model: short(raw.model, 60) || null };
     case "alive":
     case "paused":
       return { type: raw.type };
     default:
-      return said;
+      return null;
+  }
+}
+
+export function parseLine(line: string): FromStep {
+  const said: FromStep = { type: "said", text: line.slice(0, 2000) };
+  if (!line.startsWith("{")) return said;
+  try {
+    return understand(JSON.parse(line) as Record<string, unknown>) ?? said;
+  } catch {
+    return said;
   }
 }
 

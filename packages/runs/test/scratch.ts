@@ -44,7 +44,7 @@ export class Bench {
     const folder = join(this.dir, "workflows", id);
     mkdirSync(folder, { recursive: true });
     for (const step of steps) writeFileSync(join(folder, `${step.id}.mjs`), `${PRELUDE}\n${step.code}\nprocess.exit(0);\n`);
-    const specs = steps.map((step) => ({ title: step.id, by: "agent", program: ["node", `${step.id}.mjs`], ...step, code: undefined }));
+    const specs = steps.map((step) => ({ title: step.id[0]?.toUpperCase() + step.id.slice(1), by: "agent", program: ["node", `${step.id}.mjs`], ...step, code: undefined }));
     writeFileSync(join(folder, "workflow.json"), JSON.stringify({ id, name: id, steps: specs, ...settings }));
     const loaded = loadWorkflows([join(this.dir, "workflows")]);
     if (loaded.problems.length > 0) throw new Error(JSON.stringify(loaded.problems));
@@ -52,6 +52,11 @@ export class Bench {
   }
 
   /** Closes everything as a crash would, and opens it again on the same files. */
+  /** The workflows as they are on disk. */
+  get all(): Workflow[] {
+    return this.workflows;
+  }
+
   restart(): void {
     this.engine.close();
     this.store.close();

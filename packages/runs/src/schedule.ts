@@ -1,5 +1,6 @@
 import { withChanges } from "./changes.js";
 import { EngineError, type Engine } from "./engine.js";
+import type { Source } from "./events.js";
 import type { Store } from "./store.js";
 import type { Workflow } from "./workflow.js";
 
@@ -21,7 +22,7 @@ const sinceKey = (workflow: string) => `since:${workflow}`;
  * in the afternoon would start at once to make up for the morning.
  */
 export function scheduledSince(store: Store, workflow: Workflow, now: Date): Date {
-  const setting = `${workflow.on} ${workflow.at}`;
+  const setting = `${workflow.on} ${workflow.at} ${workflow.after}`;
   const known = store.note(sinceKey(workflow.id));
   if (known) {
     const { setting: before, since } = JSON.parse(known) as { setting: string; since: string };
@@ -45,16 +46,27 @@ export function nextStart(store: Store, workflow: Workflow, now: Date): Date | n
   return due && !started ? due : onDay(now, workflow.at, 1);
 }
 
+/** The newest result of another workflow that this one should go on with, and hasn't yet. */
+function resultToFollow(store: Store, workflow: Workflow, now: Date): Source | null {
+  if (!workflow.on || workflow.after === null) return null;
+  const since = scheduledSince(store, workflow, now).toISOString();
+  const source = store.runs(workflow.after).find((run) => run.state === "done");
+  if (!source?.endedAt || source.endedAt < since || store.runs(workflow.id).some((run) => run.source?.run === source.id)) return null;
+  return { workflow: workflow.after, run: source.id };
+}
+
 /** Starts what is due. A start that was missed, because Coppicer was closed, is made up for on the same day. */
 export function startDue(store: Store, engine: Engine, workflows: Workflow[], now: Date): void {
   const changes = store.changes();
   for (const file of workflows) {
     const workflow = withChanges(file, changes);
     const due = dueToday(store, workflow, now);
-    if (store.note(HOLD) || !due || due > now) continue;
-    if (store.runs(workflow.id).some((run) => run.due === dayOf(now))) continue;
+    const source = resultToFollow(store, workflow, now);
+    if (store.note(HOLD)) return;
+    const late = due !== null && due <= now && !store.runs(workflow.id).some((run) => run.due === dayOf(now));
+    if (!late && !source) continue;
     try {
-      engine.start(workflow.id, { trigger: "schedule", due: dayOf(now) });
+      engine.start(workflow.id, { trigger: source ? "workflow" : "schedule", due: late ? dayOf(now) : null, source });
     } catch (error) {
       // Still busy with a run that was started by hand. The next tick tries again.
       if (!(error instanceof EngineError)) throw error;

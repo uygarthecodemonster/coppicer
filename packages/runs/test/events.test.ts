@@ -8,9 +8,10 @@ const started: EventBody = {
   trigger: "hand",
   choice: null,
   due: null,
+  source: null,
   steps: [
-    { id: "write", title: "Write", by: "agent", once: false },
-    { id: "draw", title: "Draw", by: "code", once: false },
+    { id: "write", title: "Write", role: null, by: "agent", model: null, needs: [], under: null, once: false },
+    { id: "draw", title: "Draw", role: null, by: "code", model: null, needs: ["write"], under: null, once: false },
   ],
 };
 
@@ -30,22 +31,22 @@ const ask: EventBody = { type: "ask", key: "colour", question: "Red or blue?", o
 describe("a run's view", () => {
   it("follows the steps", () => {
     const run = view(["write", begin], ["write", { type: "activity", text: "Line 2 of 4", done: 2, total: 4 }]);
-    expect(run).toMatchObject({ state: "working", current: "write" });
+    expect(run.state).toBe("working");
     expect(run.steps[0]).toMatchObject({ state: "working", now: "Line 2 of 4", done: 2, total: 4 });
     expect(run.steps[1]).toMatchObject({ state: "todo" });
   });
 
   it("asks, and goes on after the answer", () => {
-    expect(view(["write", begin], ["write", ask])).toMatchObject({ state: "asking", ask: { key: "colour" } });
-    const answered = view(["write", begin], ["write", ask], ["write", { type: "answer", key: "colour", choice: "Blue", note: null }]);
-    expect(answered).toMatchObject({ state: "working", ask: null, answers: { colour: "Blue" } });
+    expect(view(["write", begin], ["write", ask])).toMatchObject({ state: "asking", steps: [{ ask: { key: "colour" } }, { ask: null }] });
+    const answered = view(["write", begin], ["write", ask], ["write", { type: "answer", key: "colour", choice: "Blue" }]);
+    expect(answered).toMatchObject({ state: "working", steps: [{ ask: null }, {}], answers: { colour: "Blue" } });
   });
 
   it("says pausing until the pause is real", () => {
     const pause: EventBody = { type: "control", action: "pause", note: null };
     expect(view(["write", begin], [null, pause]).state).toBe("pausing");
     expect(view(["write", begin], [null, pause], [null, { type: "run.paused" }]).state).toBe("paused");
-    expect(view(["write", begin], [null, pause], [null, { type: "run.paused" }], [null, { type: "run.resumed" }]).state).toBe("working");
+    expect(view(["write", begin], [null, pause], [null, { type: "run.paused" }], [null, { type: "control", action: "resume", note: null }]).state).toBe("working");
   });
 
   it("clears the work that was built on a step that is done again", () => {
@@ -57,8 +58,23 @@ describe("a run's view", () => {
     ]);
   });
 
+  it("goes back to an earlier step with the words of the one who sent it back", () => {
+    const output: EventBody = { type: "output", title: "Text", data: ["a"] };
+    const run = view(["write", begin], ["write", output], ["write", fine], ["draw", begin], ["draw", { type: "back", to: "write", note: "Shorter" }]);
+    expect(run.steps.map((step) => step.state)).toEqual(["todo", "todo"]);
+    expect(run.steps[0]).toMatchObject({ notes: ["Shorter"], output: null, worked: true });
+    expect(run).toMatchObject({ handoffs: 2, rounds: { "draw>write": 1 }, backs: [{ from: "draw", to: "write", note: "Shorter" }] });
+  });
+
+  it("is only stuck when nothing else can go on", () => {
+    const stuck: EventBody = { type: "step.stuck", reason: "No pen" };
+    expect(view(["write", begin], ["draw", begin], ["write", stuck]).state).toBe("working");
+    expect(view(["write", begin], ["draw", begin], ["write", stuck], ["draw", ask]).state).toBe("asking");
+    expect(view(["write", begin], ["draw", begin], ["write", stuck], ["draw", fine]).state).toBe("stuck");
+  });
+
   it("keeps the reason when it is stuck", () => {
-    const run = view(["write", begin], ["write", { type: "step.ended", result: "failed", reason: "Too long" }], [null, { type: "run.stuck", reason: "Too long" }]);
-    expect(run).toMatchObject({ state: "stuck", reason: "Too long", endedAt: null });
+    const run = view(["write", begin], ["write", { type: "step.ended", result: "failed", reason: "Too long" }], ["write", { type: "step.stuck", reason: "Too long" }]);
+    expect(run).toMatchObject({ state: "stuck", endedAt: null, steps: [{ state: "stuck", reason: "Too long" }, { state: "todo" }] });
   });
 });

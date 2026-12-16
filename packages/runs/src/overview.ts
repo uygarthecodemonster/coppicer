@@ -1,24 +1,38 @@
 import { withChanges } from "./changes.js";
-import { isOver, type AskView, type RunState, type RunView, type StepView } from "./events.js";
+import { isOver, type AskView, type RunEvent, type RunState, type RunView, type StepState, type StepTitle } from "./events.js";
 import { dayOf, dueToday, HOLD, nextStart, onDay } from "./schedule.js";
 import type { Store } from "./store.js";
 import type { Workflow, WorkflowProblem } from "./workflow.js";
 
-/** Something that waits for the operator. Everything else on the page can be ignored. */
+interface At {
+  run: string;
+  workflow: string;
+  name: string;
+  step: string;
+  title: string;
+  since: string;
+}
+
+/** Something that waits for the operator. Everything else can be ignored. */
 export type Need =
-  | { kind: "stuck"; run: string; workflow: string; name: string; step: string | null; title: string | null; reason: string | null; since: string }
-  | { kind: "question"; run: string; workflow: string; name: string; ask: AskView; since: string }
-  | { kind: "late"; run: string | null; workflow: string; name: string; doneBy: string }
+  | ({ kind: "question"; ask: AskView } & At)
+  | ({ kind: "stuck"; reason: string | null } & At)
+  | { kind: "late"; run: string | null; workflow: string; name: string; doneBy: string; since: string }
   | { kind: "broken"; folder: string; message: string };
 
 export interface RunLine {
   id: string;
+  workflow: string;
   state: RunState;
   startedAt: string;
   endedAt: string | null;
-  reason: string | null;
-  now: string | null;
-  steps: StepView["state"][];
+}
+
+/** A step as a dot on the small map of its workflow. */
+export interface Node extends StepTitle {
+  state: StepState;
+  asking: boolean;
+  helpers: number;
 }
 
 export interface WorkflowLine {
@@ -26,36 +40,37 @@ export interface WorkflowLine {
   name: string;
   about: string;
   on: boolean;
+  at: string | null;
+  after: string | null;
   next: string | null;
   choices: Workflow["choices"];
-  /** The run that is open, or else the last one. */
-  run: RunLine | null;
+  /** Of the newest run, or of the file if it never ran. */
+  nodes: Node[];
+  run: (RunLine & { handoffs: number; tokens: number; now: { step: string; text: string | null } | null }) | null;
+  /** Newest first. */
+  history: RunLine[];
 }
 
 export interface Overview {
   hold: boolean;
   needs: Need[];
   workflows: WorkflowLine[];
+  /** What happened lately in all runs, newest first. */
+  feed: (RunEvent & { name: string; stepTitle: string | null; workflow: string })[];
+  /** Every run that was going on since midnight, oldest first. */
+  today: RunLine[];
+  tokensToday: number;
 }
 
-export function lineOf(run: RunView): RunLine {
-  const current = run.steps.find((step) => step.id === run.current);
-  return {
-    id: run.id,
-    state: run.state,
-    startedAt: run.startedAt,
-    endedAt: run.endedAt,
-    reason: run.reason,
-    now: current?.state === "working" ? (current.now ?? current.title) : null,
-    steps: run.steps.map((step) => step.state),
-  };
-}
+export const lineOf = ({ id, workflow, state, startedAt, endedAt }: RunView): RunLine => ({ id, workflow, state, startedAt, endedAt });
+export const tokensOf = (run: RunView): number => run.steps.reduce((sum, step) => sum + step.tokens, 0);
 
-function needOf(run: RunView): Need | null {
-  const who = { run: run.id, workflow: run.workflow, name: run.name, since: run.lastSignAt };
-  if (run.ask) return { kind: "question", ...who, ask: run.ask };
-  if (run.state !== "stuck") return null;
-  return { kind: "stuck", ...who, step: run.current, title: run.steps.find((step) => step.id === run.current)?.title ?? null, reason: run.reason };
+function needsOf(run: RunView): Need[] {
+  return run.steps.flatMap((step): Need[] => {
+    const at = { run: run.id, workflow: run.workflow, name: run.name, step: step.id, title: step.title };
+    if (step.ask) return [{ kind: "question", ...at, since: step.ask.at, ask: step.ask }];
+    return step.state === "stuck" ? [{ kind: "stuck", ...at, since: step.endedAt ?? run.lastSignAt, reason: step.reason }] : [];
+  });
 }
 
 function lateOf(store: Store, workflow: Workflow, now: Date): Need | null {
@@ -64,35 +79,59 @@ function lateOf(store: Store, workflow: Workflow, now: Date): Need | null {
   const doneBy = onDay(now, workflow.doneBy);
   if (doneBy <= due || now < doneBy) return null;
   const run = store.runs(workflow.id).find((candidate) => candidate.due === dayOf(now));
-  if (run && (isOver(run) || needOf(run))) return null;
-  return { kind: "late", run: run?.id ?? null, workflow: workflow.id, name: workflow.name, doneBy: workflow.doneBy };
+  if (run && (isOver(run) || needsOf(run).length > 0)) return null;
+  return { kind: "late", run: run?.id ?? null, workflow: workflow.id, name: workflow.name, doneBy: workflow.doneBy, since: doneBy.toISOString() };
+}
+
+const FEED = ["run.started", "run.ended", "output", "back", "helper.started", "helper.ended", "lead.asked", "lead.decided", "ask", "answer", "step.stuck", "message"];
+
+function nodesOf(workflow: Workflow, run: RunView | undefined): Node[] {
+  if (run) {
+    return run.steps.map(({ id, title, role, by, model, needs, under, once, state, ask, helpers }) => ({
+      id, title, role, by, model, needs, under, once, state, asking: ask !== null, helpers: helpers.filter((helper) => helper.state === "working").length,
+    }));
+  }
+  return workflow.steps.map(({ id, title, role, by, model, needs, under, once }) => ({ id, title, role, by, model, needs, under, once, state: "todo", asking: false, helpers: 0 }));
+}
+
+function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine {
+  const runs = store.runs(workflow.id);
+  const [run] = runs;
+  const busy = run?.steps.find((step) => step.state === "working" || step.state === "consulting");
+  const { id, name, about, on, at, after, choices } = workflow;
+  return {
+    id, name, about, on, at, after, choices,
+    next: nextStart(store, workflow, now)?.toISOString() ?? null,
+    nodes: nodesOf(workflow, run),
+    run: run ? { ...lineOf(run), handoffs: run.handoffs, tokens: tokensOf(run), now: busy ? { step: busy.title, text: busy.now } : null } : null,
+    history: runs.slice(0, 24).map(lineOf),
+  };
 }
 
 export function overview(store: Store, files: { workflows: Workflow[]; problems: WorkflowProblem[] }, now: Date): Overview {
   const changes = store.changes();
   const workflows = files.workflows.map((workflow) => withChanges(workflow, changes));
-  const needs: Need[] = [
-    ...store.openRuns().reverse().map(needOf),
-    ...workflows.map((workflow) => lateOf(store, workflow, now)),
-    ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
-  ].filter((need) => need !== null);
+  const midnight = onDay(now, "00:00").toISOString();
+  const today = store.runs().filter((run) => (run.endedAt ?? now.toISOString()) >= midnight).reverse();
   return {
     hold: store.note(HOLD) !== null,
-    needs,
-    workflows: workflows.map((workflow) => {
-      const run = store.runs(workflow.id)[0];
-      return {
-        id: workflow.id,
-        name: workflow.name,
-        about: workflow.about,
-        on: workflow.on,
-        next: nextStart(store, workflow, now)?.toISOString() ?? null,
-        choices: workflow.choices,
-        run: run ? lineOf(run) : null,
-      };
+    needs: [
+      ...store.openRuns().reverse().flatMap(needsOf),
+      ...workflows.map((workflow) => lateOf(store, workflow, now)).filter((need) => need !== null),
+      ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
+    ],
+    workflows: workflows.map((workflow) => workflowLine(store, workflow, now)),
+    feed: store.recent(FEED, 40).map((event) => {
+      const run = store.run(event.run);
+      return { ...withoutData(event), name: run?.name ?? "", workflow: run?.workflow ?? "", stepTitle: run?.steps.find((step) => step.id === event.step)?.title ?? null };
     }),
+    today: today.map(lineOf),
+    tokensToday: today.filter((run) => run.startedAt >= midnight).reduce((sum, run) => sum + tokensOf(run), 0),
   };
 }
+
+/** What agents pass on can be long, so lists leave it out. */
+export const withoutData = <Event extends RunEvent>(event: Event): Event => (event.type === "output" ? { ...event, data: null } : event);
 
 export interface RuleLine {
   id: number;
@@ -103,7 +142,7 @@ export interface RuleLine {
   step: string | null;
   stepTitle: string | null;
   undoneAt: string | null;
-  /** Finished runs since the rule began, and how many of them still went wrong at this place. */
+  /** Runs since the rule began, and how many of them still went wrong at this place. */
   runsSince: number;
   troubleSince: number;
 }
@@ -116,7 +155,7 @@ export function rules(store: Store, workflows: Workflow[]): RuleLine[] {
     .map((change) => {
       const workflow = workflows.find((candidate) => candidate.id === change.workflow);
       const since = store.runs(change.workflow ?? undefined).filter((run) => run.startedAt > change.at && (isOver(run) || run.state === "stuck"));
-      const trouble = since.filter((run) => (change.step === null ? run.state === "stuck" || run.state === "failed" : run.steps.some((step) => step.id === change.step && step.state === "failed")));
+      const trouble = since.filter((run) => run.steps.some((step) => (change.step === null || step.id === change.step) && (step.state === "stuck" || step.state === "failed")));
       return {
         id: change.id,
         at: change.at,

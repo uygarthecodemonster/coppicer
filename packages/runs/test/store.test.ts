@@ -11,7 +11,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const start = (store: Store, run: string) =>
-  store.append(run, null, { type: "run.started", workflow: "daily", name: "Daily", trigger: "hand", choice: null, due: null, steps: [{ id: "write", title: "Write", by: "agent", once: false }] });
+  store.append(run, null, { type: "run.started", workflow: "daily", name: "Daily", trigger: "hand", choice: null, due: null, source: null, steps: [{ id: "write", title: "Write", role: null, by: "agent", model: null, needs: [], under: null, once: false }] });
 
 describe("Store", () => {
   it("has the same runs after it is opened again", () => {
@@ -34,6 +34,8 @@ describe("Store", () => {
     start(store, "r1");
     for (const text of ["one", "two", "three"]) store.append("r1", "write", { type: "said", text });
     expect(store.stepEvents("r1", "write", 2)).toMatchObject([{ text: "two" }, { text: "three" }]);
+    expect(store.events("r1").map((event) => event.type)).toEqual(["run.started"]);
+    expect(store.recent(["said"], 1)).toMatchObject([{ text: "three" }]);
     store.close();
   });
 

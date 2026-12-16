@@ -44,12 +44,16 @@ export async function startApp(home: string, port: number): Promise<App> {
   const tick = () => startDue(store, engine, files().workflows, new Date());
   tick();
   const clock = setInterval(tick, TICK_MS);
+  // Another workflow may be waiting for this one's result.
+  store.listen((event) => event?.type === "run.ended" && setImmediate(() => !closed && tick()));
 
+  let closed = false;
   return {
     port: actual,
     store,
     engine,
     close: async () => {
+      closed = true;
       clearInterval(clock);
       engine.close();
       server.closeAllConnections();
