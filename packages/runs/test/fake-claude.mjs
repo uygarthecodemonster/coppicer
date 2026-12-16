@@ -26,5 +26,7 @@ createInterface({ input: process.stdin })
       modelUsage: { [valueOf("--model")]: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 5, cacheReadInputTokens: 900 } },
       ...(text.includes("send it back") ? { structured_output: { back: { to: "write", note: "Shorter" } } } : { structured_output: { facts: ["a"] } }),
     });
+    // The real one often has a word to add after its result, and then waits.
+    write({ type: "system", subtype: "task_summary", detail: null });
   })
   .on("close", () => process.exit(0));

@@ -174,13 +174,14 @@ async function main() {
   let result = null;
   let closing = null;
   createInterface({ input: session.stdout }).on("line", (line) => {
-    clearTimeout(closing);
     let message;
     try {
       message = JSON.parse(line);
     } catch {
       return;
     }
+    // It goes on working. What else comes after a result, such as a summary, is no reason to stay open.
+    if (message.type === "assistant" || message.subtype === "init") clearTimeout(closing);
     const shown = translate(message, helpers);
     for (const each of shown) say(each);
     if (shown.length === 0) say({ type: "alive" });
