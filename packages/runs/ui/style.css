@@ -1,4 +1,4 @@
-@font-face { font-family: "Geist"; font-weight: 100 900; src: url("fonts/geist-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 300 700; src: url("fonts/space-grotesk-wght.woff") format("woff"); }
 @font-face { font-family: "Geist Mono"; font-weight: 100 900; src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); }
 
 /* Amber means one thing only: it needs the operator. Coral: it went wrong. Ice: it moves right now. Moss: it's done. */
@@ -28,7 +28,7 @@
   --make: oklch(0.74 0.16 345);
   --run: oklch(0.85 0.17 125);
   --think: oklch(0.93 0.012 210);
-  --sans: "Geist", "Segoe UI", sans-serif;
+  --sans: "Space Grotesk", "Segoe UI", sans-serif;
   --mono: "Geist Mono", Consolas, monospace;
   --shadow: 0 1px 0 oklch(1 0 0 / 0.06) inset, 0 18px 50px -18px oklch(0 0 0 / 0.75);
   /* A spring, as a curve: fast away, a little too far, and back. */
