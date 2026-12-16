@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { overview } from "../src/overview.js";
+import { HOLD, nextStart, startDue } from "../src/schedule.js";
+import { loadWorkflows, type Workflow } from "../src/workflow.js";
+import { join } from "node:path";
+import { Bench } from "./scratch.js";
+
+let bench: Bench;
+let workflows: Workflow[];
+const at = (day: number, time: string) => new Date(`2026-12-${day}T${time}:00`);
+
+beforeEach(() => {
+  bench = new Bench();
+  bench.workflow("daily", [{ id: "write", code: "" }], { at: "07:30", doneBy: "09:00" });
+  workflows = loadWorkflows([join(bench.dir, "workflows")]).workflows;
+});
+afterEach(() => bench.clean());
+
+const tick = (now: Date) => {
+  startDue(bench.store, bench.engine, workflows, now);
+  return bench.store.runs("daily").length;
+};
+const only = () => workflows[0] as Workflow;
+
+describe("the schedule", () => {
+  it("starts once a day, at the time or later", async () => {
+    expect(tick(at(16, "07:00"))).toBe(0);
+    expect(tick(at(16, "07:30"))).toBe(1);
+    const run = bench.store.runs("daily")[0];
+    await bench.state(run?.id ?? "", "done");
+    expect(run).toMatchObject({ trigger: "schedule", due: "2026-12-16" });
+    expect(tick(at(16, "07:31"))).toBe(1);
+    expect(tick(at(17, "06:00"))).toBe(1);
+    // Coppicer was closed at half past seven, so it starts late.
+    expect(tick(at(17, "11:00"))).toBe(2);
+  });
+
+  it("doesn't make up for a morning before the workflow existed or before its time was set", () => {
+    expect(tick(at(16, "15:00"))).toBe(0);
+    bench.store.addChange({ workflow: "daily", step: null, field: "at", value: "06:00" });
+    expect(tick(at(16, "16:00"))).toBe(0);
+    expect(tick(at(17, "06:00"))).toBe(1);
+  });
+
+  it("starts nothing while everything is on hold or the workflow is off", () => {
+    tick(at(16, "07:00"));
+    bench.store.setNote(HOLD, "yes");
+    expect(tick(at(16, "07:30"))).toBe(0);
+    bench.store.setNote(HOLD, null);
+    bench.store.addChange({ workflow: "daily", step: null, field: "on", value: false });
+    expect(tick(at(16, "07:31"))).toBe(0);
+  });
+
+  it("knows the next start", () => {
+    expect(nextStart(bench.store, only(), at(16, "07:00"))).toEqual(at(16, "07:30"));
+    expect(tick(at(16, "07:30"))).toBe(1);
+    expect(nextStart(bench.store, only(), at(16, "07:31"))).toEqual(at(17, "07:30"));
+  });
+});
+
+describe("what needs the operator", () => {
+  const needs = (now: Date) => overview(bench.store, { workflows, problems: [] }, now).needs.map((need) => need.kind);
+
+  it("says when today's result is missing, whatever the reason", () => {
+    tick(at(16, "07:00"));
+    expect(needs(at(16, "08:59"))).toEqual([]);
+    expect(needs(at(16, "09:00"))).toEqual(["late"]);
+    bench.store.setNote(HOLD, "yes");
+    expect(needs(at(16, "09:00"))).toEqual([]);
+  });
+
+  it("is quiet when the work is done", async () => {
+    tick(at(16, "07:00"));
+    tick(at(16, "07:30"));
+    await bench.state(bench.store.runs("daily")[0]?.id ?? "", "done");
+    expect(needs(at(16, "09:00"))).toEqual([]);
+  });
+
+  it("shows a workflow file that can't be read", () => {
+    const result = overview(bench.store, { workflows, problems: [{ folder: "film", message: "No steps." }] }, at(16, "05:00"));
+    expect(result.needs).toEqual([{ kind: "broken", folder: "film", message: "No steps." }]);
+    expect(result.workflows).toHaveLength(1);
+  });
+});
