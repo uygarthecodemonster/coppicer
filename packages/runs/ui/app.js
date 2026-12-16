@@ -1,8 +1,11 @@
+import { everywhere, found, sayings } from "./commands.js";
 import { put } from "./html.js";
 import { operations } from "./operations.js";
 import { top } from "./parts.js";
 import { fileUrl, neverRan, room } from "./room.js";
 import * as sheets from "./sheets.js";
+import { lightHome, still } from "./sky.js";
+import { small } from "./small.js";
 import { arrange, fit, stageSize, traffic, zoomBy } from "./stage.js";
 import { scaleOf } from "./timeline.js";
 import { between, clock, repairNote } from "./words.js";
@@ -11,9 +14,12 @@ const page = document.getElementById("page");
 const bar = document.getElementById("top");
 const notice = document.getElementById("notice");
 const dialog = document.getElementById("dialog");
+const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { lens: "flow", tab: null, at: null, playing: null };
+const look = { lens: "flow", deep: window.localStorage.getItem("deep") !== "no", follow: window.localStorage.getItem("follow") !== "no", tab: null, at: null, playing: null };
+/** The window that stays on top, while it is open. */
+let mini = null;
 /** The run on the screen, for the parts that move by themselves. */
 let shown = null;
 
@@ -89,7 +95,7 @@ async function load() {
   const home = await call("home");
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
-    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home) };
+    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home), lights: true };
     if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
@@ -99,12 +105,12 @@ async function load() {
     if (area === "r" && id) return runPage(home, id, null, more);
     return { title: "Coppicer", crumbs: [], content: sheets.missing };
   })();
-  return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area }) };
+  return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area, small: { can: "documentPictureInPicture" in window, open: mini !== null } }) };
 }
 
 let round = 0;
 let silent = false;
-let needs = [];
+let known = null;
 
 /** A log that was read to its end stays at its end. */
 function stickToEnd(work) {
@@ -135,15 +141,38 @@ async function refresh({ fresh = false } = {}) {
   silent = false;
   document.body.classList.remove("silent");
   document.title = next.title;
-  needs = next.home?.needs ?? [];
+  const left = shown?.run.workflow;
+  known = next.home ?? null;
   shown = next.run ?? null;
-  put(bar, next.top);
-  stickToEnd(() => {
-    if (fresh) page.replaceChildren();
-    put(page, next.content);
+  const paint = () => {
+    put(bar, next.top);
+    stickToEnd(() => {
+      if (fresh) page.replaceChildren();
+      put(page, next.content);
+      // The map can only be laid out well once the page knows how much room there is.
+      if (fresh && shown) put(page, room({ ...shown, size: stageSize() }));
+      arrange();
+    });
+    if (next.lights) lightHome();
+    traffic(look.at ? null : (shown?.run ?? null));
+  };
+  if (fresh) await flyTo(paint, shown?.run.workflow ?? left);
+  else paint();
+  if (mini) put(mini.document.body, small(known));
+}
+
+/** From one page to the next: the small map of a workflow grows into its big one, and back. */
+async function flyTo(paint, workflow) {
+  if (!document.startViewTransition || still.matches || document.hidden) return paint();
+  const mark = (on) => page.querySelector(`.strip[data-key="${CSS.escape(workflow ?? "")}"]`)?.classList.toggle("same", on);
+  mark(true);
+  const flight = document.startViewTransition(() => {
+    paint();
+    mark(true);
   });
-  arrange();
-  traffic(look.at ? null : (shown?.run ?? null));
+  flight.ready.catch(() => undefined);
+  flight.finished.catch(() => undefined).then(() => mark(false));
+  await flight.updateCallbackDone;
 }
 
 /** Many changes at once become one refresh, and the last one is never missed. */
@@ -225,6 +254,13 @@ function openDialog(content) {
   if (!dialog.open) dialog.showModal();
 }
 
+/** The whole map, or close to the work. */
+function camera(follow) {
+  look.follow = follow;
+  window.localStorage.setItem("follow", follow ? "yes" : "no");
+  fit();
+}
+
 const control = (run, action, more) => call(`runs/${run}/control`, { action, ...more });
 
 async function stepOf({ run: runId, step: stepId }) {
@@ -233,17 +269,35 @@ async function stepOf({ run: runId, step: stepId }) {
 }
 
 const actions = {
-  close: () => dialog.close(),
+  cancel: () => dialog.close(),
   keys: () => openDialog(sheets.keysDialog),
+  go: ({ path }) => go(path),
   lens: ({ lens }) => void (look.lens = lens),
+  deep() {
+    look.deep = !look.deep;
+    window.localStorage.setItem("deep", look.deep ? "yes" : "no");
+  },
+  find: openFinder,
+  small: openSmall,
+  show({ path }) {
+    window.focus();
+    return go(path);
+  },
+  tell: ({ run, step, text }) => control(run, "message", { step, text }),
+  async rule({ workflow, text }) {
+    await call("changes", { workflow: workflow ?? null, field: "rule", value: text });
+    tell("Saved as a rule. You can take it back under Rules.");
+  },
   tab: ({ tab }) => void (look.tab = tab),
   zoom: ({ by }) => zoomBy(Number(by)),
-  fit,
+  fit: () => camera(false),
+  close: () => camera(true),
   play,
   now: backToNow,
   follow: () => go(`/r/${shown.run.id}`),
   message: () => page.querySelector(".say input")?.focus(),
   "next-need": () => {
+    const needs = known?.needs ?? [];
     const at = needs.findIndex((need) => need.run && location.pathname === `/r/${need.run}/${need.step}`);
     const next = needs.slice(at + 1).find((need) => need.run) ?? needs.find((need) => need.run);
     return go(next ? `/r/${next.run}/${next.step ?? ""}` : "/");
@@ -315,9 +369,84 @@ async function act(work) {
   await changed();
 }
 
-document.addEventListener("click", (event) => {
+// The command bar.
+
+const PRIMARY = { "Needs you": 0, "This page": 1 };
+const finding = { all: [], list: [], at: 0 };
+
+/** Every button that can be pressed now is a command too, so the bar never offers what the page doesn't. */
+const onPage = () => [...page.querySelectorAll("button[data-do][data-hot]:not(:disabled)")].filter((item) => item.offsetParent && !item.matches('[role="tab"], .on:not([data-do="deep"])') && !["zoom", "answer"].includes(item.dataset.do))
+  .map((item) => ({ group: "This page", label: item.title || item.querySelector("span, b")?.textContent || item.firstChild.textContent, hint: shown?.run.name ?? "", hot: item.dataset.hot, sign: item.dataset.sign, data: { ...item.dataset } }));
+
+function showFound(at = 0) {
+  const text = document.getElementById("bar-text");
+  const list = document.getElementById("bar-list");
+  const said = sayings(text.value, shown);
+  const hits = found(finding.all, text.value);
+  // Whoever types a sentence wants to say something. Whoever types a word is looking for something.
+  finding.list = [...hits.slice(0, text.value ? 8 : 60), ...said];
+  finding.at = (at + finding.list.length) % Math.max(1, finding.list.length);
+  put(list, sheets.barList(finding.list, finding.at));
+  text.setAttribute("aria-activedescendant", `bar-${finding.at}`);
+  list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+}
+
+function openFinder() {
+  if (!known) return;
+  finding.all = [...everywhere(known), ...onPage()].sort((a, b) => (PRIMARY[a.group] ?? 2) - (PRIMARY[b.group] ?? 2));
+  finder.replaceChildren();
+  put(finder, sheets.barDialog);
+  finder.showModal();
+  showFound();
+}
+
+function pick(index) {
+  const command = finding.list[index];
+  if (!command) return;
+  finder.close();
+  act(() => actions[command.data.do](command.data));
+}
+
+finder.addEventListener("input", () => showFound());
+finder.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-pick]");
+  if (item) pick(Number(item.dataset.pick));
+  else if (event.target === finder) finder.close();
+});
+finder.addEventListener("keydown", (event) => {
+  const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (by) showFound(finding.at + by);
+  else if (event.key === "Enter" && !event.isComposing) pick(finding.at);
+  else return;
+  event.preventDefault();
+});
+
+// The small window is a page of its own, so it needs its own ears and its own clock.
+
+async function openSmall() {
+  if (mini) return mini.close();
+  mini = await window.documentPictureInPicture.requestWindow({ width: 372, height: 300 });
+  const style = mini.document.createElement("link");
+  Object.assign(style, { rel: "stylesheet", href: new URL("/style.css", location.href).href });
+  mini.document.head.append(style);
+  mini.document.title = "Coppicer";
+  mini.document.body.className = "mini";
+  mini.document.addEventListener("click", pressed);
+  mini.setInterval(() => tickClocks(mini.document), 1000);
+  mini.addEventListener("pagehide", () => {
+    mini = null;
+    changed();
+  });
+}
+
+function pressed(event) {
   const button = event.target.closest("button[data-do]");
-  if (button) return void act(() => actions[button.dataset.do]({ ...button.dataset }));
+  if (button) act(() => actions[button.dataset.do]({ ...button.dataset }));
+  return button !== null;
+}
+
+document.addEventListener("click", (event) => {
+  if (pressed(event)) return;
   const link = event.target.closest("a[href^='/']:not([target])");
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
@@ -340,6 +469,13 @@ function walk(by) {
 }
 
 document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (finder.open) finder.close();
+    else if (!dialog.open) openFinder();
+    return;
+  }
+  if (finder.open) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.matches("input:not([type=radio]), textarea, select")) {
     if (event.key === "Escape") event.target.blur();
@@ -347,12 +483,13 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.target.matches("button, a, summary") && (event.key === " " || event.key === "Enter")) return;
   const place = dialog.open ? dialog : document;
-  const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  const target = [...place.querySelectorAll("[data-hot]")].find((item) => item.dataset.hot === pressed && !item.disabled && item.offsetParent);
+  const hit = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const target = [...place.querySelectorAll("[data-hot]")].find((item) => item.dataset.hot === hit && !item.disabled && item.offsetParent);
   if (target) {
     event.preventDefault();
     target.click();
-  } else if (!dialog.open && (pressed === "j" || pressed === "k")) walk(pressed === "j" ? 1 : -1);
+  } else if (!dialog.open && hit === "?") actions.keys();
+  else if (!dialog.open && (hit === "j" || hit === "k")) walk(hit === "j" ? 1 : -1);
 });
 
 window.addEventListener("popstate", () => {
@@ -370,14 +507,13 @@ if (code) {
   history.replaceState(null, "", location.pathname);
   await call("session", { code }).catch(() => undefined);
 }
-await refresh();
-// The map can only be drawn to fit after the page knows how big it is.
-if (shown) await changed();
+await refresh({ fresh: true });
 new EventSource("/api/live").addEventListener("message", changed);
-setInterval(() => {
-  for (const item of document.querySelectorAll("[data-since]")) item.textContent = between(item.dataset.since, look.at ?? undefined);
-  for (const item of document.querySelectorAll("[data-clock]")) item.textContent = clock(new Date(), true);
-}, 1000);
+function tickClocks(place) {
+  for (const item of place.querySelectorAll("[data-since]")) item.textContent = between(item.dataset.since, look.at ?? undefined);
+  for (const item of place.querySelectorAll("[data-clock]")) item.textContent = clock(new Date(), true);
+}
+setInterval(() => tickClocks(document), 1000);
 // Without news only the times change, but a closed Coppicer must show quickly.
 setInterval(changed, 15_000);
 setInterval(() => silent && changed(), 3000);

@@ -3,7 +3,7 @@ import { data } from "./data.js";
 import { html } from "./html.js";
 import { icon } from "./icons.js";
 import { UNIT, bestFlow, crewOf, returnPath, tree, unitHeight } from "./layout.js";
-import { button, isOpen, key, meter, running, sign } from "./parts.js";
+import { button, isOpen, key, meter, running, sign, wireKind } from "./parts.js";
 import { scaleOf, timeline } from "./timeline.js";
 import { between, clock, count, eventLine, nextLine, runState, short, size, speaker, unitLine, unitState, when } from "./words.js";
 
@@ -16,62 +16,73 @@ function progress({ done, total, state }) {
   return html`<span class="cells" aria-hidden="true">${Array.from({ length: cells }, (_, index) => html`<i class="${index < Math.round((done / total) * cells) && "full"}"></i>`)}</span>`;
 }
 
+/** How high an agent stands when the map leans: whoever does something, or needs something, is closer to the eye. */
+const RISE = { working: 70, paused: 70, consulting: 85, asking: 100, stuck: 100, failed: 60, ok: 16, todo: 4, skipped: 4 };
+const STOREY = 120;
+
 /** One agent on the map. */
-function unit(step, run, { x, y, width, height }, chosen) {
+function unit(step, run, { x, y, z, width, height }, chosen) {
   const state = unitState(step, run);
   const crew = crewOf(step);
-  return html`<a class="unit ${state.kind} ${chosen && "chosen"}" data-key="${step.id}" data-nav data-x="${x}" data-y="${y}" data-w="${width}" data-h="${height}" href="/r/${run.id}/${step.id}" draggable="false" ${chosen && html`aria-current="true"`}>
-    <span class="tag">${step.model ?? (step.by === "agent" ? "agent" : "code")}</span>
-    <span class="name">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<b>${step.title}</b><em>${state.label}</em></span>
-    <span class="role">${step.role ?? ""}</span>
+  return html`<a class="unit ${state.kind} ${chosen && "chosen"}" data-kind="${state.kind}" data-key="${step.id}" data-nav data-x="${x}" data-y="${y}" data-z="${z}" data-w="${width}" data-h="${height}" href="/r/${run.id}/${step.id}" draggable="false" ${chosen && html`aria-current="true"`}>
+    <span class="name">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<b>${step.title}</b></span>
+    <span class="what"><em data-key="${state.label}">${state.label}</em><span class="role">${step.role ?? ""}</span></span>
     <span class="doing">${unitLine(step, run)}</span>
-    <span class="foot">${progress(step) ?? (step.output ? html`<span class="passed">${icon("database", 12)}${size(step.output.size)}</span>` : html`<span></span>`)}<span>${step.attempt > 1 && `try ${step.attempt} `}${step.startedAt && running(step.startedAt, step.endedAt)}</span></span>
+    <span class="foot">${progress(step) ?? (step.output ? html`<span class="passed">${icon("database", 12)}${size(step.output.size)}</span>` : html`<span>${step.model ?? (step.by === "agent" ? "agent" : "code")}</span>`)}<span>${step.attempt > 1 && `try ${step.attempt} `}${step.startedAt && running(step.startedAt, step.endedAt)}</span></span>
     ${step.helpers.length > 0 && html`<span class="crew">${crew.map((helper) => html`<span class="${helper.state}" data-key="${helper.who}"><i></i><b>${helper.title}</b> ${helper.state === "working" ? (helper.now ?? helper.task) : "reported back"}</span>`)}${step.helpers.length > crew.length && html`<span><i></i>${step.helpers.length - crew.length} more</span>`}</span>`}</a>`;
 }
+
+/** A wire says who passes on how much to whom. The light reads it from here. */
+const wire = ({ from, to, path }, name, kind, chosen, { size: much, title } = {}) =>
+  html`<path class="wire ${kind}" data-wire="${name}" data-from="${from}" data-to="${to}" data-kind="${kind}" ${much && html`data-size="${much}"`} ${(chosen === from || chosen === to) && html`data-chosen`} d="${path}">${title && html`<title>${title}</title>`}</path>`;
 
 function flowMap(run, chosen, room) {
   const layout = bestFlow(run.steps, room.width, room.height, UNIT, unitHeight);
   const steps = new Map(run.steps.map((step) => [step.id, step]));
-  const wires = layout.wires.map(({ from, to, path }) => {
-    const passed = steps.get(from).output !== null || steps.get(from).state === "ok";
-    const live = passed && steps.get(to).state === "working";
-    const near = chosen === from || chosen === to;
-    return html`<path class="wire ${passed && "passed"} ${live && "live"} ${near && "near"}" data-wire="${from}>${to}" d="${path}"></path>`;
+  const wires = layout.wires.map((line) => {
+    const source = steps.get(line.from);
+    return wire(line, `${line.from}>${line.to}`, wireKind(source.output ? "ok" : source.state, steps.get(line.to).state), chosen, { size: source.output?.size });
   });
   const pairs = Map.groupBy(run.backs, ({ from, to }) => `${from}>${to}`);
   const backs = [...pairs].map(([pair, list]) => {
     const [{ from, to }] = list;
     const path = returnPath(layout, from, to);
-    return path && html`<path class="wire back" data-wire="${pair}" d="${path}"><title>Sent back ${count(list.length, "time")}</title></path>`;
+    return path && wire({ from, to, path }, pair, "back", chosen, { title: `Sent back ${count(list.length, "time")}` });
   });
-  return { layout, wires: [...wires, ...backs], labels: [] };
+  return { width: layout.width, height: layout.height, place: new Map(layout.nodes.map((node) => [node.id, { ...node, z: RISE[unitState(steps.get(node.id), run).kind] ?? 0 }])), wires: [...wires, ...backs], labels: [] };
 }
 
 function teamMap(run, chosen) {
   const layout = tree(run.steps);
   const steps = new Map(run.steps.map((step) => [step.id, step]));
-  const wires = layout.wires.map(({ from, to, path }) => {
-    const { state } = steps.get(to);
-    return html`<path class="wire command ${state !== "todo" && "passed"} ${state === "consulting" && "back"} ${state === "working" && "busy"} ${(chosen === from || chosen === to) && "near"}" data-wire="${from}/${to}" d="${path}"></path>`;
+  const heightOf = (level) => (layout.levels.length - level) * STOREY;
+  const wires = layout.wires.map((line) => {
+    const { state } = steps.get(line.to);
+    return wire(line, `${line.from}/${line.to}`, { todo: "todo", consulting: "back", working: "live" }[state] ?? "passed", chosen);
   });
   const you = layout.nodes.find(({ id }) => id === "you");
   const labels = [
-    html`<p class="you" data-key="you" data-x="${you.x}" data-y="${you.y}" data-w="${you.width}" data-h="${you.height}">${icon("target", 18)}<b>You</b><em>${run.steps.some((step) => step.ask || step.state === "stuck") ? "asked" : "not needed"}</em></p>`,
-    ...layout.levels.slice(1).map((level, index) => html`<p class="level" data-key="level-${index}" data-x="10" data-y="${level.top}">Level ${index + 1}</p>`),
+    html`<p class="you" data-key="you" data-x="${you.x}" data-y="${you.y}" data-z="${heightOf(0)}" data-w="${you.width}" data-h="${you.height}">${icon("target", 18)}<b>You</b><em>${run.steps.some((step) => step.ask || step.state === "stuck") ? "asked" : "not needed"}</em></p>`,
+    ...layout.levels.slice(1).map((level, index) => html`<p class="level" data-key="level-${index}" data-x="10" data-y="${level.top}" data-z="${heightOf(index + 1)}">Level ${index + 1}</p>`),
   ];
-  return { layout, wires, labels };
+  return { width: layout.width, height: layout.height, place: new Map(layout.nodes.map((node) => [node.id, { ...node, z: heightOf(node.level) }])), wires, labels };
 }
 
-function stage(run, chosen, lens, room) {
-  const { layout, wires, labels } = lens === "team" ? teamMap(run, chosen) : flowMap(run, chosen, room);
-  const place = new Map(layout.nodes.map((node) => [node.id, node]));
-  return html`<section class="stage" aria-label="The agents of this run" data-width="${layout.width}" data-height="${layout.height}">
-    <div class="world" data-key="${run.id}-${lens}"><svg class="wires" width="${layout.width}" height="${layout.height}" aria-hidden="true">${wires}</svg>
-      ${labels}${run.steps.map((step) => unit(step, run, place.get(step.id), step.id === chosen))}</div>
-    <div class="lens row">${button("lens", "Flow of work", { kind: lens === "flow" ? "on" : "", sign: "workflow", hot: "f", lens: "flow" })}${button("lens", "Chain of command", { kind: lens === "team" ? "on" : "", sign: "network", hot: "c", lens: "team" })}</div>
-    <div class="zoom row">${button("zoom", "", { sign: "minus", hot: "-", by: "0.8" })}<output class="scale"></output>${button("zoom", "", { sign: "plus", hot: "+", by: "1.25" })}${button("fit", "Fit", { sign: "maximize-2", hot: "0" })}</div>
-    <ul class="legend"><li class="passed">result passed on</li><li class="live">being used now</li><li class="back">sent back</li></ul>
-  </section>`;
+const EDGE = 9;
+function stage(run, chosen, { lens, deep, follow, pinned }, room) {
+  const { width, height, place, wires, labels } = lens === "team" ? teamMap(run, chosen) : flowMap(run, chosen, room);
+  const at = place.get(chosen);
+  return html`<section class="stage ${deep && "deep"}" aria-label="The agents of this run" data-run="${run.id}" data-lens="${lens}" data-width="${width}" data-height="${height}" ${follow && html`data-follow`} ${pinned && html`data-pinned="${chosen}"`}>
+    <div class="sky" data-own></div>
+    <div class="world"><svg class="wires" width="${width}" height="${height}" aria-hidden="true">${wires}</svg>
+      ${labels}<i class="frame" data-key="frame" data-x="${at.x - EDGE}" data-y="${at.y - EDGE}" data-z="${at.z}" data-w="${at.width + 2 * EDGE}" data-h="${at.height + 2 * EDGE}"></i>
+      ${run.steps.map((step) => unit(step, run, place.get(step.id), step.id === chosen))}<div class="parcels" data-own></div></div>
+  </section>
+  <div class="free">
+    <div class="switch lens">${button("lens", "Flow of work", { kind: lens === "flow" ? "on" : "", sign: "workflow", hot: "f", lens: "flow" })}${button("lens", "Chain of command", { kind: lens === "team" ? "on" : "", sign: "network", hot: "c", lens: "team" })}</div>
+    <div class="switch zoom">${button("deep", "3D", { tip: "See the map in 3D", kind: deep ? "on" : "", sign: "box", hot: "3" })}${button("zoom", "", { tip: "Zoom out", sign: "minus", hot: "-", by: "0.8" })}<output class="scale"></output>${button("zoom", "", { tip: "Zoom in", sign: "plus", hot: "+", by: "1.25" })}${button("fit", "Whole map", { kind: follow ? "" : "on", hot: "0" })}${button("close", "Follow", { tip: "Follow the work with the camera", kind: follow ? "on" : "", sign: "eye", hot: "g" })}</div>
+    <ul class="legend"><li class="passed">passed on</li><li class="live">in use now</li><li class="back">sent back</li></ul>
+  </div>`;
 }
 
 export const fileUrl = (runId, stepId, file) => `/api/runs/${runId}/files/${stepId}/${file.attempt}/${file.name}`;
@@ -139,12 +150,12 @@ function inspector(view) {
   const { run, step, log, tab, past, pinned } = view;
   const state = unitState(step, run);
   const lead = run.steps.find(({ id }) => id === step.under);
-  return html`<aside class="side" data-key="${run.id}-${step.id}">
+  return html`<aside class="side glass" data-key="${run.id}-${step.id}">
     <header class="${state.kind}">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<div><h2>${step.title}</h2><p>${step.role}${lead && html`, answers to <a href="/r/${run.id}/${lead.id}">${lead.title}</a>`}</p></div>
       <em>${state.label}</em></header>
     <dl class="meters">${meter("Try", step.attempt || "-")}${meter("Time", step.startedAt ? running(step.startedAt, step.endedAt) : "-")}${meter("Helpers", step.helpers.length)}${meter("Tokens", short(step.tokens))}</dl>
     ${attention(run, step, past)}
-    <nav class="tabs" role="tablist">${TABS.map(([id, label, hot]) => html`<button type="button" role="tab" data-do="tab" data-tab="${id}" data-hot="${hot}" aria-selected="${id === tab}">${label}${key(hot)}</button>`)}</nav>
+    <nav class="switch tabs" role="tablist">${TABS.map(([id, label, hot]) => html`<button type="button" role="tab" data-do="tab" data-tab="${id}" data-hot="${hot}" aria-selected="${id === tab}" class="${id === tab && "on"}">${label}${key(hot)}</button>`)}</nav>
     ${tabs[tab]({ ...view, log })}
     ${!past && isOpen(run) && step.state === "working" && step.by === "agent" && html`<form class="say" data-do="message" data-run="${run.id}" data-step="${step.id}"><input name="text" autocomplete="off" maxlength="1000" placeholder="Tell ${step.title} something" aria-label="Tell ${step.title} something"><button>${icon("send")}</button></form>`}
     ${!past && commands(run, step)}
@@ -163,29 +174,29 @@ function head({ run, runs, workflow, tokens, past, latest, at }) {
   const everyone = run.steps.reduce((sum, step) => sum + 1 + step.helpers.length, 0);
   const resting = run.state === "paused" || run.state === "pausing";
   const choice = workflow?.choices.find(({ id }) => id === run.choice)?.title;
-  return html`<header class="head ${run.state}">
+  return html`<header class="head glass ${run.state}">
     <div class="who"><p class="state">${isOpen(run) && !past && html`<i class="pulse"></i>`}${past ? "Looking back" : runState(run.state)}</p><h1>${workflow?.name ?? run.name}</h1>
       <p class="run">${run.id}</p><p>${when(run.startedAt)}, ${{ hand: "started by you", schedule: "on schedule", workflow: "after another workflow" }[run.trigger]}${choice && `, "${choice}"`}</p></div>
-    <dl class="meters">${meter("Steps", done, { of: run.steps.length, part: done / run.steps.length })}${meter("Agents at work", live, { of: everyone, part: live / everyone })}${meter("Time", past ? between(run.startedAt, at) : running(run.startedAt, run.endedAt))}${meter("Hand-offs", run.handoffs)}${meter("Sent back", run.backs.length, { kind: run.backs.length > 0 ? "warm" : "" })}${meter("Tokens", short(tokens))}</dl>
+    <dl class="meters">${meter("Steps", done, { of: run.steps.length, part: done / run.steps.length })}${meter("Time", past ? between(run.startedAt, at) : running(run.startedAt, run.endedAt))}${run.backs.length > 0 && meter("Sent back", run.backs.length, { kind: "warm" })}${meter("Agents at work", live, { of: everyone, part: live / everyone })}${meter("Hand-offs", run.handoffs)}${tokens > 0 && meter("Tokens", short(tokens))}</dl>
     <div class="row">${!past && isOpen(run) && run.state !== "stuck" && button(resting ? "resume" : "pause", resting ? "Go on" : "Pause", { kind: "main", sign: resting ? "play" : "pause", hot: "p", run: run.id })}
       ${!past && isOpen(run) && button("stop", "Stop", { kind: "danger", sign: "power", hot: "x", run: run.id })}
       ${!isOpen(run) && latest && workflow && button(workflow.choices.length > 0 ? "choose" : "start", "Start again", { kind: "main", sign: "play", hot: "s", workflow: workflow.id })}
       ${!latest && html`<a class="button" href="/w/${run.workflow}">Newest run</a>`}
-      ${otherRuns(runs, run.id)}${workflow && html`<a class="button" href="/w/${workflow.id}/settings">Settings</a>`}</div></header>`;
+      ${otherRuns(runs, run.id)}${workflow && html`<a class="button" href="/w/${workflow.id}/settings" aria-label="Settings" title="Settings">${icon("sliders")}</a>`}</div></header>`;
 }
 
 function time({ run, history, endedAt, at, step, playing }) {
   const to = endedAt ?? new Date().toISOString();
   const scale = scaleOf(history.spans, run.startedAt, to);
-  return html`<section class="time" data-from="${run.startedAt}" data-to="${to}"><header><h2>Time</h2>
+  return html`<section class="time glass" data-from="${run.startedAt}" data-to="${to}"><header><h2>Time</h2>
       ${button("play", playing ? "Stop" : "Play it again", { sign: playing ? "pause" : "play", hot: "t" })}
       ${at ? html`<b class="back-then">${between(run.startedAt, at)} of ${between(run.startedAt, to)}</b>${button("now", "Back to now", { kind: "main", sign: "activity", hot: "n" })}` : html`<p>Drag over the lanes to look back</p>`}</header>
     <div class="lanes-box">${timeline({ steps: run.steps, history, from: run.startedAt, to, at, selected: step?.id, scale, narrow: window.innerWidth < 700 })}</div></section>`;
 }
 
 export function room(view) {
-  const { run, step, lens, size: space } = view;
-  return html`<div class="room ${view.past && "past"}">${head(view)}${stage(run, step.id, lens, space)}${inspector(view)}${time(view)}</div>`;
+  const { run, step, size: space } = view;
+  return html`<div class="room ${view.past && "past"}">${stage(run, step.id, view, space)}${head(view)}${inspector(view)}${time(view)}</div>`;
 }
 
 export const neverRan = (workflow, next, name) => html`<div class="sheet"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>

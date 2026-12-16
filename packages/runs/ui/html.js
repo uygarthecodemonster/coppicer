@@ -1,6 +1,6 @@
 // A few lines instead of a framework: templates that escape everything, and an
 // update that changes only what is different, so that open sections, scroll
-// positions and half-typed words survive it.
+// positions, half-typed words and things on their way survive it.
 
 class Safe {
   constructor(text) {
@@ -30,6 +30,8 @@ function update(old, fresh) {
   const kept = (name) => name === "style" || (name === "open" && old.nodeName === "DETAILS");
   for (const { name } of [...old.attributes]) if (!fresh.hasAttribute(name) && !kept(name)) old.removeAttribute(name);
   for (const { name, value } of fresh.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  // What a script of the page filled by itself, such as the light on the map, isn't ours to change.
+  if (old.hasAttribute("data-own")) return;
   if (old.nodeName === "INPUT" || old.nodeName === "TEXTAREA") {
     // Words that are being typed are never replaced.
     if (old.value === old.defaultValue || old.value === fresh.defaultValue) old.value = fresh.defaultValue;

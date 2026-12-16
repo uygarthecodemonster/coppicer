@@ -1,7 +1,7 @@
 // The first page: every team, what needs the operator, and the day.
 import { html } from "./html.js";
 import { icon } from "./icons.js";
-import { button, isOpen, meter, running, smallMap } from "./parts.js";
+import { atWork, button, isOpen, meter, running, smallMap } from "./parts.js";
 import { day } from "./timeline.js";
 import { clock, eventLine, headline, nextLine, runState, short } from "./words.js";
 
@@ -42,16 +42,16 @@ function strip(workflow, name) {
   const state = run?.state ?? "idle";
   const models = nodes.filter((node) => node.model).length;
   const done = nodes.filter((node) => node.state === "ok" || node.state === "skipped").length;
-  return html`<li class="strip ${state} ${workflow.after && "follows"} ${!workflow.on && "off"}" data-key="${workflow.id}">
+  return html`<li class="strip glass ${state} ${workflow.after && "follows"} ${!workflow.on && "off"}" data-key="${workflow.id}">
     <div class="who"><p class="state">${run && isOpen(run) && html`<i class="pulse"></i>`}${runState(run?.state)}</p>
       <h2><a href="/w/${workflow.id}" data-nav>${workflow.name}</a></h2>
       <p>${workflow.about}</p></div>
-    <div class="map">${smallMap(nodes, 560, 112)}
+    <div class="map">${smallMap(nodes, 600, 118, run?.id ?? workflow.id)}
       <p class="line">${run && isOpen(run) && run.now ? html`<b>${run.now.step}</b> ${run.now.text ?? "Getting ready"}` : nextLine(workflow, name)}</p></div>
     <div class="facts"><dl>${meter("Steps", done, { of: nodes.length })}${meter("Time", run ? running(run.startedAt, run.endedAt) : "-")}${meter("Hand-offs", run?.handoffs ?? 0)}${meter("Tokens", short(run?.tokens ?? 0))}</dl>
       <div class="runs"><span>${models > 0 ? `${models} with AI` : "No AI"}</span>${pastRuns(workflow.history)}</div>
       <div class="row">${run && isOpen(run) ? html`<a class="button main" href="/r/${run.id}">${icon("eye")}<span>Watch</span></a>${run.state !== "stuck" && button(run.state === "paused" || run.state === "pausing" ? "resume" : "pause", run.state === "paused" || run.state === "pausing" ? "Go on" : "Pause", { run: run.id })}` : startButton(workflow)}
-        <a class="button" href="/w/${workflow.id}/settings">Settings</a></div></div></li>`;
+        <a class="button bare" href="/w/${workflow.id}/settings" aria-label="Settings" title="Settings">${icon("sliders")}</a></div></div></li>`;
 }
 
 /** A workflow that goes on with the result of another one stands under it. */
@@ -64,15 +64,18 @@ function inOrder(workflows) {
 export function operations(home) {
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
   const titles = (event) => (id) => home.workflows.find((workflow) => workflow.id === event.workflow)?.nodes.find((node) => node.id === id)?.title ?? name(id);
+  const { teams, agents } = atWork(home);
   return html`<div class="operations">
-    <section class="teams"><header class="title"><h1>${headline(home)}</h1><p>${home.workflows.length} workflows</p></header>
+    <div class="sky" data-own></div>
+    <section class="teams"><header class="title"><h1>${headline(home)}</h1>
+        <dl class="meters">${meter("Teams at work", teams, { of: home.workflows.length })}${meter("Agents at work", agents)}${meter("Tokens today", short(home.tokensToday))}</dl></header>
       <ul>${inOrder(home.workflows).map((workflow) => strip(workflow, name))}</ul></section>
-    <aside class="rail">
+    <aside class="rail glass">
       <section><h2>Needs you <b class="${home.needs.length > 0 && "some"}">${home.needs.length}</b></h2>
         ${home.needs.length > 0 ? html`<ul class="needs">${home.needs.map(need)}</ul>` : html`<p class="empty">When an agent has a question or can't go on, it shows up here.</p>`}</section>
       <section class="feed"><h2>Traffic</h2>
         ${home.feed.length > 0 ? html`<ol>${home.feed.map((event) => html`<li class="${event.type.replace(".", "-")}" data-key="${event.seq}"><time>${clock(event.at, true)}</time><a href="/r/${event.run}/${event.step ?? ""}"><b>${event.stepTitle ?? event.name}</b> ${eventLine(event, titles(event))}</a></li>`)}</ol>` : html`<p class="empty">Every result that one agent passes to another appears here. Start a workflow to see it.</p>`}</section>
     </aside>
-    <section class="day time"><h2>Today</h2><div class="lanes-box">${day({ ...home, workflows: inOrder(home.workflows) })}</div></section>
+    <section class="day time glass"><h2>Today</h2><div class="lanes-box">${day({ ...home, workflows: inOrder(home.workflows) })}</div></section>
   </div>`;
 }

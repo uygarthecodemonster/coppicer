@@ -1,5 +1,6 @@
 // The pages and dialogs that are read and filled in: settings, rules and questions.
 import { html } from "./html.js";
+import { icon } from "./icons.js";
 import { button, key } from "./parts.js";
 import { ago, ruleLine } from "./words.js";
 
@@ -49,7 +50,7 @@ export function rules({ rules: all, workflows }) {
   ${old.length > 0 && html`<details data-key="old"><summary>Rules you took back</summary><ul class="changes">${old.map(ruleItem)}</ul></details>`}</div>`;
 }
 
-const cancel = button("close", "Cancel");
+const cancel = button("cancel", "Cancel");
 
 export const chooseDialog = ({ workflow }) => html`<h2 id="dialog-title">What should happen?</h2>
   <ul class="choices">${workflow.choices.map((choice, index) => html`<li>${button("start", choice.title, { hot: String(index + 1), workflow: workflow.id, choice: choice.id })}</li>`)}</ul>
@@ -93,12 +94,19 @@ export function changeDialog({ run, step }) {
   </form>`;
 }
 
+/** The command bar. Its list is made again with every letter. */
+export const barDialog = html`<label class="query">${icon("search", 18)}<input type="text" id="bar-text" role="combobox" aria-expanded="true" aria-controls="bar-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Find an agent, start something, or type what should change"></label>
+  <ul id="bar-list" role="listbox" aria-label="Commands"></ul>`;
+
+export const barList = (commands, at) => commands.length === 0 ? html`<li class="empty">Nothing fits. Type four letters or more to make it a rule.</li>` : commands.map((command, index) => html`${command.group !== commands[index - 1]?.group && html`<li class="group" role="presentation">${command.group}</li>`}
+  <li role="option" id="bar-${index}" class="${index === at && "on"}" aria-selected="${index === at}" data-pick="${index}">${command.sign ? icon(command.sign) : html`<i></i>`}<b>${command.label}</b><span>${command.hint}</span>${command.hot && key(command.hot)}</li>`);
+
 const KEYS = [
-  ["Everywhere", [[" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
-  ["In a run", [["f", "Flow of work"], ["c", "Chain of command"], ["0", "Fit the map"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Follow the work again"]]],
+  ["Everywhere", [["Ctrl K", "Find or do anything"], ["w", "Small window that stays on top"], [" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
+  ["In a run", [["f", "Flow of work"], ["c", "Chain of command"], ["3", "3D. Drag with the right button to turn it"], ["0", "See the whole map"], ["g", "Follow the work with the camera"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Follow the work again"]]],
   ["Commands", [["p", "Pause or go on"], ["x", "Stop the run"], ["m", "Message the agent"], ["e", "Change something"], ["r", "Do it again"], ["t", "Play the run again"], ["n", "Back to now"]]],
 ];
-export const keysDialog = html`<h2 id="dialog-title">Keys</h2><div class="keys">${KEYS.map(([title, list]) => html`<section><h3>${title}</h3><dl>${list.map(([hot, what]) => html`<div><dt>${key(hot)}</dt><dd>${what}</dd></div>`)}</dl></section>`)}</div><div class="row">${button("close", "Close", { kind: "main" })}</div>`;
+export const keysDialog = html`<h2 id="dialog-title">Keys</h2><div class="keys">${KEYS.map(([title, list]) => html`<section><h3>${title}</h3><dl>${list.map(([hot, what]) => html`<div><dt>${key(hot)}</dt><dd>${what}</dd></div>`)}</dl></section>`)}</div><div class="row">${button("cancel", "Close", { kind: "main" })}</div>`;
 
 export const locked = html`<div class="sheet"><h1>This browser isn't connected yet</h1>
   <p>Start Coppicer from its command again. If it's already running, the command only opens a page that works.</p></div>`;

@@ -1,6 +1,6 @@
 // Where everything goes on a map: pure arithmetic, so it can be tested without a browser.
 
-export const UNIT = { width: 222, height: 130, gapX: 66, gapY: 28, gapRow: 80, pad: 44 };
+export const UNIT = { width: 222, height: 138, gapX: 66, gapY: 28, gapRow: 80, pad: 44 };
 export const CHIP = { width: 84, height: 26, gapX: 22, gapY: 8, gapRow: 26, pad: 6 };
 const MAX_CREW = 4;
 const CREW_LINE = 21;
@@ -42,8 +42,8 @@ function settle(nodes, wishes, gap) {
   for (const node of nodes) node.y -= back;
 }
 
-/** A path with round corners through points that are connected at right angles. */
-export function rounded(points, radius = 9) {
+/** A path with round corners through points that are connected at right angles. A small step to the side becomes a gentle bend. */
+export function rounded(points, radius = 22) {
   const clean = points.filter(([x, y], index) => index === 0 || x !== points[index - 1][0] || y !== points[index - 1][1]);
   const turns = clean.filter(([x, y], index) => {
     const [before, after] = [clean[index - 1], clean[index + 1]];
@@ -57,8 +57,8 @@ export function rounded(points, radius = 9) {
       if (!before) return `M${round(point)}`;
       if (!after) return `L${round(point)}`;
       const far = (other) => Math.abs(other[0] - point[0]) + Math.abs(other[1] - point[1]);
-      const bend = Math.min(radius, far(before) / 2, far(after) / 2);
-      return `L${round(toward(point, before, bend))}Q${round(point)} ${round(toward(point, after, bend))}`;
+      const [into, out] = [before, after].map((other) => Math.min(radius, far(other) / 2));
+      return `L${round(toward(point, before, into))}Q${round(point)} ${round(toward(point, after, out))}`;
     })
     .join("");
 }
@@ -168,7 +168,7 @@ export function flow(steps, columns, size = UNIT, heightOf = () => size.height) 
         }
         points.push([node.x + (node.step ? 0 : size.width), y]);
       });
-      return { from: wire.from, to: wire.to, path: rounded(points, Math.min(9, size.gapX / 4)) };
+      return { from: wire.from, to: wire.to, path: rounded(points, Math.min(22, size.gapX / 2.6)) };
     }),
   };
 }
