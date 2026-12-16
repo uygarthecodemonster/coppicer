@@ -31,7 +31,7 @@ describe("the words on the page", () => {
   });
 
   it("tell honestly whether a rule helped", () => {
-    expect(words.ruleLine({ undoneAt: null, runsSince: 0, troubleSince: 0 }, now)).toBe("No run has used it yet.");
+    expect(words.ruleLine({ undoneAt: null, runsSince: 0, troubleSince: 0 }, now)).toBe("No new run since then.");
     expect(words.ruleLine({ undoneAt: null, runsSince: 4, troubleSince: 0 }, now)).toContain("nothing went wrong");
     expect(words.ruleLine({ undoneAt: null, runsSince: 4, troubleSince: 1 }, now)).toContain("still went wrong in 1");
   });

@@ -19,7 +19,7 @@ export const top = ({ hold, at }) => html`
   <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">Coppicer</a>
   <nav>
     <a href="/rules" ${at === "rules" && html`aria-current="page"`}>Rules</a>
-    ${button("hold", hold ? "Go on with everything" : "Pause everything", { kind: hold ? "main" : "", on: hold ? "no" : "yes" })}
+    ${button("hold", hold ? "Continue all" : "Pause all", { kind: hold ? "main" : "", on: hold ? "no" : "yes" })}
   </nav>`;
 
 function need(item) {
@@ -112,9 +112,9 @@ function panel({ run, step, log, texts }) {
     ${step.files.map((file) => result(run, step, file, texts))}
     ${talk.length > 0 && html`<ul class="talk">${talk.map((event) => html`<li class="${event.type}">${event.text}</li>`)}</ul>`}
     ${step.state === "working" && step.by === "agent" && html`<form data-do="message" data-run="${run.id}"><label>Tell the agent something<input name="text" autocomplete="off" maxlength="1000"></label><button>Send</button></form>`}
-    ${step.attempt > 0 && html`<div class="row">
+    ${step.attempt > 0 && step.state !== "working" && html`<div class="row">
       ${button("change", "Change something", { kind: stuck ? "main" : "", run: run.id, step: step.id })}
-      ${step.state !== "working" && redoButton(run, step, "Do it again")}
+      ${redoButton(run, step, "Do it again")}
       ${stuck && button("skip", "Skip this step", { run: run.id })}</div>`}
     ${log.events.length > 0 && html`<details data-key="log"><summary>Everything it did</summary><ol class="log">${log.events.map((event) => html`<li><time>${time(event.at)}</time><span>${logLine(event)}</span></li>`)}</ol></details>`}
     ${(log.instructions || log.rules.length > 0) && html`<details data-key="told"><summary>What it's told to do</summary>
@@ -125,12 +125,19 @@ function panel({ run, step, log, texts }) {
 
 const ENDS = { done: "finished", failed: "went wrong", stopped: "stopped by you" };
 
+function headLine(run, workflow, latest) {
+  if (!run) return workflow.about;
+  if (!latest) return `An earlier run, from ${when(run.startedAt)}`;
+  if (!isOpen(run)) return workflowLine({ run, next: workflow?.next, on: workflow?.on ?? true });
+  const place = run.steps.findIndex(({ id }) => id === run.current);
+  return place < 0 ? "Getting ready" : `Step ${place + 1} of ${run.steps.length}`;
+}
+
 export function run({ workflow, run: shown, step, log, texts, runs, latest }) {
-  const line = shown?.steps.find(({ id }) => id === shown.current);
   return html`
   <p class="back">${latest ? html`<a href="/">All workflows</a>` : html`<a href="/w/${shown.workflow}">The newest run</a>`}</p>
   <div class="head"><div><h1>${workflow?.name ?? shown.name}</h1>
-    <p class="line ${latest && shown?.state}">${!shown ? workflow.about : latest ? workflowLine({ run: { ...shown, now: line?.now }, next: workflow?.next, on: workflow?.on ?? true }) : `An earlier run, from ${when(shown.startedAt)}`}</p></div>
+    <p class="line">${headLine(shown, workflow, latest)}</p></div>
     <div class="row">${latest && controls(shown, workflow)}${workflow && html`<a class="button" href="/w/${workflow.id}/settings">Settings</a>`}</div></div>
   ${shown
     ? html`<div class="split"><ol class="steps">${shown.steps.map(
@@ -211,7 +218,7 @@ export function changeDialog({ run: shown, step }) {
   return html`<h2 id="dialog-title">What should be different?</h2>
   <form data-do="save-change" data-run="${shown.id}">
     <textarea name="text" rows="3" maxlength="500" required autofocus aria-labelledby="dialog-title" placeholder="For example: keep the sentences short"></textarea>
-    <label>Who should hear it<select name="step">${agents.map((item) => html`<option value="${item.id}" ${item === target && html`selected`}>${item.title}</option>`)}</select></label>
+    <label>Which step is it about<select name="step">${agents.map((item) => html`<option value="${item.id}" ${item === target && html`selected`}>${item.title}</option>`)}</select></label>
     <fieldset><legend>For how long</legend>
       <label class="pick"><input type="radio" name="scope" value="once" checked>Only this time</label>
       <label class="pick"><input type="radio" name="scope" value="step">Always, in this step</label>

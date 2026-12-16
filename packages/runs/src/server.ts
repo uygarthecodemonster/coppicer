@@ -80,7 +80,7 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
 
   function write(path: string[], body: Body): unknown {
     const [what, id = "", more] = path;
-    if (what === "runs" && path.length === 1 && store.note(HOLD)) throw new HttpError(409, 'Everything is paused. Press "Go on with everything" first.');
+    if (what === "runs" && path.length === 1 && store.note(HOLD)) throw new HttpError(409, 'Everything is paused. Press "Continue all" first.');
     if (what === "runs" && path.length === 1) return { run: engine.start(text(body, "workflow"), { trigger: "hand", choice: optional(body, "choice") }) };
     if (what === "runs" && path.length === 3 && more === "control") {
       runOf(id);

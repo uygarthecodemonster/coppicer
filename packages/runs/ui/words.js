@@ -37,9 +37,8 @@ export function workflowLine({ run, next, on }, now = new Date()) {
     case "paused":
       return "Paused";
     case "asking":
-      return "Waiting for your answer";
     case "stuck":
-      return run.reason ?? "It's stuck";
+      return "Waiting for you";
     case "done":
       return `Finished ${ago(run.endedAt, now)}. ${later}`;
     case "stopped":
@@ -77,7 +76,7 @@ export function headline({ needs, workflows, hold }) {
 
 export function ruleLine({ undoneAt, runsSince, troubleSince }, now = new Date()) {
   if (undoneAt) return `You took it back ${ago(undoneAt, now)}.`;
-  if (runsSince === 0) return "No run has used it yet.";
+  if (runsSince === 0) return "No new run since then.";
   const used = `${count(runsSince, "run", "runs")} since then`;
   if (troubleSince === 0) return `${used}, and nothing went wrong here.`;
   return `${used}. It still went wrong in ${troubleSince === runsSince ? "every one" : troubleSince}.`;
