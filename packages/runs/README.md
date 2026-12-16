@@ -29,9 +29,18 @@ The first page has a live map of every team, what needs you, the traffic between
 
 - **Flow of work** shows who passes results to whom, and **Chain of command** shows who answers to whom, with you at the top.
 - Click an agent for its live log, the data it got and passed on, its files, and its instructions and rules.
+- The camera follows the work. `0` shows the whole map and `G` goes back to following. Drag to move, scroll to zoom.
+- `3` switches between a flat map and one with depth, where whoever works or needs help stands higher. Turn it with the right mouse button.
+- Light on a wire means its data is in use now, and the more data there is, the closer the sparks fly. What is passed on travels along the wire with its title. Amber is work that was sent back.
 - Drag over the line of time to see the run as it was at that moment, or play it again.
 
+`Ctrl K` opens a bar that finds every agent, workflow and button. A sentence typed there can be told to the agent you look at, or kept as a rule.
+
+**Small window** (`W`) stays on top of your other programs. It shows who works and lets you answer questions without opening the page. It needs Chrome or Edge.
+
 Every button has a key. Press `?` for the list, and `Space` to go to the next thing that needs you.
+
+The map is drawn with WebGL 2 and rests when nothing moves. Without it you get plain wires, and the page keeps still when your system asks for less motion.
 
 ## Changing what goes wrong
 
