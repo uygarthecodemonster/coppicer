@@ -1,8 +1,9 @@
 // Small pieces that every page uses.
 import { html } from "./html.js";
 import { icon } from "./icons.js";
-import { CHIP, bestFlow } from "./layout.js";
-import { between, clock } from "./words.js";
+import { CHIP, SIZES, bestFlow } from "./layout.js";
+import { token } from "./token.js";
+import { between, clock, unitState } from "./words.js";
 
 const attributes = (data) => Object.entries(data).filter(([, value]) => value !== undefined && value !== null).map(([name, value]) => html` data-${name}="${value}"`);
 
@@ -21,11 +22,6 @@ export const running = (from, to) => html`<time ${!to && html`data-since="${from
 export const meter = (label, value, { of, part, kind = "" } = {}) =>
   html`<div class="meter ${kind}"><dt>${label}</dt><dd>${fresh(value)}${of !== undefined && html`<i>/ ${of}</i>`}</dd>${part !== undefined && html`<progress value="${part}" max="1"></progress>`}</div>`;
 
-const SIGNS = { todo: "circle-dashed", working: "activity", ok: "check", failed: "rotate-ccw", consulting: "users", stuck: "octagon-x", skipped: "fast-forward", asking: "hand", paused: "pause" };
-
-/** The sign of an agent: the shape says what it is, the picture what it does. */
-export const sign = (kind, { lead, by }) => html`<i class="sign ${lead ? "lead" : by} ${kind}">${icon(SIGNS[kind], 15)}</i>`;
-
 export const isOpen = (run) => ["working", "pausing", "paused", "asking", "stuck"].includes(run.state);
 
 /** What is going on with a wire. */
@@ -33,19 +29,17 @@ export const wireKind = (from, to, settled = false) => (!["ok", "skipped"].inclu
 
 /** A whole workflow as a small map of its agents. */
 export function smallMap(nodes, width, height, run) {
-  const steps = nodes.map((node) => ({ ...node, helpers: [] }));
-  const layout = bestFlow(steps, width, height, CHIP, () => CHIP.height);
+  const layout = bestFlow(nodes, width, height, CHIP, () => SIZES.chip);
   const state = new Map(nodes.map((node) => [node.id, node]));
   return html`<svg class="small-map" data-run="${run}" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMinYMid" role="img" aria-label="The agents and what they pass on">
     ${layout.wires.map((wire) => {
       const kind = wireKind(state.get(wire.from).state, state.get(wire.to).state, state.get(wire.from).settled);
       return html`<path class="wire ${kind}" data-wire="${wire.from}>${wire.to}" data-kind="${kind}" d="${wire.path}"></path>`;
     })}
-    ${layout.nodes.map(({ id, x, y, width: w, height: h }) => {
+    ${layout.nodes.map(({ id, x, y, width: w, height: h, disc }) => {
       const node = state.get(id);
-      const kind = node.asking ? "asking" : node.state;
-      return html`<g class="chip ${kind}" data-kind="${kind}"><rect x="${x}" y="${y}" width="${w}" height="${h}"></rect><text x="${x + w / 2}" y="${y + h / 2 + 4.5}">${node.title.length > 12 ? `${node.title.slice(0, 11)}…` : node.title}</text>
-        ${Array.from({ length: Math.min(node.helpers, 6) }, (_, index) => html`<rect class="dot" x="${x + 4 + index * 7}" y="${y + h - 5}" width="4" height="4"></rect>`)}</g>`;
+      const { kind } = unitState(node);
+      return html`<g class="chip ${kind}"><svg x="${x + (w - disc) / 2}" y="${y}" width="${disc}" height="${disc}">${token({ ...node, helpers: [] }, kind)}</svg><text x="${x + w / 2}" y="${y + h - 3}">${node.title.length > 15 ? `${node.title.slice(0, 14)}…` : node.title}</text></g>`;
     })}</svg>`;
 }
 

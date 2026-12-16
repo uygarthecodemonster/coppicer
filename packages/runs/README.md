@@ -25,14 +25,30 @@ Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs ma
 
 ## The page
 
-The first page has a live map of every team, what needs you, the traffic between agents and today's runs. Click a team to open its run:
+The first page has every team with what each member does right now, what needs you, the traffic between agents and today's runs. Click a team to see it from above.
 
-- **Flow of work** shows who passes results to whom, and **Chain of command** shows who answers to whom, with you at the top.
-- Click an agent for its live log, the data it got and passed on, its files, and its instructions and rules.
-- The camera follows the work. `0` shows the whole map and `G` goes back to following. Drag to move, scroll to zoom.
-- `3` switches between a flat map and one with depth, where whoever works or needs help stands higher. Turn it with the right mouse button.
-- Light on a wire means its data is in use now, and the more data there is, the closer the sparks fly. What is passed on travels along the wire with its title. Amber is work that was sent back.
+Every agent is a round token. The picture in it says what the agent does now, and so does its colour:
+
+| Colour | What it does |
+| --- | --- |
+| Blue | Looks something up: reads a file, searches or is on the web |
+| Pink | Writes or changes a file |
+| Lime | Runs a command or a program |
+| White | Thinks, or leads others |
+
+The ring around the token gets one piece for each thing the agent did, so a full, colourful ring has done a lot. A check mark is done, an hourglass waits for somebody, and an amber hand waits for you. Small dots around a token are its own helpers. A square heart is a program and a round one an AI.
+
+- **Who is at work** has the leader in the middle and everybody else around it. Whoever works is big, whoever is done is small.
+- **Who passes to whom** shows the way of the results. Each one travels along its wire with its title, and amber is work that was sent back.
+- The list at the side tells what everyone does, the newest on top. Click an agent to see only its work: its live log, the data it got and passed on, its files and its instructions. `Esc` goes back to everyone.
+- The map always fits everybody and never moves by itself. You can drag and zoom it, and `0` shows everybody again.
 - Drag over the line of time to see the run as it was at that moment, or play it again.
+
+### What Claude Code does
+
+Coppicer also shows the sessions of Claude Code on this computer: each one with its agents and swarms, what they do and what they hand back. It only reads Claude Code's own files, so it can't steer a session. A session that you delete in Claude disappears here as well. **Remove** hides one only in Coppicer, until somebody works in it again.
+
+The switch on the first page shows everything, only your workflows or only Claude Code. `COPPICER_CLAUDE=off` turns this part off.
 
 `Ctrl K` opens a bar that finds every agent, workflow and button. A sentence typed there can be told to the agent you look at, or kept as a rule.
 
@@ -40,7 +56,7 @@ The first page has a live map of every team, what needs you, the traffic between
 
 Every button has a key. Press `?` for the list, and `Space` to go to the next thing that needs you.
 
-The map is drawn with WebGL 2 and rests when nothing moves. Without it you get plain wires, and the page keeps still when your system asks for less motion.
+The page keeps still when your system asks for less motion.
 
 ## Changing what goes wrong
 
@@ -125,7 +141,7 @@ It may print:
 | `{"type":"decide","redo":true,"note":"Use fewer"}` | A lead's answer to `repair`. With `"redo":false` the trouble goes to the next lead, and in the end to you. |
 | `{"type":"helper","who":"a","title":"Scout 1","task":"…"}` | It sent out a helper. `helper-done` with `who`, `ok` and `report` ends it. `activity` and `said` can name the helper in `who`. |
 | `{"type":"usage","tokens":1200,"model":"haiku"}` | What it used. |
-| `{"type":"activity","text":"Reading","done":2,"total":5}` | What it's doing now. `done` and `total` are optional. |
+| `{"type":"activity","text":"Reading","done":2,"total":5}` | What it's doing now. `done` and `total` are optional, and so is `act`, the kind of thing: `r` reads, `s` searches, `b` is on the web, `w` writes, `x` runs something, `a` leads others, `t` thinks. |
 | `{"type":"file","name":"a.png","title":"The picture"}` | A file it put in `folder`. Pictures, videos, sounds and texts are shown. |
 | `{"type":"check","name":"Short enough","result":"pass"}` | `pass`, `warn` or `fail`, with `evidence` in plain words. A `fail` fails the step. |
 | `{"type":"ask","key":"size","question":"How big?","options":["Small","Big"]}` | Waits for you. The answer comes as `{"type":"answer","key":"size","choice":"Big"}`. |

@@ -3,7 +3,8 @@ import { html } from "./html.js";
 import { icon } from "./icons.js";
 import { atWork, button, isOpen, meter, running, smallMap } from "./parts.js";
 import { day } from "./timeline.js";
-import { ago, clock, count, eventLine, headline, nextLine, runState, short } from "./words.js";
+import { LOOKS, token } from "./token.js";
+import { ago, clock, count, eventLine, headline, nextLine, runState, short, unitState } from "./words.js";
 
 const startButton = (workflow) => button(workflow.choices.length > 0 ? "choose" : "start", "Start", { sign: "play", kind: "main", workflow: workflow.id });
 
@@ -50,7 +51,7 @@ function strip(workflow, name) {
     <div class="who"><p class="state">${run && isOpen(run) && html`<i class="pulse"></i>`}${runState(run?.state)}</p>
       <h2><a href="/w/${workflow.id}" data-nav>${workflow.name}</a></h2>
       <p>${workflow.about}</p></div>
-    <div class="map">${smallMap(nodes, 600, 118, run?.id ?? workflow.id)}
+    <div class="map">${smallMap(nodes, 420, 150, run?.id ?? workflow.id)}
       <p class="line">${run && isOpen(run) && run.now ? html`<b>${run.now.step}</b> ${run.now.text ?? "Getting ready"}` : nextLine(workflow, name)}</p></div>
     <div class="facts"><dl>${meter("Steps", done, { of: nodes.length })}${meter("Time", run ? running(run.startedAt, run.endedAt) : "-")}${meter("Hand-offs", run?.handoffs ?? 0)}${meter("Tokens", short(run?.tokens ?? 0))}</dl>
       <div class="runs"><span>${models > 0 ? `${models} with AI` : "No AI"}</span>${pastRuns(workflow.history)}</div>
@@ -60,15 +61,23 @@ function strip(workflow, name) {
 
 const sent = ({ agents, swarms }) => [agents > 0 && count(agents, "agent"), swarms > 0 && count(swarms, "swarm")].filter(Boolean).join(", ");
 
-/** A session of Claude Code that is at work now. */
+/** One agent on the card of its team: its token, and in words what it does. */
+function member(node, path, kind = unitState(node).kind) {
+  const line = kind === "ok" ? (node.result ?? "Done") : kind === "skipped" ? "Stopped" : kind === "todo" ? "Waits" : (node.now ?? "Getting ready");
+  return html`<li class="member ${kind}" data-key="${node.id}"><a href="${node.map ?? `${path}/${node.id}`}">${token({ ...node, helpers: [] }, kind)}<span><b>${node.title}</b><span class="doing">${line}</span></span></a></li>`;
+}
+
+/** A session of Claude Code that is at work now: Claude, and everyone it sent out. */
 function sessionStrip({ id, name, project, path, state, waitsFor, agents, swarms, live }) {
+  const [lead, ...team] = live.nodes;
+  const order = { asking: 0, working: 0, ok: 1, skipped: 2 };
+  const shown = team.toSorted((a, b) => order[a.state] - order[b.state] || String(b.startedAt).localeCompare(String(a.startedAt)));
   return html`<li class="strip glass watched ${state}" data-key="${id}">
     <div class="who"><p class="state"><i class="pulse"></i>${runState(state)}</p><h2><a href="${path}" data-nav>${name}</a></h2><p>${project}</p></div>
-    <div class="map">${smallMap(live.nodes, 600, 118, id)}
-      <p class="line"><b>Claude</b> ${waitsFor ?? live.now ?? "Thinks"}</p></div>
     <div class="facts"><dl>${meter("At work", live.atWork)}${meter("This turn", running(live.startedAt))}${meter("Agents", agents)}${meter("Swarms", swarms)}</dl>
-      <div class="runs"><span>${short(live.tokens)} tokens in its head</span></div>
-      <div class="row"><a class="button main" href="${path}">${icon("eye")}<span>Watch</span></a></div></div></li>`;
+      <div class="row"><a class="button main" href="${path}">${icon("eye")}<span>Watch</span></a></div></div>
+    <div class="crowd"><ul class="lead">${member({ ...lead, now: waitsFor ?? lead.now }, path, state)}</ul>
+      ${shown.length > 0 && html`<ul class="members">${shown.map((node) => member(node, path))}</ul>`}${live.earlier > 0 && html`<p class="earlier">and ${live.earlier} earlier</p>`}</div></li>`;
 }
 
 const sessionRow = ({ id, name, project, path, state, lastAt, ...more }) =>
@@ -101,7 +110,10 @@ function traffic(home, titles) {
 function inOrder(workflows) {
   const under = (id) => workflows.filter((workflow) => workflow.after === id).flatMap((workflow) => [workflow, ...under(workflow.id)]);
   const tops = workflows.filter(({ after }) => !after || !workflows.some(({ id }) => id === after));
-  return tops.flatMap((workflow) => [workflow, ...under(workflow.id)]);
+  const chains = tops.map((workflow) => [workflow, ...under(workflow.id)]);
+  // Whoever is at work stands on top.
+  const rests = (chain) => (chain.some(({ run }) => run && isOpen(run)) ? 0 : 1);
+  return chains.toSorted((a, b) => rests(a) - rests(b)).flat();
 }
 
 const SHOWS = [["all", "All"], ["own", "My workflows"], ["claude", "Claude Code"]];
@@ -120,10 +132,10 @@ export function operations(everything, show = "all") {
   const resting = !home.workflows.some(({ run }) => run && isOpen(run));
   const busy = (home.claude?.sessions ?? []).some(({ state }) => state === "working" || state === "asking");
   return html`<div class="operations">
-    <div class="sky" data-own></div>
     <section class="teams"><header class="title"><h1>${headline(home)}</h1>
         <dl class="meters">${meter("Teams at work", teams)}${meter("Agents at work", agents)}${home.tokensToday > 0 && meter("Tokens today", short(home.tokensToday))}</dl></header>
-      ${everything.claude && html`<div class="switch shows" role="group" aria-label="What to show">${SHOWS.map(([id, label]) => button("show-only", label, { kind: show === id ? "on" : "", show: id }))}</div>`}
+      <div class="bar">${everything.claude && html`<div class="switch shows" role="group" aria-label="What to show">${SHOWS.map(([id, label]) => button("show-only", label, { kind: show === id ? "on" : "", show: id }))}</div>`}
+      <ul class="legend">${LOOKS.map(([look, says]) => html`<li class="${look}">${says}</li>`)}</ul></div>
       ${resting && busy ? [watched, own] : [own, watched]}</section>
     <aside class="rail glass">
       <section><h2>Needs you <b class="${home.needs.length > 0 && "some"}">${home.needs.length}</b></h2>

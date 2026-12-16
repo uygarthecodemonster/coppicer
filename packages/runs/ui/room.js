@@ -1,89 +1,98 @@
-// One run: the map of its agents, the one that is looked at, and the line of time.
+// One run: everybody from above, the one that is looked at, and the line of time.
 import { data } from "./data.js";
 import { html } from "./html.js";
 import { icon } from "./icons.js";
-import { UNIT, bestFlow, crewOf, returnPath, tree, unitHeight } from "./layout.js";
-import { button, isOpen, key, meter, running, sign, wireKind } from "./parts.js";
+import { SIZES, UNIT, bestFlow, returnPath, yard } from "./layout.js";
+import { button, isOpen, key, meter, running, wireKind } from "./parts.js";
 import { scaleOf, timeline } from "./timeline.js";
+import { LOOKS, actOf, token } from "./token.js";
 import { addressOf, ago, between, clock, count, eventLine, nextLine, runState, short, size, speaker, unitLine, unitState, when } from "./words.js";
 
-const isLead = (run, step) => run.steps.some(({ under }) => under === step.id);
 const redo = (run, step, options) => button(step.once && step.worked ? "ask-redo" : "redo", options.label, { ...options, run: run.id, step: step.id });
 
-function progress({ done, total, state }) {
-  if (!total || state !== "working") return null;
-  const cells = Math.min(total, 12);
-  return html`<span class="cells" aria-hidden="true">${Array.from({ length: cells }, (_, index) => html`<i class="${index < Math.round((done / total) * cells) && "full"}"></i>`)}</span>`;
+const CALM = ["ok", "todo", "skipped"];
+
+/** Whoever works or needs something is big, whoever is done or waits is small. */
+function roleOf(step, run) {
+  if (step.opens) return "echo";
+  if (CALM.includes(unitState(step, run).kind)) return "calm";
+  return step.helpers.length > 0 ? "team" : "busy";
 }
 
-/** How high an agent stands when the map leans: whoever does something, or needs something, is closer to the eye. */
-const RISE = { working: 70, paused: 70, consulting: 85, asking: 100, stuck: 100, failed: 60, ok: 16, todo: 4, skipped: 4 };
-const STOREY = 120;
-
-/** One agent on the map. */
-function unit(step, run, { x, y, z, width, height }, chosen) {
-  const state = unitState(step, run);
-  const crew = crewOf(step);
-  return html`<a class="unit ${state.kind} ${chosen && "chosen"} ${step.opens && "echo"} ${step.map && "swarm"}" data-kind="${state.kind}" data-key="${step.id}" data-nav data-x="${x}" data-y="${y}" data-z="${z}" data-w="${width}" data-h="${height}" href="${step.map ?? addressOf(run, step.opens ?? step.id)}" draggable="false" ${chosen && html`aria-current="true"`}>
-    <span class="name">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<b>${step.title}</b></span>
-    <span class="what"><em data-key="${state.label}">${state.label}</em><span class="role">${step.role ?? ""}</span></span>
-    <span class="doing">${unitLine(step, run)}</span>
-    ${!step.opens && html`<span class="foot">${progress(step) ?? (step.output?.size ? html`<span class="passed">${icon("database", 12)}${size(step.output.size)}</span>` : html`<span>${step.model ?? (step.by === "agent" ? "agent" : "code")}</span>`)}<span>${step.attempt > 1 && `try ${step.attempt} `}${step.startedAt && running(step.startedAt, step.endedAt)}</span></span>`}
-    ${step.helpers.length > 0 && html`<span class="crew">${crew.map((helper) => html`<span class="${helper.state}" data-key="${helper.who}"><i></i><b>${helper.title}</b> ${helper.state === "working" ? (helper.now ?? helper.task) : "reported back"}</span>`)}${step.helpers.length > crew.length && html`<span><i></i>${step.helpers.length - crew.length} more</span>`}</span>`}</a>`;
+/** One agent on the map: its token, its name and what it does. */
+function unit(step, run, role, { x, y, width }, chosen) {
+  const { kind, label } = unitState(step, run);
+  const now = kind === "working" || kind === "ok" || kind === "todo";
+  return html`<a class="unit ${role} ${kind} ${chosen && "chosen"}" data-kind="${kind}" data-key="${step.id}" data-nav data-x="${x}" data-y="${y}" data-w="${width}" href="${step.map ?? addressOf(run, step.opens ?? step.id)}" draggable="false" title="${step.title}: ${unitLine(step, run)}" ${chosen && html`aria-current="true"`}>
+    ${token(step, kind)}<span class="words"><b>${step.title}</b><span class="doing">${!now && html`<em>${label}</em> `}${unitLine(step, run)}</span>
+    ${!CALM.includes(kind) && html`<span class="foot">${step.total > 0 && html`<span>${step.done} of ${step.total}</span>`}${step.attempt > 1 && html`<span>try ${step.attempt}</span>`}${step.startedAt && running(step.startedAt, step.endedAt)}</span>`}</span></a>`;
 }
 
-/** A wire says who passes on how much to whom. The light reads it from here. */
-const wire = ({ from, to, path }, name, kind, chosen, { size: much, title } = {}) =>
-  html`<path class="wire ${kind}" data-wire="${name}" data-from="${from}" data-to="${to}" data-kind="${kind}" ${much && html`data-size="${much}"`} ${(chosen === from || chosen === to) && html`data-chosen`} d="${path}">${title && html`<title>${title}</title>`}</path>`;
+/** A wire says who passes something on to whom. */
+const wire = ({ from, to, path }, name, kind, chosen, title) =>
+  html`<path class="wire ${kind} ${(chosen === from || chosen === to) && "chosen"}" data-wire="${name}" data-from="${from}" data-to="${to}" d="${path}">${title && html`<title>${title}</title>`}</path>`;
+
+let kept = { key: null, map: null };
+/** The same team in the same room is drawn the same, so that is only worked out once. */
+function keep(parts, make) {
+  const key = JSON.stringify(parts);
+  if (kept.key !== key) kept = { key, map: make() };
+  return kept.map;
+}
 
 function flowMap(run, chosen, room) {
-  const layout = bestFlow(run.flow ?? run.steps, room.width, room.height, UNIT, unitHeight);
-  const steps = new Map((run.flow ?? run.steps).map((step) => [step.id, step]));
+  const list = run.flow ?? run.steps;
+  const steps = new Map(list.map((step) => [step.id, step]));
+  const sizeOf = (step) => SIZES[roleOf(step, run)];
+  const layout = keep([run.id, room, list.map((step) => [step.id, step.needs, sizeOf(step).disc])], () => bestFlow(list, room.width, room.height, UNIT, sizeOf));
   const wires = layout.wires.map((line) => {
     const source = steps.get(line.from);
-    return wire(line, `${line.from}>${line.to}`, wireKind(source.output ? "ok" : source.state, steps.get(line.to).state, source.settled), chosen, { size: source.output?.size });
+    return wire(line, `${line.from}>${line.to}`, wireKind(source.output ? "ok" : source.state, steps.get(line.to).state, source.settled), chosen);
   });
   const pairs = Map.groupBy(run.backs, ({ from, to }) => `${from}>${to}`);
   const backs = [...pairs].map(([pair, list]) => {
     const [{ from, to }] = list;
     const path = returnPath(layout, from, to);
-    return path && wire({ from, to, path }, pair, "back", chosen, { title: `Sent back ${count(list.length, "time")}` });
+    return path && wire({ from, to, path }, pair, "back", chosen, `Sent back ${count(list.length, "time")}`);
   });
-  return { width: layout.width, height: layout.height, place: new Map(layout.nodes.map((node) => [node.id, { ...node, z: RISE[unitState(steps.get(node.id), run).kind] ?? 0 }])), wires: [...wires, ...backs], labels: [] };
+  return { width: layout.width, height: layout.height, wires: [...wires, ...backs], units: layout.nodes.map((node) => unit(steps.get(node.id), run, roleOf(steps.get(node.id), run), node, node.id === chosen)) };
 }
 
-function teamMap(run, chosen) {
-  const layout = tree(run.steps);
-  const steps = new Map(run.steps.map((step) => [step.id, step]));
-  const heightOf = (level) => (layout.levels.length - level) * STOREY;
-  const wires = layout.wires.map((line) => {
-    const { state } = steps.get(line.to);
-    return wire(line, `${line.from}/${line.to}`, { todo: "todo", consulting: "back", working: "live" }[state] ?? "passed", chosen);
-  });
-  const you = layout.nodes.find(({ id }) => id === "you");
-  const labels = [
-    html`<p class="you" data-key="you" data-x="${you.x}" data-y="${you.y}" data-z="${heightOf(0)}" data-w="${you.width}" data-h="${you.height}">${icon("target", 18)}<b>You</b><em>${run.steps.some((step) => step.ask || step.state === "stuck") ? "asked" : run.state === "rest" ? "your turn" : "not needed"}</em></p>`,
-    ...layout.levels.slice(1).map((level, index) => html`<p class="level" data-key="level-${index}" data-x="10" data-y="${level.top}" data-z="${heightOf(index + 1)}">Level ${index + 1}</p>`),
-  ];
-  return { width: layout.width, height: layout.height, place: new Map(layout.nodes.map((node) => [node.id, { ...node, z: heightOf(node.level) }])), wires, labels };
+const YOU = { id: "you" };
+/** From here on a team is so big that whoever is done or waits gets less room. */
+const BIG = 14;
+
+function teamMap(run, chosen, room) {
+  const known = new Map(run.steps.map((step) => [step.id, step]));
+  const teamOf = (lead) => run.steps.filter(({ under }) => (known.has(under) ? under : null) === lead);
+  const tops = teamOf(null);
+  // Without one lead for all, the operator stands in the middle.
+  const hub = tops.length === 1 ? tops[0] : YOU;
+  const everyone = (lead) => teamOf(lead).flatMap((step) => [step, ...everyone(step.id)]);
+  const team = everyone(hub === YOU ? null : hub.id);
+  // Those who work get the best places, and then the newest.
+  const role = (step) => (roleOf(step, run) === "calm" && team.length > BIG ? "small" : roleOf(step, run));
+  const order = new Map(team.map((step, index) => [step.id, index]));
+  const members = [...new Set([...team.filter((step) => !["calm", "small"].includes(role(step))), ...[...team].reverse()])].map((step) => ({ id: step.id, under: step.under, order: order.get(step.id), ...SIZES[role(step)] }));
+  const { width, height, nodes, wires } = keep([run.id, hub.id, room, members], () => yard({ id: hub.id, ...SIZES.hub }, members, room.width, room.height));
+  return {
+    width, height,
+    wires: wires.map((line) => wire(line, `${line.from}/${line.to}`, { todo: "todo", skipped: "todo", consulting: "back", working: "live" }[known.get(line.to).state] ?? "passed", chosen)),
+    units: nodes.map((node) => (node.id === YOU.id
+      ? html`<p class="unit hub you" data-key="you" data-x="${node.x}" data-y="${node.y}" data-w="${node.width}">${icon("target", 40)}<span class="words"><b>You</b><span class="doing">${run.steps.some((step) => step.ask || step.state === "stuck") ? "They need you" : "Not needed now"}</span></span></p>`
+      : unit(known.get(node.id), run, node.id === hub.id ? "hub" : role(known.get(node.id)), node, node.id === chosen))),
+  };
 }
 
-const EDGE = 9;
-function stage(run, chosen, { lens, deep, follow, pinned }, room) {
-  // The lead is connected to everybody, so its wires only stand out when the operator chose it.
-  const marked = run.watched && !pinned ? null : chosen;
-  const { width, height, place, wires, labels } = lens === "team" ? teamMap(run, marked) : flowMap(run, marked, room);
-  const at = place.get(chosen);
-  return html`<section class="stage ${deep && "deep"}" aria-label="The agents of this run" data-run="${run.id}" data-lens="${lens}" data-width="${width}" data-height="${height}" ${follow && html`data-follow`} ${pinned && html`data-pinned="${chosen}"`}>
-    <div class="sky" data-own></div>
-    <div class="world"><svg class="wires" width="${width}" height="${height}" aria-hidden="true">${wires}</svg>
-      ${labels}<i class="frame" data-key="frame" data-x="${at.x - EDGE}" data-y="${at.y - EDGE}" data-z="${at.z}" data-w="${at.width + 2 * EDGE}" data-h="${at.height + 2 * EDGE}"></i>
-      ${(lens === "team" ? run.steps : (run.flow ?? run.steps)).map((step) => unit(step, run, place.get(step.id), step.id === chosen))}<div class="parcels" data-own></div></div>
+function stage(run, chosen, lens, room) {
+  const { width, height, wires, units } = (lens === "team" ? teamMap : flowMap)(run, chosen, room);
+  return html`<section class="stage" aria-label="The agents of this run" data-run="${run.id}" data-lens="${lens}" data-width="${width}" data-height="${height}">
+    <div class="world"><svg class="wires" width="${width}" height="${height}" aria-hidden="true">${wires}</svg>${units}<div class="parcels" data-own></div></div>
   </section>
   <div class="free">
-    <div class="switch lens">${button("lens", "Flow of work", { kind: lens === "flow" ? "on" : "", sign: "workflow", hot: "f", lens: "flow" })}${button("lens", "Chain of command", { kind: lens === "team" ? "on" : "", sign: "network", hot: "c", lens: "team" })}</div>
-    <div class="switch zoom">${button("deep", "3D", { tip: "See the map in 3D", kind: deep ? "on" : "", sign: "box", hot: "3" })}${button("zoom", "", { tip: "Zoom out", sign: "minus", hot: "-", by: "0.8" })}<output class="scale"></output>${button("zoom", "", { tip: "Zoom in", sign: "plus", hot: "+", by: "1.25" })}${button("fit", "Whole map", { kind: follow ? "" : "on", hot: "0" })}${button("close", "Follow", { tip: "Follow the work with the camera", kind: follow ? "on" : "", sign: "eye", hot: "g" })}</div>
-    <ul class="legend"><li class="passed">passed on</li><li class="live">in use now</li>${!run.watched && html`<li class="back">sent back</li>`}</ul>
+    <div class="switch lens">${button("lens", "Who is at work", { kind: lens === "team" ? "on" : "", sign: "users", hot: "c", lens: "team" })}${button("lens", "Who passes to whom", { kind: lens === "flow" ? "on" : "", sign: "workflow", hot: "f", lens: "flow" })}</div>
+    <div class="switch zoom">${button("zoom", "", { tip: "Zoom out", sign: "minus", hot: "-", by: "0.8" })}<output class="scale"></output>${button("zoom", "", { tip: "Zoom in", sign: "plus", hot: "+", by: "1.25" })}${button("fit", "Show everybody", { sign: "maximize-2", hot: "0" })}</div>
+    <ul class="legend">${LOOKS.map(([look, says]) => html`<li class="${look}">${says}</li>`)}<li class="note">One piece of a ring is one thing it did</li></ul>
   </div>`;
 }
 
@@ -104,6 +113,14 @@ const parcel = (label, from, output, files) => html`<article class="parcel"><hea
   ${output && data(output.data)}${files.length > 0 && html`<p class="files">${icon("file-text", 13)}${files.map((file) => file.title).join(", ")}</p>`}
   ${output && html`<details><summary>As JSON</summary><pre>${JSON.stringify(output.data, null, 2)}</pre></details>`}</article>`;
 
+const MARKS = { output: "send", "helper.ended": "check", "helper.started": "users", message: "hand", ask: "hand", answer: "check", back: "undo-2", "step.stuck": "octagon-x", file: "file-text", check: "check", "lead.asked": "users", "lead.decided": "users" };
+/** The small picture in front of a line of a log: the same one that the agent wore when it did this. */
+function mark(event, step) {
+  if (event.type !== "activity") return html`<i class="mark-of ${event.type.replace(".", "-")}">${MARKS[event.type] && icon(MARKS[event.type], 13)}</i>`;
+  const act = actOf(event.act ?? (step?.by === "code" ? "x" : "t"));
+  return html`<i class="mark-of ${act.look}">${icon(act.sign, 13)}</i>`;
+}
+
 const TABS = [["live", "Live", "l"], ["data", "Data", "d"], ["result", "Result", "v"], ["orders", "Orders", "o"]];
 /** Agents of Claude Code make no files for Coppicer: what they hand back is their result. */
 const WATCHED_TABS = [["live", "Live", "l"], ["data", "Result", "v"], ["orders", "Orders", "o"]];
@@ -112,7 +129,7 @@ const tabs = {
   live({ run, step, log }) {
     const name = (id) => run.steps.find((other) => other.id === id)?.title ?? id;
     const helper = (who) => step.helpers.find((other) => other.who === who)?.title ?? "Helper";
-    return html`<ol class="console" data-stick>${log.events.map((event) => html`<li class="${event.type.replace(".", "-")} ${event.result ?? ""}" data-key="${event.seq}"><time>${clock(event.at, true)}</time><span>${speaker(event) && html`<b>${helper(event.who)}</b> `}${eventLine(event, name)}</span></li>`)}${log.events.length === 0 && html`<li class="none"><span>It hasn't begun yet.</span></li>`}</ol>`;
+    return html`<ol class="console" data-stick>${log.events.map((event) => html`<li class="${event.type.replace(".", "-")} ${event.result ?? ""}" data-key="${event.seq}"><time>${clock(event.at, true)}</time>${mark(event, step)}<span>${speaker(event) && html`<b>${helper(event.who)}</b> `}${eventLine(event, name)}</span></li>`)}${log.events.length === 0 && html`<li class="none"><span>It hasn't begun yet.</span></li>`}</ol>`;
   },
   data({ run, step, log }) {
     if (run.watched) {
@@ -159,13 +176,36 @@ function commands(run, step) {
     ${button("skip", "Skip it", { sign: "fast-forward", hot: "k", off: step.state !== "stuck", run: run.id, step: step.id })}</div>`;
 }
 
+/** Nobody is chosen: what all of them do, the newest on top. */
+function everyone({ run, feed, past }) {
+  const steps = new Map(run.steps.map((step) => [step.id, step]));
+  const name = (id) => steps.get(id)?.title ?? id;
+  // The script of a swarm is no agent, so it isn't counted.
+  const busy = run.steps.filter(({ by }) => !run.watched || by !== "code").flatMap((step) => [...(step.state === "working" && !step.ask ? [step.acts?.at(-1) ?? (step.by === "code" ? "x" : "t")] : []), ...step.helpers.filter(({ state }) => state === "working").map(({ act }) => act)]).map((letter) => actOf(letter).look);
+  const looks = LOOKS.map(([look]) => [look, busy.filter((other) => other === look).length]).filter(([, number]) => number > 0);
+  const says = { look: ["looks something up", "look something up"], make: ["writes", "write"], run: ["runs something", "run something"], think: ["thinks or leads", "think or lead"] };
+  return html`<aside class="side glass everyone" data-key="${run.id}">
+    <header><div><h2>What everyone does</h2><p>${past ? "At that moment" : busy.length === 0 ? "Nobody is at work now. This is what they did last." : "Right now"}</p></div></header>
+    ${looks.length > 0 && html`<ul class="looks">${looks.map(([look, number]) => html`<li class="${look}" data-key="${look}"><b>${number}</b> ${says[look][number === 1 ? 0 : 1]}</li>`)}</ul>`}
+    <ol class="console all">${feed.filter((event) => steps.has(event.step)).map((event) => {
+      const step = steps.get(event.step);
+      // It's the lead who sends a helper out, not the helper.
+      const who = event.type !== "helper.started" && step.helpers.find((helper) => helper.who === event.who);
+      const line = eventLine(event, name);
+      return html`<li class="${event.type.replace(".", "-")}" data-key="${event.step}-${event.who}-${event.seq}"><time>${clock(event.at, true)}</time>${mark(event, step)}<span><a href="${step.map ? `${step.map}${event.who ? `/${event.who}` : ""}` : addressOf(run, step.id)}">${who?.title ?? step.title}</a> ${line.length > 170 ? `${line.slice(0, 169)}…` : line}</span></li>`;
+    })}${feed.length === 0 && html`<li class="none"><span>Nobody has done anything yet.</span></li>`}</ol>
+    <p class="pin">Click an agent to see only its work.</p>
+  </aside>`;
+}
+
 function inspector(view) {
-  const { run, step, log, tab, past, pinned } = view;
+  const { run, step, log, tab, past } = view;
+  if (!step) return everyone(view);
   const state = unitState(step, run);
   const lead = run.steps.find(({ id }) => id === step.under);
   const shownTab = run.watched && tab === "result" ? "data" : tab;
   return html`<aside class="side glass" data-key="${run.id}-${step.id}">
-    <header class="${state.kind}">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<div><h2>${step.title}</h2><p>${step.role}${lead && html`, answers to <a href="${addressOf(run, lead.id)}">${lead.title}</a>`}</p></div>
+    <header class="${state.kind}">${token(step, state.kind)}<div><h2>${step.title}</h2><p>${step.role}${lead && html`, answers to <a href="${addressOf(run, lead.id)}">${lead.title}</a>`}</p></div>
       <em>${state.label}</em></header>
     <dl class="meters">${run.watched ? meter("Model", step.model ?? "-") : meter("Try", step.attempt || "-")}${meter("Time", step.startedAt ? running(step.startedAt, step.endedAt) : "-")}${meter("Helpers", step.helpers.length)}${meter("Tokens", short(step.tokens))}</dl>
     ${attention(run, step, past)}
@@ -174,7 +214,7 @@ function inspector(view) {
     ${!past && !run.watched && isOpen(run) && step.state === "working" && step.by === "agent" && html`<form class="say" data-do="message" data-run="${run.id}" data-step="${step.id}"><input name="text" autocomplete="off" maxlength="1000" placeholder="Tell ${step.title} something" aria-label="Tell ${step.title} something"><button>${icon("send")}</button></form>`}
     ${!past && !run.watched && commands(run, step)}
     ${step.map && html`<div class="commands"><a class="button main" href="${step.map}" data-hot="m">${icon("network")}<span>Open its map</span>${key("m")}</a></div>`}
-    <p class="pin">${pinned ? html`You chose this agent. ${button("follow", "Follow the work", { kind: "bare", hot: "Escape" })}` : "Following the work. Click an agent to stay with it."}</p>
+    <p class="pin">${button("everyone", "Back to everyone", { kind: "bare", sign: "users", hot: "Escape" })}</p>
   </aside>`;
 }
 
@@ -226,7 +266,7 @@ function time({ run, history, endedAt, at, step, playing }) {
 
 export function room(view) {
   const { run, step, size: space } = view;
-  return html`<div class="room ${view.past && "past"}">${stage(run, step.id, view, space)}${run.watched ? watchedHead(view) : head(view)}${inspector(view)}${time(view)}</div>`;
+  return html`<div class="room ${view.past && "past"}">${stage(run, step?.id ?? null, view.lens, space)}${run.watched ? watchedHead(view) : head(view)}${inspector(view)}${time(view)}</div>`;
 }
 
 export const neverRan = (workflow, next, name) => html`<div class="sheet"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>

@@ -2,7 +2,10 @@
 import { html } from "./html.js";
 import { icon } from "./icons.js";
 import { atWork, button, isOpen, logo, running } from "./parts.js";
-import { headline, needPath, runState } from "./words.js";
+import { token } from "./token.js";
+import { headline, needPath, runState, unitState } from "./words.js";
+
+const beads = (nodes) => html`<ol class="beads">${nodes.map((node) => html`<li data-key="${node.id}" title="${node.title}">${token({ ...node, helpers: [] }, unitState(node).kind)}</li>`)}</ol>`;
 
 function need(item) {
   if (item.kind === "claude") return html`<li class="need asking" data-key="${item.path}"><h3>${item.question}</h3><p>${item.name}. Answer it in Claude Code.</p><div class="row">${button("show", "Look at it", { kind: "main", path: needPath(item) })}</div></li>`;
@@ -18,9 +21,9 @@ export function small(home) {
       ${button("hold", "", { kind: "bare", sign: home.hold ? "play" : "pause", on: home.hold ? "no" : "yes", tip: home.hold ? "Continue all" : "Hold all" })}</header>
     ${home.needs.length > 0 && html`<ul class="needs">${home.needs.slice(0, 3).map(need)}</ul>`}
     <ul class="teams">${sessions.map(({ id, name, path, state, live }) => html`<li class="${state}" data-key="${id}"><button type="button" data-do="show" data-path="${path}"><b>${name}</b><span>${running(live.startedAt)}</span></button>
-      <ol class="beads">${live.nodes.filter(({ id: node }) => !node.includes("@")).map((node) => html`<li class="${node.asking ? "asking" : node.state}" title="${node.title}"></li>`)}</ol>
+      ${beads(live.nodes)}
       <p><b>Claude</b> ${live.now ?? "Thinks"}</p></li>`)}${open.map(({ id, name, run, nodes }) => html`<li class="${run.state}" data-key="${id}"><button type="button" data-do="show" data-path="/r/${run.id}"><b>${name}</b><span>${running(run.startedAt, run.endedAt)}</span></button>
-      <ol class="beads">${nodes.map((node) => html`<li class="${node.asking ? "asking" : node.state}" title="${node.title}"></li>`)}</ol>
+      ${beads(nodes)}
       <p>${run.now ? html`<b>${run.now.step}</b> ${run.now.text ?? "Getting ready"}` : runState(run.state)}</p></li>`)}</ul>
     ${open.length + sessions.length === 0 && html`<p class="empty">${icon("check", 15)}Nobody is at work. This window wakes up by itself.</p>`}`;
 }

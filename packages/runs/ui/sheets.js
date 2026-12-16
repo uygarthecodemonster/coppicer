@@ -103,7 +103,7 @@ export const barList = (commands, at) => commands.length === 0 ? html`<li class=
 
 const KEYS = [
   ["Everywhere", [["Ctrl K", "Find or do anything"], ["w", "Small window that stays on top"], [" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
-  ["In a run", [["f", "Flow of work"], ["c", "Chain of command"], ["3", "3D. Drag with the right button to turn it"], ["0", "See the whole map"], ["g", "Follow the work with the camera"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Follow the work again"]]],
+  ["In a run", [["c", "Who is at work"], ["f", "Who passes to whom"], ["0", "Show everybody"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Back to everyone"]]],
   ["Commands", [["p", "Pause or go on"], ["x", "Stop the run"], ["m", "Message the agent"], ["e", "Change something"], ["r", "Do it again"], ["t", "Play the run again"], ["n", "Back to now"]]],
 ];
 export const keysDialog = html`<h2 id="dialog-title">Keys</h2><div class="keys">${KEYS.map(([title, list]) => html`<section><h3>${title}</h3><dl>${list.map(([hot, what]) => html`<div><dt>${key(hot)}</dt><dd>${what}</dd></div>`)}</dl></section>`)}</div><div class="row">${button("cancel", "Close", { kind: "main" })}</div>`;

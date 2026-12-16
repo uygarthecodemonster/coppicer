@@ -1,18 +1,25 @@
 // Where everything goes on a map: pure arithmetic, so it can be tested without a browser.
 
-export const UNIT = { width: 222, height: 138, gapX: 66, gapY: 28, gapRow: 80, pad: 44 };
-export const CHIP = { width: 84, height: 26, gapX: 22, gapY: 8, gapRow: 26, pad: 6 };
-const MAX_CREW = 4;
-const CREW_LINE = 21;
+export const UNIT = { width: 184, gapX: 44, gapY: 22, gapRow: 64, pad: 26 };
+export const CHIP = { width: 84, gapX: 16, gapY: 6, gapRow: 18, pad: 4 };
 
-/** Helpers hang under the card of the step that sent them out. */
-export const crewOf = (step) => step.helpers.slice(0, step.helpers.length > MAX_CREW ? MAX_CREW - 1 : MAX_CREW);
-export function unitHeight(step) {
-  const lines = Math.min(step.helpers.length, MAX_CREW);
-  return UNIT.height + (lines > 0 ? lines * CREW_LINE + 9 : 0);
-}
+/**
+ * How much room an agent takes: its round token, `disc` wide, with its words
+ * under it. Whoever works is bigger than whoever is done, so the eye finds the work.
+ */
+export const SIZES = {
+  hub: { width: 208, height: 162, disc: 88 },
+  team: { width: 176, height: 182, disc: 100 },
+  busy: { width: 190, height: 142, disc: 62 },
+  calm: { width: 164, height: 78, disc: 36 },
+  echo: { width: 130, height: 62, disc: 24 },
+  /** In a big team, whoever is done or waits has only a name. */
+  small: { width: 112, height: 50, disc: 28 },
+  chip: { width: 84, height: 43, disc: 26 },
+};
 
-function layersOf(steps) {
+/** Which column everybody stands in. If one would hold more than `most`, it becomes two or more next to each other. */
+function layersOf(steps, most = Infinity) {
   const layers = new Map();
   const find = (step) => {
     if (!layers.has(step.id)) {
@@ -22,18 +29,27 @@ function layersOf(steps) {
     return layers.get(step.id);
   };
   steps.forEach(find);
-  return layers;
+  let shift = 0;
+  const placed = new Map();
+  for (let layer = 0; placed.size < steps.length; layer += 1) {
+    const same = steps.filter(({ id }) => layers.get(id) === layer);
+    const parts = Math.max(1, Math.ceil(same.length / most));
+    same.forEach(({ id }, index) => placed.set(id, layer + shift + Math.floor((index * parts) / same.length)));
+    shift += parts - 1;
+  }
+  return placed;
 }
 
 const mean = (numbers) => numbers.reduce((sum, number) => sum + number, 0) / numbers.length;
-const middle = (node) => node.y + node.height / 2;
+/** Wires go to the token of an agent, not to the middle of its words. */
+const middle = (node) => node.y + node.mid;
 
 /** Puts the nodes of one column as close to where they want to be as their order allows. */
 function settle(nodes, wishes, gap) {
   let floor = -Infinity;
   const drift = [];
   for (const [index, node] of nodes.entries()) {
-    const wish = wishes[index] - node.height / 2;
+    const wish = wishes[index] - node.mid;
     node.y = Math.max(wish, floor);
     drift.push(node.y - wish);
     floor = node.y + node.height + gap;
@@ -68,15 +84,18 @@ export function rounded(points, radius = 22) {
  * many rows as `columns` asks for. A result that is needed further on gets a
  * free lane past the steps in between.
  */
-export function flow(steps, columns, size = UNIT, heightOf = () => size.height) {
-  const layers = layersOf(steps);
+export function flow(steps, columns, size = UNIT, sizeOf = () => SIZES.calm, most = Infinity) {
+  const layers = layersOf(steps, most);
   const depth = Math.max(0, ...layers.values()) + 1;
-  const nodes = steps.map((step) => ({ id: step.id, step, layer: layers.get(step.id), height: heightOf(step) }));
+  const nodes = steps.map((step) => {
+    const { height, disc } = sizeOf(step);
+    return { id: step.id, step, layer: layers.get(step.id), height, disc, mid: disc / 2 };
+  });
   const lanes = new Map();
   for (const step of steps) {
     const last = Math.max(0, ...steps.filter(({ needs }) => needs.includes(step.id)).map(({ id }) => layers.get(id)));
     for (let layer = layers.get(step.id) + 1; layer < last; layer += 1) {
-      const lane = { id: `${step.id}@${layer}`, step: null, layer, height: size.gapY / 2 };
+      const lane = { id: `${step.id}@${layer}`, step: null, layer, height: size.gapY / 2, disc: 0, mid: size.gapY / 4 };
       lanes.set(lane.id, lane);
       nodes.push(lane);
     }
@@ -141,21 +160,22 @@ export function flow(steps, columns, size = UNIT, heightOf = () => size.height) 
   const port = (wire) => {
     const node = wire.way.at(-1);
     const arriving = wires.filter(({ to }) => to === wire.to).sort((a, b) => middle(a.way.at(-2)) - middle(b.way.at(-2)));
-    const span = Math.min(size.height, node.height);
-    return node.y + (span * (arriving.indexOf(wire) + 1)) / (arriving.length + 1);
+    const span = node.disc * 0.6;
+    return middle(node) + span * ((arriving.indexOf(wire) + 1) / (arriving.length + 1) - 0.5);
   };
-  const leave = (node) => node.y + (node.step ? Math.min(size.height, node.height) : node.height) / 2;
+  /** Where the edge of the round token is, at a height. */
+  const edge = (node, y, side) => node.x + size.width / 2 + side * (Math.sqrt(Math.max(0, (node.disc / 2) ** 2 - (y - middle(node)) ** 2)) + 3);
 
   return {
     width: 2 * size.pad + Math.min(columns, depth) * (size.width + size.gapX) - size.gapX,
     height: top - size.gapRow + size.pad,
     rows,
-    nodes: nodes.filter((node) => node.step).map(({ id, x, y, height, layer }) => ({ id, x, y, height, width: size.width, layer, row: Math.floor(layer / columns) })),
+    nodes: nodes.filter((node) => node.step).map(({ id, x, y, height, disc, layer }) => ({ id, x, y, height, width: size.width, disc, layer, row: Math.floor(layer / columns) })),
     wires: wires.map((wire) => {
-      const points = [[wire.way[0].x + size.width, leave(wire.way[0])]];
+      const points = [[edge(wire.way[0], middle(wire.way[0]), 1), middle(wire.way[0])]];
       wire.way.slice(1).forEach((node, index) => {
         const before = wire.way[index];
-        const y = node.step ? port(wire) : leave(node);
+        const y = node.step ? port(wire) : middle(node);
         const part = track(before.layer, wire.from);
         const same = rowOf(before) === rowOf(node);
         // After the last column of a row there is only the margin to turn in.
@@ -166,7 +186,7 @@ export function flow(steps, columns, size = UNIT, heightOf = () => size.height) 
           const left = node.x - size.pad * 0.8 * (1 - part * 0.7);
           points.push([right, points.at(-1)[1]], [right, channel], [left, channel], [left, y]);
         }
-        points.push([node.x + (node.step ? 0 : size.width), y]);
+        points.push([node.step ? edge(node, y, -1) : node.x + size.width, y]);
       });
       return { from: wire.from, to: wire.to, path: rounded(points, Math.min(22, size.gapX / 2.6)) };
     }),
@@ -183,88 +203,180 @@ export function returnPath(layout, from, to, size = UNIT) {
   return rounded([[left, below ? start.y + start.height : start.y], [left, channel], [right, channel], [right, end.y + end.height]]);
 }
 
-/** More people than this stand in columns, or the map would get wider and wider. */
-const SIDE_BY_SIDE = 5;
-const RAIL = 24;
+const overlap = (a, b, gap) => Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap && Math.abs(a.y - b.y) < (a.height + b.height) / 2 + gap;
 
-/** A team as columns. Who has an own team gets a column alone, and a group never shares one with another. */
-function columnsOf(team, isLead) {
-  if (team.length <= SIDE_BY_SIDE) return team.map((step) => [step]);
-  // A screen is wide, so the columns are short.
-  const deep = Math.max(2, Math.ceil(Math.sqrt(team.length * 0.35)));
-  const columns = [];
-  for (const step of team) {
-    const last = columns.at(-1);
-    if (last && last.length < deep && !isLead(step) && !isLead(last[0]) && last[0].group === step.group) last.push(step);
-    else columns.push([step]);
+const NEAREST = 14;
+const TURN = Math.PI * 2;
+
+/** Walks round the ellipse once and gives everybody the first free place. Null if they don't all fit. */
+function walk(team, hub, [a, b], start, gap) {
+  const placed = [];
+  let angle = start;
+  for (const { width, height, disc } of team) {
+    let spot;
+    do {
+      if (angle > start + TURN) return null;
+      spot = { x: a * Math.cos(angle), y: b * Math.sin(angle), width, height, disc };
+      angle += 0.025;
+    } while (overlap(spot, hub, 22) || placed.some((other) => overlap(spot, other, gap)));
+    placed.push(spot);
   }
-  return columns;
+  return placed;
 }
 
-/** Who answers to whom. `you` stands above everyone who has no lead. */
-export function tree(steps, heightOf = unitHeight, size = UNIT) {
-  const nodes = [];
-  const wires = [];
-  const gap = 20;
-  const levels = [{ top: size.pad, height: 46 }];
-  const teamOf = (lead) => steps.filter(({ under }) => under === lead);
-  const measure = (step, level) => {
-    levels[level] ??= { top: 0, height: 0 };
-    levels[level].height = Math.max(levels[level].height, heightOf(step));
-    for (const member of teamOf(step.id)) measure(member, level + 1);
-  };
-  for (const step of teamOf(null)) measure(step, 1);
-  for (const [index, level] of levels.entries()) if (index > 0) level.top = levels[index - 1].top + levels[index - 1].height + 58;
+/** The same, with as much air between them as there is. */
+function spread(team, hub, ellipse, start) {
+  let best = walk(team, hub, ellipse, start, NEAREST);
+  if (!best) return null;
+  let [low, high] = [NEAREST, 420];
+  for (let pass = 0; pass < 7; pass += 1) {
+    const gap = (low + high) / 2;
+    const found = walk(team, hub, ellipse, start, gap);
+    if (found) [best, low] = [found, gap];
+    else high = gap;
+  }
+  return best;
+}
 
-  let edge = size.pad + 70;
-  const place = (id, height, level, team) => {
-    const first = edge;
-    const below = [];
-    const members = columnsOf(team, ({ id: lead }) => teamOf(lead).length > 0).map(([step, ...others]) => {
-      if (others.length > 0) edge += RAIL;
-      const member = place(step.id, heightOf(step), level + 1, teamOf(step.id));
-      let y = member.y + member.height + gap;
-      for (const other of others) {
-        const node = { id: other.id, x: member.x, y, width: size.width, height: heightOf(other), level: level + 1 };
-        nodes.push(node);
-        below.push(node);
-        y += node.height + gap;
+/** How many wires from the lead run behind somebody else. */
+function crossed(team, hub) {
+  const token = ({ x, y, height, disc }) => [x, y - height / 2 + disc / 2];
+  const [x1, y1] = token(hub);
+  return team.filter((spot) => {
+    const [x2, y2] = token(spot);
+    return team.some((other) => {
+      if (other === spot) return false;
+      // The part of the wire that lies inside the other one's box.
+      let [from, to] = [0, 1];
+      for (const [start, way, low, high] of [[x1, x2 - x1, other.x - other.width / 2, other.x + other.width / 2], [y1, y2 - y1, other.y - other.height / 2, other.y + other.height / 2]]) {
+        if (way === 0) {
+          if (start < low || start > high) return false;
+          continue;
+        }
+        const ends = [(low - start) / way, (high - start) / way];
+        from = Math.max(from, Math.min(...ends));
+        to = Math.min(to, Math.max(...ends));
       }
-      return member;
+      return from < to;
     });
-    if (members.length === 0) edge += size.width + gap;
-    const x = members.length > 0 ? (members[0].x + members.at(-1).x) / 2 : first;
-    const node = { id, x, y: levels[level].top, width: size.width, height, level };
-    nodes.push(node);
-    const bus = levels[level].top + levels[level].height + 26;
-    for (const member of members) {
-      const [from, to] = [x + size.width / 2, member.x + size.width / 2];
-      wires.push({ from: id, to: member.id, path: rounded([[from, node.y + height], [from, bus], [to, bus], [to, member.y]]) });
-    }
-    for (const member of below) {
-      const [from, rail, to] = [x + size.width / 2, member.x - RAIL * 0.6, member.y + size.height / 2];
-      wires.push({ from: id, to: member.id, path: rounded([[from, node.y + height], [from, bus], [rail, bus], [rail, to], [member.x, to]], 14) });
-    }
-    return node;
+  }).length;
+}
+
+const boundsOf = (spots) => ({
+  left: Math.min(...spots.map(({ x, width }) => x - width / 2)), right: Math.max(...spots.map(({ x, width }) => x + width / 2)),
+  top: Math.min(...spots.map(({ y, height }) => y - height / 2)), bottom: Math.max(...spots.map(({ y, height }) => y + height / 2)),
+});
+
+/** A straight line from the edge of one token to the edge of another, or a bend past the ones in between. */
+function spoke(from, to, centre) {
+  const at = (node) => [node.x + node.width / 2, node.y + node.disc / 2];
+  const [[x1, y1], [x2, y2]] = [at(from), at(to)];
+  const round = (value) => Math.round(value * 10) / 10;
+  const toward = ([x, y], [toX, toY], distance) => {
+    const far = Math.hypot(toX - x, toY - y) || 1;
+    return `${round(x + ((toX - x) / far) * distance)} ${round(y + ((toY - y) / far) * distance)}`;
   };
-  place("you", levels[0].height, 0, teamOf(null));
-  return { width: edge - gap + size.pad, height: Math.max(...nodes.map((node) => node.y + node.height)) + size.pad, levels, nodes, wires };
+  if (!centre) return `M${toward([x1, y1], [x2, y2], from.disc / 2 + 4)}L${toward([x2, y2], [x1, y1], to.disc / 2 + 4)}`;
+  const bend = [(x1 + x2) / 2 + (centre[0] - (x1 + x2) / 2) * 0.4, (y1 + y2) / 2 + (centre[1] - (y1 + y2) / 2) * 0.4];
+  return `M${toward([x1, y1], bend, from.disc / 2 + 4)}Q${round(bend[0])} ${round(bend[1])} ${toward([x2, y2], bend, to.disc / 2 + 4)}`;
+}
+
+/** Everybody in `team` around the lead, as big as the room allows, with no wire behind somebody else if that's possible. */
+function circle(team, centre, width, height) {
+  const widest = Math.max(0, ...team.map((member) => member.width));
+  const tallest = Math.max(0, ...team.map((member) => member.height));
+  const least = { a: (centre.width + widest) / 2 + 46, b: (centre.height + tallest) / 2 + 8 };
+  let best = null;
+  for (const tall of [0, 0.45, 0.7, 0.85, 1, 1.2, 1.5, 2, 2.8, 4]) {
+    for (const wide of [1, 1.25, 1.6, 2.1, 2.8]) {
+      const ellipse = [least.a * wide, Math.max(1, least.b * tall)];
+      // On a narrow page only the top and the bottom are used, so the width says nothing yet.
+      const rough = Math.min(1, height / Math.max(centre.height + 40, 2 * ellipse[1] + 40));
+      // On the left first, so a small team stands beside its lead and not under it.
+      for (const start of [Math.PI, Math.PI * 1.15, Math.PI * 1.3, Math.PI * 1.5]) {
+        if (best && rough < best.worth) continue;
+        const spots = spread(team, centre, ellipse, start);
+        if (!spots) continue;
+        const { left, right, top, bottom } = boundsOf([centre, ...spots]);
+        const zoom = Math.min(1, width / (right - left + 2 * UNIT.pad), height / (bottom - top + 2 * UNIT.pad));
+        const worth = zoom * 0.93 ** crossed(spots, centre);
+        if (!best || worth > best.worth * 1.02) best = { worth, spots };
+      }
+    }
+  }
+  return best?.spots ?? null;
+}
+
+/** More than this can't stand around one lead. The others wait in rows below. */
+const ROUND = 18;
+
+const inOrder = (members) => members.toSorted((a, b) => a.order - b.order);
+
+/**
+ * A team from above: the lead in the middle and everybody else around it.
+ * `hub` and the members have an id and a size. The most important members come
+ * first, and `order` says how they stand next to each other. A member that
+ * answers to another member names it in `under`, and stands next to it.
+ */
+export function yard(hub, members, roomWidth, roomHeight) {
+  const [width, height] = [Math.max(200, roomWidth), Math.max(200, roomHeight)];
+  const centre = { ...hub, x: 0, y: 0 };
+  const full = Math.min(ROUND, members.length);
+  let best = null;
+  for (const number of new Set([full, ...[14, 10, 7, 5].filter((few) => members.length > 9 && few < full)])) {
+    const team = inOrder(members.slice(0, number));
+    const below = members.slice(number);
+    const cell = { width: Math.max(0, ...below.map((member) => member.width)) + NEAREST, height: Math.max(0, ...below.map((member) => member.height)) + NEAREST };
+    for (const part of below.length > 0 ? [0.75, 0.5] : [1]) {
+      const spots = team.length > 0 ? circle(team, centre, width, height * part) : [];
+      if (!spots) continue;
+      const bounds = boundsOf([centre, ...spots]);
+      const ring = { width: bounds.right - bounds.left, height: bounds.bottom - bounds.top };
+      for (let columns = below.length > 0 ? Math.min(below.length, Math.max(3, Math.floor(ring.width / cell.width))) : 0; columns <= below.length; columns += 1) {
+        const rows = columns > 0 ? Math.ceil(below.length / columns) : 0;
+        const size = { width: Math.max(ring.width, columns * cell.width) + 2 * UNIT.pad, height: ring.height + 2 * UNIT.pad + (rows > 0 ? rows * cell.height + 12 : 0) };
+        const worth = Math.min(1, width / size.width, height / size.height) * 0.93 ** crossed(spots, centre);
+        if (!best || worth > best.worth * 1.01) best = { worth, size, ring, bounds, team, spots, below, cell, columns };
+      }
+    }
+  }
+  const { size, ring, bounds, team, spots, below, cell, columns } = best;
+  const shift = { x: (size.width - ring.width) / 2 - bounds.left, y: UNIT.pad - bounds.top };
+  const place = ({ id, width: w, height: h, disc }, { x, y }) => ({ id, width: w, height: h, disc, x: Math.round(x - w / 2 + shift.x), y: Math.round(y - h / 2 + shift.y) });
+  const middleNode = place(hub, centre);
+  const around = team.map((member, index) => place(member, spots[index]));
+  const left = (size.width - columns * cell.width) / 2;
+  const rows = below.map(({ id, width: w, height: h, disc }, index) => ({
+    id, width: w, height: h, disc,
+    x: Math.round(left + (index % columns) * cell.width + (cell.width - w) / 2),
+    y: Math.round(UNIT.pad + ring.height + 12 + NEAREST + Math.floor(index / columns) * cell.height),
+  }));
+  const at = new Map([middleNode, ...around].map((node) => [node.id, node]));
+  const heart = [middleNode.x + hub.width / 2, middleNode.y + hub.disc / 2];
+  const wires = team.map(({ id, under }) => {
+    const lead = under !== hub.id ? at.get(under) : null;
+    return { from: (lead ?? middleNode).id, to: id, path: spoke(lead ?? middleNode, at.get(id), lead ? heart : null) };
+  });
+  return { width: size.width, height: size.height, nodes: [middleNode, ...around, ...rows], wires };
 }
 
 export const zoomFor = (layout, width, height) => Math.min(1, width / layout.width, height / layout.height);
 
-/** The number of rows that shows the most in the room there is. */
-export function bestFlow(steps, roomWidth, roomHeight, size = UNIT, heightOf = unitHeight) {
+/** The number of rows, and of agents in a column, that shows the most in the room there is. */
+export function bestFlow(steps, roomWidth, roomHeight, size = UNIT, sizeOf = () => SIZES.calm) {
   const [width, height] = [Math.max(80, roomWidth), Math.max(80, roomHeight)];
-  const depth = Math.max(0, ...layersOf(steps).values()) + 1;
+  const widest = (layers) => Math.max(0, ...[...layers.values()].map((layer, _, all) => all.filter((other) => other === layer).length));
   let best = null;
-  for (let rows = 1; rows <= Math.min(depth, 12); rows += 1) {
-    const layout = flow(steps, Math.ceil(depth / rows), size, heightOf);
-    const zoom = zoomFor(layout, width, height);
-    if (!best || zoom > best.zoom * 1.06) best = { zoom, layout, columns: Math.ceil(depth / rows) };
+  for (const most of [Infinity, ...[8, 6, 5, 4, 3].filter((few) => few < widest(layersOf(steps)))]) {
+    const depth = Math.max(0, ...layersOf(steps, most).values()) + 1;
+    for (let rows = 1; rows <= Math.min(depth, most === Infinity ? 12 : 3); rows += 1) {
+      const layout = flow(steps, Math.ceil(depth / rows), size, sizeOf, most);
+      const zoom = zoomFor(layout, width, height);
+      if (!best || zoom > best.zoom * (most === Infinity ? 1.06 : 1.15)) best = { zoom, layout, most, columns: Math.ceil(depth / rows) };
+    }
   }
   // Room that is left over at the sides gives the wires more space.
   const spare = width / best.zoom - best.layout.width;
   if (spare <= 0 || best.columns < 2) return best.layout;
-  return flow(steps, best.columns, { ...size, gapX: size.gapX + Math.min(size.gapX, spare / (best.columns - 1)) }, heightOf);
+  return flow(steps, best.columns, { ...size, gapX: size.gapX + Math.min(size.gapX, spare / (best.columns - 1)) }, sizeOf, best.most);
 }

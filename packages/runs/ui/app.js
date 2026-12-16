@@ -4,7 +4,6 @@ import { operations } from "./operations.js";
 import { top } from "./parts.js";
 import { fileUrl, neverRan, room } from "./room.js";
 import * as sheets from "./sheets.js";
-import { lightHome, still } from "./sky.js";
 import { small } from "./small.js";
 import { arrange, fit, stageSize, traffic, zoomBy } from "./stage.js";
 import { scaleOf } from "./timeline.js";
@@ -17,7 +16,7 @@ const dialog = document.getElementById("dialog");
 const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, deep: window.localStorage.getItem("deep") !== "no", follow: window.localStorage.getItem("follow") !== "no", tab: null, at: null, playing: null };
+const look = { show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null };
 /** The window that stays on top, while it is open. */
 let mini = null;
 /** The run on the screen, for the parts that move by themselves. */
@@ -54,20 +53,18 @@ async function readTexts(run, step) {
   }
 }
 
-/** Without a chosen agent: who needs the operator, who began last, or who gave the last result. */
+/** Without a chosen agent: whoever needs the operator, or who made what came out in the end. Null means everybody. */
 function follow({ steps, endedAt, watched }) {
-  const newest = (list, key) => list.toSorted((a, b) => String(b[key]).localeCompare(String(a[key])))[0];
-  // Claude goes on while its agents work, and it has the last word when they are done.
-  if (watched) return steps.find(({ ask }) => ask) ?? newest(steps.filter(({ id, state }) => id !== "lead" && state === "working"), "startedAt") ?? steps[0];
-  return (
-    steps.find(({ ask }) => ask) ??
-    steps.find(({ state }) => state === "stuck" || state === "consulting") ??
-    newest(steps.filter(({ state }) => state === "working"), "startedAt") ??
-    (endedAt && newest(steps.filter(({ files }) => files.length > 0), "endedAt")) ??
-    newest(steps.filter(({ output }) => output), "endedAt") ??
-    steps[0]
-  );
+  if (look.everyone) return null;
+  const last = (list) => list.toSorted((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)))[0] ?? null;
+  const need = steps.find(({ ask }) => ask) ?? steps.find(({ state }) => state === "stuck" || state === "consulting");
+  if (need || !endedAt) return need ?? null;
+  if (watched) return watched === "swarm" ? steps[0] : null;
+  return last(steps.filter(({ files }) => files.length > 0)) ?? last(steps.filter(({ output }) => output));
 }
+
+/** A session is a team. Of a big swarm, the way of the work has too many lines to read. */
+const usual = (run) => (run.watched === "session" || run.steps.length > 14 ? "team" : "flow");
 
 async function runPage(home, runId, workflowId, stepId) {
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
@@ -83,13 +80,13 @@ async function runPage(home, runId, workflowId, stepId) {
   if (!answer) return { title: about.workflow.name, crumbs: [{ label: about.workflow.name }], content: neverRan(about.workflow, about.next, name) };
   const { run } = answer;
   const step = run.steps.find(({ id }) => id === stepId) ?? follow(run);
-  const log = await call(`runs/${run.id}/steps/${step.id}${past}`);
-  await readTexts(run, step);
+  const log = step && (await call(`runs/${run.id}/steps/${step.id}${past}`));
+  if (step) await readTexts(run, step);
   const view = {
-    ...answer, ...look, lens: look.lens ?? "flow", tab: look.tab ?? (run.endedAt && step.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null,
+    ...answer, ...look, lens: look.lens ?? usual(run), tab: look.tab ?? (run.endedAt && step?.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, playing: look.playing !== null,
     workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(),
   };
-  return { title: run.name, crumbs: [{ href: `/w/${run.workflow}`, label: run.name }, { label: step.title }], content: room(view), run: view };
+  return { title: run.name, crumbs: [{ href: `/w/${run.workflow}`, label: run.name }, ...(step ? [{ label: step.title }] : [])], content: room(view), run: view };
 }
 
 /** A session of Claude Code, or one of its swarms. */
@@ -101,11 +98,11 @@ async function watchedPage([id, ...more]) {
   const answer = await call(`${base}?${look.all ? "all=1&" : ""}${past}`);
   const { run } = answer;
   const step = run.steps.find((item) => item.id === stepId) ?? follow(run);
-  const log = await call(`${base}/steps/${step.id}?${past}`);
-  const lens = look.lens ?? (run.watched === "session" ? "team" : "flow");
-  const tab = look.tab ?? (run.watched === "swarm" && run.endedAt && step.id === "lead" ? "data" : "live");
-  const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize() };
-  const crumbs = [{ href: run.session.path, label: run.session.name }, ...(swarm ? [{ href: run.path, label: run.name }] : []), { label: step.title }];
+  const log = step && (await call(`${base}/steps/${step.id}?${past}`));
+  const lens = look.lens ?? usual(run);
+  const tab = look.tab ?? (run.watched === "swarm" && run.endedAt && step?.id === "lead" ? "data" : "live");
+  const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize() };
+  const crumbs = [{ href: run.session.path, label: run.session.name }, ...(swarm ? [{ href: run.path, label: run.name }] : []), ...(step ? [{ label: step.title }] : [])];
   return { title: run.name, crumbs, content: room(view), run: view };
 }
 
@@ -114,7 +111,7 @@ async function load() {
   const home = await call("home");
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
-    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show), lights: true };
+    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show) };
     if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
@@ -161,38 +158,18 @@ async function refresh({ fresh = false } = {}) {
   silent = false;
   document.body.classList.remove("silent");
   document.title = next.title;
-  const left = shown?.run.workflow;
   known = next.home ?? null;
   shown = next.run ?? null;
-  const paint = () => {
-    put(bar, next.top);
-    stickToEnd(() => {
-      if (fresh) page.replaceChildren();
-      put(page, next.content);
-      // The map can only be laid out well once the page knows how much room there is.
-      if (fresh && shown) put(page, room({ ...shown, size: stageSize() }));
-      arrange();
-    });
-    if (next.lights) lightHome();
-    traffic(look.at ? null : (shown?.run ?? null));
-  };
-  if (fresh) await flyTo(paint, shown?.run.workflow ?? left);
-  else paint();
-  if (mini) put(mini.document.body, small(known));
-}
-
-/** From one page to the next: the small map of a workflow grows into its big one, and back. */
-async function flyTo(paint, workflow) {
-  if (!document.startViewTransition || still.matches || document.hidden) return paint();
-  const mark = (on) => page.querySelector(`:is(.strip, .unit.swarm)[data-key="${CSS.escape(workflow ?? "")}"]`)?.classList.toggle("same", on);
-  mark(true);
-  const flight = document.startViewTransition(() => {
-    paint();
-    mark(true);
+  put(bar, next.top);
+  stickToEnd(() => {
+    if (fresh) page.replaceChildren();
+    put(page, next.content);
+    // The map can only be laid out well once the page knows how much room there is.
+    if (fresh && shown) put(page, room({ ...shown, size: stageSize() }));
+    arrange();
   });
-  flight.ready.catch(() => undefined);
-  flight.finished.catch(() => undefined).then(() => mark(false));
-  await flight.updateCallbackDone;
+  traffic(look.at ? null : (shown?.run ?? null));
+  if (mini) put(mini.document.body, small(known));
 }
 
 /** Many changes at once become one refresh, and the last one is never missed. */
@@ -218,6 +195,7 @@ async function go(path) {
     backToNow();
     look.all = false;
   }
+  look.everyone = false;
   history.pushState(null, "", path);
   await refresh({ fresh: !same });
   if (!same) window.scrollTo(0, 0);
@@ -279,13 +257,6 @@ function openDialog(content) {
   if (!dialog.open) dialog.showModal();
 }
 
-/** The whole map, or close to the work. */
-function camera(follow) {
-  look.follow = follow;
-  window.localStorage.setItem("follow", follow ? "yes" : "no");
-  fit();
-}
-
 const control = (run, action, more) => call(`runs/${run}/control`, { action, ...more });
 
 async function stepOf({ run: runId, step: stepId }) {
@@ -298,10 +269,6 @@ const actions = {
   keys: () => openDialog(sheets.keysDialog),
   go: ({ path }) => go(path),
   lens: ({ lens }) => void (look.lens = lens),
-  deep() {
-    look.deep = !look.deep;
-    window.localStorage.setItem("deep", look.deep ? "yes" : "no");
-  },
   find: openFinder,
   small: openSmall,
   show({ path }) {
@@ -315,11 +282,13 @@ const actions = {
   },
   tab: ({ tab }) => void (look.tab = tab),
   zoom: ({ by }) => zoomBy(Number(by)),
-  fit: () => camera(false),
-  close: () => camera(true),
+  fit,
   play,
   now: backToNow,
-  follow: () => go(addressOf(shown.run)),
+  async everyone() {
+    await go(addressOf(shown.run));
+    look.everyone = true;
+  },
   "show-only"({ show }) {
     look.show = show;
     window.localStorage.setItem("show", show);
@@ -411,7 +380,7 @@ const PRIMARY = { "Needs you": 0, "This page": 1 };
 const finding = { all: [], list: [], at: 0 };
 
 /** Every button that can be pressed now is a command too, so the bar never offers what the page doesn't. */
-const onPage = () => [...page.querySelectorAll("button[data-do][data-hot]:not(:disabled)")].filter((item) => item.offsetParent && !item.matches('[role="tab"], .on:not([data-do="deep"])') && !["zoom", "answer"].includes(item.dataset.do))
+const onPage = () => [...page.querySelectorAll("button[data-do][data-hot]:not(:disabled)")].filter((item) => item.offsetParent && !item.matches('[role="tab"], .on') && !["zoom", "answer"].includes(item.dataset.do))
   .map((item) => ({ group: "This page", label: item.title || item.querySelector("span, b")?.textContent || item.firstChild.textContent, hint: shown?.run.name ?? "", hot: item.dataset.hot, sign: item.dataset.sign, data: { ...item.dataset } }));
 
 function showFound(at = 0) {
