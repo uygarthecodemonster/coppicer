@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Bench } from "./scratch.js";
@@ -39,6 +40,16 @@ describe("a step that is a Claude Code session", () => {
     expect(args.slice(args.indexOf("--tools"), args.indexOf("--tools") + 6)).toEqual(["--tools", "Read,Grep", "--allowedTools", "Read,Grep", "--model", "haiku"]);
     expect(args).toEqual(expect.arrayContaining(["--restricted", "--strict-mcp-config", "--add-dir", join(folder, "make-1")]));
     expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("can go into the folders that its workflow opens, but never to keys and passwords", async () => {
+    bench.workflow("daily", [{ ...session, id: "read", folders: ["~", tmpdir()] }]);
+    const run = begin();
+    await bench.state(run, "done");
+    const args = JSON.parse(readFileSync(join(bench.dir, "runs", run, "read-1", "arguments.json"), "utf8")) as string[];
+    expect(args.filter((_, index) => args[index - 1] === "--add-dir")).toEqual([homedir(), resolve(tmpdir())]);
+    const { permissions } = JSON.parse(args[args.indexOf("--settings") + 1] ?? "") as { permissions: { deny: string[] } };
+    expect(permissions.deny).toEqual(expect.arrayContaining(["Read(//**/.env)", "Edit(//**/.env)", "Read(~/.ssh/**)"]));
   });
 
   it("says why it stopped", async () => {

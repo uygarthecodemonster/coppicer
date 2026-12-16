@@ -130,9 +130,10 @@ Leave out `program` and name a `model`. Coppicer then starts a `claude` session 
 | --- | --- | --- |
 | `model` | A model name that Claude Code knows, such as `haiku` or `sonnet`. | |
 | `tools` | The tools it may use, such as `["Read", "WebSearch"]`. | none |
+| `folders` | Folders of your computer that its file tools may go into, such as `["~/Documents"]`. `["~"]` is your whole home folder. | only the files it's given |
 | `shape` | A JSON schema. The step passes on data of that shape. | plain text |
 
-The session loads none of your settings, plugins or connected services, and it can't ask for more rights. If it leads others, it's also asked what to do when one of them fails.
+The session loads none of your settings, plugins or connected services, and it can't ask for more rights. Its file tools never open what usually holds keys and passwords: `.env` files, `.ssh`, key files and the profiles of browsers. That doesn't hold for `Bash` and `PowerShell`: a step with one of them can do whatever you can do on this computer, so give it only to a step that can't work without it. If it leads others, it's also asked what to do when one of them fails.
 
 ### A step that is a program
 

@@ -34,7 +34,7 @@ export interface StepStart {
   /** Only for "repair". */
   about: { step: string; title: string; problem: string; instructions: string } | null;
   /** Only for a Claude Code session. */
-  claude: { command: string[]; model: string | null; tools: string[]; shape: Record<string, unknown> | null } | null;
+  claude: { command: string[]; model: string | null; tools: string[]; folders: string[]; shape: Record<string, unknown> | null } | null;
 }
 
 export type ToStep =

@@ -11,7 +11,7 @@ function valueOf({ field, value }) {
   return field === "limitMinutes" ? `${value} minutes` : value;
 }
 
-const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length > 0 ? `, may use ${step.tools.join(", ")}` : ", without tools"}` : step.by === "agent" ? "Agent" : "Code");
+const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length > 0 ? `, may use ${step.tools.join(", ")}` : ", without tools"}${step.folders?.length > 0 ? ` in ${step.folders.join(", ")}` : ""}` : step.by === "agent" ? "Agent" : "Code");
 
 export const settings = ({ workflow, changes }, name) => html`<div class="sheet">
   <h1>${workflow.name}: settings</h1>

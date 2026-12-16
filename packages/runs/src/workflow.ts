@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 
 export interface StepSpec {
   id: string;
@@ -13,6 +14,8 @@ export interface StepSpec {
   /** For a Claude Code session: the model, the tools it may use and the shape of its result as a JSON schema. */
   model: string | null;
   tools: string[];
+  /** Folders of the computer that its file tools may go into, besides the files it's given. */
+  folders: string[];
   shape: Record<string, unknown> | null;
   /** The steps whose results it gets. It starts when they are all done. */
   needs: string[];
@@ -114,12 +117,19 @@ function texts(raw: Raw, key: string, what: string, fallback: string[]): string[
   return value as string[];
 }
 
+/** "~" is the home folder. */
+function wholePath(folder: string, what: string): string {
+  const path = folder.replace(/^~(?=$|[\\/])/, homedir());
+  if (!isAbsolute(path)) throw new WorkflowError(`"folders" in ${what} needs whole paths, such as "~/Documents".`);
+  return resolve(path);
+}
+
 const MODEL = /^[a-z0-9][a-z0-9.-]{0,60}$/;
 
 function parseStep(value: unknown, index: number, before: string | null): StepSpec {
   const what = `step ${index + 1}`;
   const raw = object(value, what);
-  only(raw, ["id", "title", "role", "by", "program", "model", "tools", "shape", "needs", "under", "rounds", "instructions", "tries", "quietSeconds", "limitMinutes", "once"], what);
+  only(raw, ["id", "title", "role", "by", "program", "model", "tools", "folders", "shape", "needs", "under", "rounds", "instructions", "tries", "quietSeconds", "limitMinutes", "once"], what);
   if (raw.by !== "code" && raw.by !== "agent") throw new WorkflowError(`"by" in ${what} must be "code" or "agent".`);
   const program = texts(raw, "program", what, []);
   if (program.length === 0 && raw.by === "code") throw new WorkflowError(`${what} needs a "program", a list such as ["node", "step.mjs"].`);
@@ -134,6 +144,7 @@ function parseStep(value: unknown, index: number, before: string | null): StepSp
     program,
     model: raw.model ?? null,
     tools: texts(raw, "tools", what, []),
+    folders: texts(raw, "folders", what, []).map((folder) => wholePath(folder, what)),
     shape: raw.shape === undefined ? null : object(raw.shape, `"shape" in ${what}`),
     needs: texts(raw, "needs", what, before === null ? [] : [before]),
     under: raw.under ?? null,

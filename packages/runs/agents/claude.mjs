@@ -68,6 +68,15 @@ export function describe(name, input = {}) {
   }
 }
 
+/** Keys and passwords. The file tools of a session never open these, whatever folders it may go into. */
+const SECRETS = [
+  ...[".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.kdbx", "id_rsa*", "id_ed25519*", "id_ecdsa*", ".npmrc", ".pypirc", ".netrc", ".git-credentials", "*credentials*.json"].map((name) => `//**/${name}`),
+  ...[".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".claude", ".config/gh", ".coppicer/codes"].map((folder) => `~/${folder}/**`),
+  // Browsers keep their passwords and sessions here.
+  ...["User Data", "Firefox/Profiles", "Microsoft/Credentials", "Microsoft/Protect"].map((folder) => `//**/${folder}/**`),
+];
+const SETTINGS = { permissions: { deny: SECRETS.flatMap((path) => [`Read(${path})`, `Edit(${path})`]) } };
+
 const textOf = (content) => (typeof content === "string" ? content : (content ?? []).filter((part) => part.type === "text").map((part) => part.text).join("\n"));
 const isHelper = (name) => name === "Task" || name === "Agent";
 
@@ -144,7 +153,8 @@ async function main() {
   const { claude, mode, folder, inputs } = start;
   const shape = mode === "repair" ? DECISION : claude.shape;
   const tools = mode === "repair" ? "" : claude.tools.join(",");
-  const folders = [...new Set(Object.values(inputs).flatMap(({ files }) => files.map((file) => dirname(file))))];
+  const given = Object.values(inputs).flatMap(({ files }) => files.map((file) => dirname(file)));
+  const folders = mode === "repair" ? given : [...given, ...(claude.folders ?? [])];
   const [command, ...before] = onWindows(claude.command);
   session = spawn(
     command,
@@ -152,11 +162,12 @@ async function main() {
       ...before,
       "--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--forward-subagent-text",
       "--restricted", "--strict-mcp-config", "--no-session-persistence", "--permission-prompts", "none",
+      "--settings", JSON.stringify(SETTINGS),
       "--tools", tools,
       ...(tools ? ["--allowedTools", tools] : []),
       ...(claude.model ? ["--model", claude.model] : []),
       ...(shape ? ["--json-schema", JSON.stringify(shape)] : []),
-      ...folders.flatMap((path) => ["--add-dir", path]),
+      ...[...new Set(folders)].flatMap((path) => ["--add-dir", path]),
       "--system-prompt", systemPrompt(start),
     ],
     { cwd: folder, stdio: ["pipe", "pipe", "inherit"], windowsHide: true },

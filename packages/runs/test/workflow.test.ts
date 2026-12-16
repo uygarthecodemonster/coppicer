@@ -28,6 +28,7 @@ describe("parseWorkflow", () => {
     ["steps that wait for each other", { ...minimal, steps: [{ ...step, needs: ["b"] }, { ...step, id: "b" }] }, "waits for itself"],
     ["a step that leads its own lead", { ...minimal, steps: [{ ...step, under: "b" }, { ...step, id: "b", under: "write" }] }, "its own lead"],
     ["a session without a model", { ...minimal, steps: [{ ...step, program: undefined }] }, 'or a "model"'],
+    ["a folder that could be anywhere", { ...minimal, steps: [{ ...step, folders: ["notes"] }] }, "needs whole paths"],
     ["two steps with one id", { ...minimal, steps: [step, step] }, 'the id "write"'],
   ])("refuses %s", (_name, value, message) => {
     expect(() => parseWorkflow(value, "/w")).toThrow(message);

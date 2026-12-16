@@ -420,7 +420,7 @@ export class Engine {
       answers: run.answers,
       inputs: this.inputs(run, spec),
       about: how.about,
-      claude: spec.program.length > 0 ? null : { command: this.options.claude ?? ["claude"], model: spec.model, tools: spec.tools, shape: spec.shape },
+      claude: spec.program.length > 0 ? null : { command: this.options.claude ?? ["claude"], model: spec.model, tools: spec.tools, folders: spec.folders, shape: spec.shape },
     });
   }
 
