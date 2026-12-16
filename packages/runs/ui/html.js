@@ -26,8 +26,9 @@ function update(old, fresh) {
     if (old.data !== fresh.data) old.data = fresh.data;
     return;
   }
-  // A section the reader opened stays open.
-  for (const { name } of [...old.attributes]) if (!fresh.hasAttribute(name) && !(name === "open" && old.nodeName === "DETAILS")) old.removeAttribute(name);
+  // A section the reader opened stays open, and what was placed by hand stays in its place.
+  const kept = (name) => name === "style" || (name === "open" && old.nodeName === "DETAILS");
+  for (const { name } of [...old.attributes]) if (!fresh.hasAttribute(name) && !kept(name)) old.removeAttribute(name);
   for (const { name, value } of fresh.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
   if (old.nodeName === "INPUT" || old.nodeName === "TEXTAREA") {
     // Words that are being typed are never replaced.

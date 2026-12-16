@@ -1,19 +1,32 @@
 // Everything the pages say about a state, in one place and in plain words.
 
-export const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+export const count = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
 
 export function lasted(from, to) {
   const seconds = Math.max(0, Math.round((new Date(to) - new Date(from)) / 1000));
-  if (seconds < 90) return count(seconds, "second", "seconds");
+  if (seconds < 90) return count(seconds, "second");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 90) return count(minutes, "minute", "minutes");
+  if (minutes < 90) return count(minutes, "minute");
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? count(hours, "hour", "hours") : count(Math.round(hours / 24), "day", "days");
+  return hours < 48 ? count(hours, "hour") : count(Math.round(hours / 24), "day");
 }
 
 export const ago = (from, now = new Date()) => (now - new Date(from) < 20_000 ? "just now" : `${lasted(from, now)} ago`);
 
-const clock = (date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+const two = (number) => String(number).padStart(2, "0");
+
+/** A running clock, such as 04:09 or 1:04:09. */
+export function counter(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(whole / 3600);
+  return `${hours > 0 ? `${hours}:` : ""}${two(Math.floor(whole / 60) % 60)}:${two(whole % 60)}`;
+}
+export const between = (from, to) => counter((new Date(to ?? Date.now()) - new Date(from)) / 1000);
+
+export const clock = (value, seconds = false) => {
+  const date = new Date(value);
+  return `${two(date.getHours())}:${two(date.getMinutes())}${seconds ? `:${two(date.getSeconds())}` : ""}`;
+};
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
 const shifted = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
@@ -25,61 +38,105 @@ export function when(value, now = new Date()) {
   return `${date.getDate()} ${date.toLocaleString("en-GB", { month: "long" })} at ${clock(date)}`;
 }
 
-/** The one line under a workflow's name. */
-export function workflowLine({ run, next, on }, now = new Date()) {
-  const later = !on ? "It's switched off." : next ? `Starts ${when(next, now)}.` : "Starts when you press the button.";
-  if (!run) return later;
-  switch (run.state) {
+export const size = (characters) => (characters < 1000 ? `${characters} B` : `${(characters / 1000).toFixed(characters < 10_000 ? 1 : 0)} kB`);
+export const short = (number) => (number < 1000 ? String(number) : number < 1_000_000 ? `${(number / 1000).toFixed(number < 10_000 ? 1 : 0)}k` : `${(number / 1_000_000).toFixed(1)}M`);
+
+const RUN_STATES = { working: "Working", pausing: "Pausing", paused: "Paused", asking: "Asks you", stuck: "Stuck", done: "Done", failed: "Went wrong", stopped: "Stopped" };
+export const runState = (state) => RUN_STATES[state] ?? "Never ran";
+
+/** The state of a step as the operator should see it: a question is more than just work. */
+export function unitState(step, run) {
+  if (step.ask || step.asking) return { kind: "asking", label: "Asks you" };
+  if (run?.state === "paused" && step.state === "working") return { kind: "paused", label: "Paused" };
+  const label = { todo: "Waiting", working: "Working", ok: "Done", failed: "Trying again", consulting: "Lead decides", stuck: "Stuck", skipped: "Skipped" }[step.state];
+  return { kind: step.state, label };
+}
+
+/** What a step is busy with, or what came of it. */
+export function unitLine(step, run) {
+  if (step.ask) return step.ask.question;
+  switch (step.state) {
     case "working":
-      return run.now ?? "Getting ready";
-    case "pausing":
-      return "Pausing after what it's doing now";
-    case "paused":
-      return "Paused";
-    case "asking":
-    case "stuck":
-      return "Waiting for you";
-    case "done":
-      return `Finished ${ago(run.endedAt, now)}. ${later}`;
-    case "stopped":
-      return `You stopped it ${ago(run.endedAt, now)}. ${later}`;
+      return step.now ?? "Getting ready";
+    case "ok":
+      return step.output?.title ?? "Finished, with nothing to pass on";
+    case "todo": {
+      const waits = run.steps.filter(({ id, state }) => step.needs.includes(id) && state !== "ok" && state !== "skipped");
+      return waits.length > 0 ? `Waits for ${waits.map(({ title }) => title).join(" and ")}` : "Next in line";
+    }
     default:
-      return `Went wrong ${ago(run.endedAt, now)}. ${later}`;
+      return step.reason ?? "";
   }
 }
 
-export function stepLine(step, run) {
-  switch (step.state) {
-    case "todo":
-      return "Not yet";
-    case "working":
-      if (run.ask?.step === step.id) return "Has a question for you";
-      return run.state === "paused" ? "Paused" : (step.now ?? "Getting ready");
-    case "ok": {
-      const tries = step.attempt > 1 ? `, try ${step.attempt}` : "";
-      return `Done in ${lasted(step.startedAt, step.endedAt)}${tries}`;
-    }
-    case "skipped":
-      return step.reason ?? "Skipped";
-    default:
-      return step.reason ?? "Went wrong";
-  }
+/** When a workflow starts next, in a few words. */
+export function nextLine({ on, next, after }, name = (id) => id, now = new Date()) {
+  if (!on) return "Switched off";
+  if (next) return `Starts ${when(next, now)}`;
+  return after ? `Starts after ${name(after)}` : "Starts by hand";
 }
 
 /** The headline of the first page. */
 export function headline({ needs, workflows, hold }) {
   if (needs.length > 0) return `${count(needs.length, "thing needs", "things need")} you`;
   if (hold) return "Everything is paused";
-  const working = workflows.some(({ run }) => run && ["working", "pausing"].includes(run.state));
-  return working ? "All is well, and work is going on" : "All is well, and all is quiet";
+  const working = workflows.filter(({ run }) => run && ["working", "pausing"].includes(run.state)).length;
+  return working > 0 ? `All is well, ${count(working, "team")} at work` : "All is well, and all is quiet";
 }
 
 export function ruleLine({ undoneAt, runsSince, troubleSince }, now = new Date()) {
   if (undoneAt) return `You took it back ${ago(undoneAt, now)}.`;
   if (runsSince === 0) return "No new run since then.";
-  const used = `${count(runsSince, "run", "runs")} since then`;
+  const used = `${count(runsSince, "run")} since then`;
   if (troubleSince === 0) return `${used}, and nothing went wrong here.`;
   return `${used}. It still went wrong in ${troubleSince === runsSince ? "every one" : troubleSince}.`;
+}
+
+/** The helper that says this itself. A helper that is only sent out doesn't. */
+export const speaker = (event) => (event.type === "helper.started" ? null : (event.who ?? null));
+
+/** One event as a line of the log. `name` gives the title of a step or workflow. */
+export function eventLine(event, name = (id) => id) {
+  switch (event.type) {
+    case "run.started":
+      return `Started ${{ hand: "by you", schedule: "on schedule", workflow: `with the result of ${name(event.source?.workflow)}` }[event.trigger]}`;
+    case "run.ended":
+      return { done: "Everything is done", failed: "Ended without a result", stopped: "Stopped by you" }[event.outcome];
+    case "step.started":
+      return event.attempt > 1 ? `Try ${event.attempt} begins` : "Begins";
+    case "step.ended":
+      return `${{ ok: "Done", skipped: "Skipped", failed: "Went wrong" }[event.result]}${event.reason ? `: ${event.reason}` : ""}`;
+    case "step.stuck":
+      return `Stuck: ${event.reason}`;
+    case "lead.asked":
+      return `Asks ${name(event.lead)} for help: ${event.reason}`;
+    case "lead.decided":
+      return event.redo ? `${name(event.lead)} says: try again. ${event.note ?? ""}` : `${name(event.lead)} can't help. ${event.note ?? ""}`;
+    case "back":
+      return `Sends it back to ${name(event.to)}: ${event.note}`;
+    case "output":
+      return `Passes on "${event.title}"`;
+    case "helper.started":
+      return `Sends out ${event.title}: ${event.task}`;
+    case "helper.ended":
+      return event.ok ? `Reports back: ${event.report ?? "done"}` : `Failed: ${event.report ?? "no report"}`;
+    case "file":
+      return `Made: ${event.title}`;
+    case "check":
+      return `${event.name}: ${{ pass: "good", warn: "doubtful", fail: "not good" }[event.result]}${event.evidence ? ` (${event.evidence})` : ""}`;
+    case "ask":
+      return `Asks: ${event.question}`;
+    case "answer":
+      return `You answered: ${event.choice}`;
+    case "message":
+      return `You: ${event.text}`;
+    case "usage":
+      return `Used ${short(event.tokens)} tokens`;
+    case "control":
+      return event.action === "skip" ? "You skipped it" : `You sent it here again${event.note ? `: ${event.note}` : ""}`;
+    default:
+      return event.text;
+  }
 }
 
 /** What to paste into Claude Code when a rule can't help, because the step is ordinary code. */

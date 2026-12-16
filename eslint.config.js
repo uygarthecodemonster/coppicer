@@ -13,7 +13,7 @@ export default tseslint.config(
     files: ["packages/runs/ui/**/*.js"],
     languageOptions: {
       globals: Object.fromEntries(
-        ["document", "window", "location", "history", "fetch", "navigator", "setTimeout", "clearTimeout", "setInterval", "EventSource", "URLSearchParams", "FormData", "Node"].map((name) => [name, "readonly"]),
+        ["document", "window", "location", "history", "fetch", "navigator", "setTimeout", "clearTimeout", "setInterval", "EventSource", "URLSearchParams", "FormData", "Node", "CSS", "performance", "clearInterval"].map((name) => [name, "readonly"]),
       ),
     },
   },

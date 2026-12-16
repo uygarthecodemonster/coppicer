@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync } from "node:fs";
+import { createReadStream, readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
 };
-const ASSETS = ["app.js", "pages.js", "words.js", "html.js", "style.css", "icon.svg", ];
+const ASSETS = new Set(readdirSync(UI, { recursive: true, encoding: "utf8" }).map((name) => name.replaceAll("\\", "/")).filter((name) => extname(name) in TYPES));
 const PAGE_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_BODY = 64 * 1024;
@@ -190,7 +190,7 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     const [area, ...path] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (area !== "api") {
       const asset = [area, ...path].join("/");
-      const name = ASSETS.includes(asset) ? asset : "index.html";
+      const name = ASSETS.has(asset) ? asset : "index.html";
       const content = readFileSync(join(UI, name));
       response.writeHead(200, { "content-type": TYPES[extname(name)] ?? "text/plain", "content-security-policy": PAGE_POLICY, "cache-control": "no-cache" });
       response.end(content);

@@ -1,11 +1,21 @@
 import { put } from "./html.js";
-import * as pages from "./pages.js";
-import { repairNote } from "./words.js";
+import { operations } from "./operations.js";
+import { top } from "./parts.js";
+import { fileUrl, neverRan, room } from "./room.js";
+import * as sheets from "./sheets.js";
+import { arrange, fit, stageSize, traffic, zoomBy } from "./stage.js";
+import { scaleOf } from "./timeline.js";
+import { between, clock, repairNote } from "./words.js";
 
 const page = document.getElementById("page");
 const bar = document.getElementById("top");
 const notice = document.getElementById("notice");
 const dialog = document.getElementById("dialog");
+
+/** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
+const look = { lens: "flow", tab: null, at: null, playing: null };
+/** The run on the screen, for the parts that move by themselves. */
+let shown = null;
 
 class Refused extends Error {
   constructor(status, message) {
@@ -33,56 +43,77 @@ function tell(text) {
 const texts = new Map();
 async function readTexts(run, step) {
   for (const file of step.files.filter(({ kind }) => kind === "text")) {
-    const url = pages.fileUrl(run, step, file);
+    const url = fileUrl(run.id, step.id, file);
     if (!texts.has(url)) texts.set(url, (await (await fetch(url)).text()).slice(0, 20_000));
   }
 }
 
-/** Without a step in the address: what it's doing now, or else the last result. */
-function pick(run, wanted) {
-  if (wanted) return run.steps.find(({ id }) => id === wanted);
-  const current = run.steps.find(({ id }) => id === run.current);
-  return pages.isOpen(run) ? current : (run.steps.findLast((step) => step.files.length > 0) ?? current);
+/** Without a chosen agent: who needs the operator, who began last, or who gave the last result. */
+function follow({ steps, endedAt }) {
+  const newest = (list, key) => list.toSorted((a, b) => String(b[key]).localeCompare(String(a[key])))[0];
+  return (
+    steps.find(({ ask }) => ask) ??
+    steps.find(({ state }) => state === "stuck" || state === "consulting") ??
+    newest(steps.filter(({ state }) => state === "working"), "startedAt") ??
+    (endedAt && newest(steps.filter(({ files }) => files.length > 0), "endedAt")) ??
+    newest(steps.filter(({ output }) => output), "endedAt") ??
+    steps[0]
+  );
 }
 
-async function runPage(runId, workflowId, stepId) {
-  const asked = runId ? await call(`runs/${runId}`) : null;
-  const about = await call(`workflows/${workflowId ?? asked.workflow}`).catch((error) => {
+async function runPage(home, runId, workflowId, stepId) {
+  const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
+  const past = look.at ? `?at=${encodeURIComponent(look.at)}` : "";
+  const asked = runId ? await call(`runs/${runId}${past}`) : null;
+  const about = await call(`workflows/${workflowId ?? asked.run.workflow}`).catch((error) => {
     // The workflow's file is gone, but its old runs can still be read.
     if (asked && error.status === 404) return null;
     throw error;
   });
   const newest = about?.runs[0]?.id ?? runId;
-  const run = asked ?? (newest ? await call(`runs/${newest}`) : null);
-  const step = run && pick(run, stepId);
-  const log = step && (await call(`runs/${run.id}/steps/${step.id}`));
-  if (step) await readTexts(run, step);
-  const workflow = about && { ...about.workflow, next: about.next };
-  return {
-    title: workflow?.name ?? run.name,
-    content: pages.run({ workflow, run, step, log, texts, runs: about?.runs ?? [], latest: (run?.id ?? null) === newest }),
+  const answer = asked ?? (newest ? await call(`runs/${newest}${past}`) : null);
+  if (!answer) return { title: about.workflow.name, crumbs: [{ label: about.workflow.name }], content: neverRan(about.workflow, about.next, name) };
+  const { run } = answer;
+  const step = run.steps.find(({ id }) => id === stepId) ?? follow(run);
+  const log = await call(`runs/${run.id}/steps/${step.id}${past}`);
+  await readTexts(run, step);
+  const view = {
+    ...answer, ...look, tab: look.tab ?? (run.endedAt && step.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, pinned: step.id === stepId, playing: look.playing !== null,
+    workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(),
   };
+  return { title: run.name, crumbs: [{ href: `/w/${run.workflow}`, label: run.name }, { label: step.title }], content: room(view), run: view };
 }
 
 async function load() {
   const [area, id, more] = location.pathname.split("/").filter(Boolean);
   const home = await call("home");
-  const shown = await (async () => {
-    if (!area) return { title: home.needs.length > 0 ? `(${home.needs.length}) Coppicer` : "Coppicer", content: pages.home(home) };
-    if (area === "rules") return { title: "Rules", content: pages.rules(await call("rules")) };
+  const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
+  const next = await (async () => {
+    if (!area) return { title: "Coppicer", crumbs: [], content: operations(home) };
+    if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
-      return { title: `${data.workflow.name}, settings`, content: pages.settings(data) };
+      return { title: `${data.workflow.name}, settings`, crumbs: [{ href: `/w/${id}`, label: data.workflow.name }, { label: "Settings" }], content: sheets.settings(data, name) };
     }
-    if (area === "w" && id) return runPage(null, id, null);
-    if (area === "r" && id) return runPage(id, null, more);
-    return { title: "Coppicer", content: pages.missing };
+    if (area === "w" && id) return runPage(home, null, id, null);
+    if (area === "r" && id) return runPage(home, id, null, more);
+    return { title: "Coppicer", crumbs: [], content: sheets.missing };
   })();
-  return { ...shown, top: pages.top({ hold: home.hold, at: area }) };
+  return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area }) };
 }
 
 let round = 0;
 let silent = false;
+let needs = [];
+
+/** A log that was read to its end stays at its end. */
+function stickToEnd(work) {
+  const before = page.querySelector("[data-stick]");
+  const end = !before || before.scrollTop + before.clientHeight > before.scrollHeight - 12;
+  work();
+  const after = page.querySelector("[data-stick]");
+  if (after && (end || after !== before)) after.scrollTop = after.scrollHeight;
+}
 
 async function refresh({ fresh = false } = {}) {
   const mine = ++round;
@@ -98,15 +129,21 @@ async function refresh({ fresh = false } = {}) {
       document.title = "Coppicer is closed";
       return;
     }
-    next = { title: "Coppicer", top: "", content: error.status === 401 ? pages.locked : pages.missing };
+    next = { title: "Coppicer", top: "", content: error.status === 401 ? sheets.locked : sheets.missing };
   }
   if (mine !== round) return;
   silent = false;
   document.body.classList.remove("silent");
   document.title = next.title;
+  needs = next.home?.needs ?? [];
+  shown = next.run ?? null;
   put(bar, next.top);
-  if (fresh) page.replaceChildren();
-  put(page, next.content);
+  stickToEnd(() => {
+    if (fresh) page.replaceChildren();
+    put(page, next.content);
+  });
+  arrange();
+  traffic(look.at ? null : (shown?.run ?? null));
 }
 
 /** Many changes at once become one refresh, and the last one is never missed. */
@@ -125,50 +162,112 @@ async function changed() {
 
 async function go(path) {
   const [area, id] = path.split("/").filter(Boolean);
-  const sameRun = area === "r" && page.querySelector(`.step[href^="/r/${id}/"]`) !== null;
+  const same = area === "r" && shown?.run.id === id;
+  if (!same) backToNow();
   history.pushState(null, "", path);
-  await refresh({ fresh: !sameRun });
-  if (!sameRun) window.scrollTo(0, 0);
-  else if (window.matchMedia("(max-width: 800px)").matches) page.querySelector(".panel")?.scrollIntoView();
+  await refresh({ fresh: !same });
+  if (!same) window.scrollTo(0, 0);
+  else if (window.matchMedia("(max-width: 900px)").matches) page.querySelector(".side")?.scrollIntoView({ behavior: "smooth" });
 }
+
+// Looking back: the run as it was at a moment.
+
+function backToNow() {
+  clearInterval(look.playing);
+  Object.assign(look, { at: null, playing: null });
+}
+const timeScale = () => {
+  const { from, to } = page.querySelector(".time[data-from]").dataset;
+  return scaleOf(shown.history.spans, from, to);
+};
+
+const PLAY_SECONDS = 30;
+function play() {
+  if (look.playing) {
+    clearInterval(look.playing);
+    look.playing = null;
+    return;
+  }
+  const scale = timeScale();
+  let at = look.at ? scale.ratio(look.at) : 0;
+  look.at = scale.time(at);
+  look.playing = setInterval(() => {
+    at += 0.2 / PLAY_SECONDS;
+    if (at >= 1) backToNow();
+    else look.at = scale.time(at);
+    changed();
+  }, 200);
+}
+
+let scrubbing = false;
+function scrub(event) {
+  const box = page.querySelector(".time[data-from] .track")?.getBoundingClientRect();
+  if (!box) return;
+  clearInterval(look.playing);
+  look.playing = null;
+  const ratio = (event.clientX - box.x) / box.width;
+  look.at = ratio >= 0.995 ? null : timeScale().time(ratio);
+  changed();
+}
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest?.(".time[data-from] .track")) return;
+  scrubbing = true;
+  scrub(event);
+});
+document.addEventListener("pointermove", (event) => scrubbing && scrub(event));
+for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, () => (scrubbing = false));
 
 // Writing: every button and form names what it does in `data-do`.
 
 function openDialog(content) {
   dialog.replaceChildren();
   put(dialog, content);
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
 }
 
 const control = (run, action, more) => call(`runs/${run}/control`, { action, ...more });
 
 async function stepOf({ run: runId, step: stepId }) {
-  const run = await call(`runs/${runId}`);
+  const { run } = await call(`runs/${runId}`);
   return { run, step: run.steps.find(({ id }) => id === stepId) };
 }
 
 const actions = {
   close: () => dialog.close(),
-  choose: async ({ workflow }) => openDialog(pages.chooseDialog(await call(`workflows/${workflow}`))),
+  keys: () => openDialog(sheets.keysDialog),
+  lens: ({ lens }) => void (look.lens = lens),
+  tab: ({ tab }) => void (look.tab = tab),
+  zoom: ({ by }) => zoomBy(Number(by)),
+  fit,
+  play,
+  now: backToNow,
+  follow: () => go(`/r/${shown.run.id}`),
+  message: () => page.querySelector(".say input")?.focus(),
+  "next-need": () => {
+    const at = needs.findIndex((need) => need.run && location.pathname === `/r/${need.run}/${need.step}`);
+    const next = needs.slice(at + 1).find((need) => need.run) ?? needs.find((need) => need.run);
+    return go(next ? `/r/${next.run}/${next.step ?? ""}` : "/");
+  },
+  choose: async ({ workflow }) => openDialog(sheets.chooseDialog(await call(`workflows/${workflow}`))),
   async start({ workflow, choice }) {
     dialog.close();
-    await call("runs", { workflow, choice });
-    await go(`/w/${workflow}`);
+    const { run } = await call("runs", { workflow, choice });
+    await go(`/r/${run}`);
   },
   pause: ({ run }) => control(run, "pause"),
   resume: ({ run }) => control(run, "resume"),
   stop: ({ run }) => control(run, "stop"),
-  skip: ({ run }) => control(run, "skip"),
+  skip: ({ run, step }) => control(run, "skip", { step }),
   async redo({ run, step }) {
     dialog.close();
     await control(run, "redo", { step });
   },
-  "ask-redo": async (data) => openDialog(pages.onceDialog(await stepOf(data))),
-  answer: ({ run, key, choice }) => control(run, "answer", { key, choice }),
+  "ask-redo": async (data) => openDialog(sheets.onceDialog(await stepOf(data))),
+  answer: ({ run, step, ask, choice }) => control(run, "answer", { step, key: ask, choice }),
   hold: ({ on }) => call("hold", { on: on === "yes" }),
   undo: ({ change }) => call(`changes/${change}/undo`, {}),
   set: ({ workflow, field, value }) => call("changes", { workflow, field, value: JSON.parse(value) }),
-  change: async (data) => openDialog(pages.changeDialog(await stepOf(data))),
+  change: async (data) => openDialog(sheets.changeDialog(await stepOf(data))),
   async copy(data) {
     const { run, step } = await stepOf(data);
     await navigator.clipboard.writeText(repairNote(run, step));
@@ -178,9 +277,9 @@ const actions = {
 };
 
 const forms = {
-  async message({ run }, values, { form }) {
+  async message({ run, step }, values, { form }) {
     if (!values.get("text").trim()) return;
-    await control(run, "message", { text: values.get("text") });
+    await control(run, "message", { step, text: values.get("text") });
     form.reset();
   },
   time: ({ workflow }, values) => call("changes", { workflow, field: "at", value: values.get("value") }),
@@ -197,8 +296,8 @@ const forms = {
     const [text, step, scope] = ["text", "step", "scope"].map((name) => values.get(name));
     const once = scope === "once";
     if (!once) {
-      const { workflow } = await call(`runs/${run}`);
-      await call("changes", { workflow: scope === "all" ? null : workflow, step: scope === "step" ? step : null, field: "rule", value: text, because: run });
+      const { run: view } = await call(`runs/${run}`);
+      await call("changes", { workflow: scope === "all" ? null : view.workflow, step: scope === "step" ? step : null, field: "rule", value: text, because: run });
       dialog.close();
       tell("Saved as a rule. You can take it back under Rules.");
     }
@@ -231,7 +330,40 @@ document.addEventListener("submit", (event) => {
   act(() => forms[form.dataset.do]({ ...form.dataset }, new FormData(form), { form, button: event.submitter?.value }));
 });
 
-window.addEventListener("popstate", () => refresh({ fresh: true }));
+/** J and K walk over the teams or agents of the page. */
+function walk(by) {
+  const all = [...page.querySelectorAll("[data-nav]")];
+  const at = all.findIndex((item) => item === document.activeElement || item.getAttribute("aria-current") === "true");
+  const next = all[(at + by + all.length) % all.length];
+  if (next?.classList.contains("unit")) go(next.getAttribute("href"));
+  else next?.focus();
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.matches("input:not([type=radio]), textarea, select")) {
+    if (event.key === "Escape") event.target.blur();
+    return;
+  }
+  if (event.target.matches("button, a, summary") && (event.key === " " || event.key === "Enter")) return;
+  const place = dialog.open ? dialog : document;
+  const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const target = [...place.querySelectorAll("[data-hot]")].find((item) => item.dataset.hot === pressed && !item.disabled && item.offsetParent);
+  if (target) {
+    event.preventDefault();
+    target.click();
+  } else if (!dialog.open && (pressed === "j" || pressed === "k")) walk(pressed === "j" ? 1 : -1);
+});
+
+window.addEventListener("popstate", () => {
+  backToNow();
+  refresh({ fresh: true });
+});
+let resizing;
+window.addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(changed, 120);
+});
 
 const code = new URLSearchParams(location.hash.slice(1)).get("code");
 if (code) {
@@ -239,7 +371,13 @@ if (code) {
   await call("session", { code }).catch(() => undefined);
 }
 await refresh();
+// The map can only be drawn to fit after the page knows how big it is.
+if (shown) await changed();
 new EventSource("/api/live").addEventListener("message", changed);
-// Without news only "2 minutes ago" changes, but a closed Coppicer must show quickly.
+setInterval(() => {
+  for (const item of document.querySelectorAll("[data-since]")) item.textContent = between(item.dataset.since, look.at ?? undefined);
+  for (const item of document.querySelectorAll("[data-clock]")) item.textContent = clock(new Date(), true);
+}, 1000);
+// Without news only the times change, but a closed Coppicer must show quickly.
 setInterval(changed, 15_000);
 setInterval(() => silent && changed(), 3000);

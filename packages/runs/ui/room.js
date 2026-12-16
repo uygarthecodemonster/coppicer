@@ -1,0 +1,192 @@
+// One run: the map of its agents, the one that is looked at, and the line of time.
+import { data } from "./data.js";
+import { html } from "./html.js";
+import { icon } from "./icons.js";
+import { UNIT, bestFlow, crewOf, returnPath, tree, unitHeight } from "./layout.js";
+import { button, isOpen, key, meter, running, sign } from "./parts.js";
+import { scaleOf, timeline } from "./timeline.js";
+import { between, clock, count, eventLine, nextLine, runState, short, size, speaker, unitLine, unitState, when } from "./words.js";
+
+const isLead = (run, step) => run.steps.some(({ under }) => under === step.id);
+const redo = (run, step, options) => button(step.once && step.worked ? "ask-redo" : "redo", options.label, { ...options, run: run.id, step: step.id });
+
+function progress({ done, total, state }) {
+  if (!total || state !== "working") return null;
+  const cells = Math.min(total, 12);
+  return html`<span class="cells" aria-hidden="true">${Array.from({ length: cells }, (_, index) => html`<i class="${index < Math.round((done / total) * cells) && "full"}"></i>`)}</span>`;
+}
+
+/** One agent on the map. */
+function unit(step, run, { x, y, width, height }, chosen) {
+  const state = unitState(step, run);
+  const crew = crewOf(step);
+  return html`<a class="unit ${state.kind} ${chosen && "chosen"}" data-key="${step.id}" data-nav data-x="${x}" data-y="${y}" data-w="${width}" data-h="${height}" href="/r/${run.id}/${step.id}" draggable="false" ${chosen && html`aria-current="true"`}>
+    <span class="tag">${step.model ?? (step.by === "agent" ? "agent" : "code")}</span>
+    <span class="name">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<b>${step.title}</b><em>${state.label}</em></span>
+    <span class="role">${step.role ?? ""}</span>
+    <span class="doing">${unitLine(step, run)}</span>
+    <span class="foot">${progress(step) ?? (step.output ? html`<span class="passed">${icon("database", 12)}${size(step.output.size)}</span>` : html`<span></span>`)}<span>${step.attempt > 1 && `try ${step.attempt} `}${step.startedAt && running(step.startedAt, step.endedAt)}</span></span>
+    ${step.helpers.length > 0 && html`<span class="crew">${crew.map((helper) => html`<span class="${helper.state}" data-key="${helper.who}"><i></i><b>${helper.title}</b> ${helper.state === "working" ? (helper.now ?? helper.task) : "reported back"}</span>`)}${step.helpers.length > crew.length && html`<span><i></i>${step.helpers.length - crew.length} more</span>`}</span>`}</a>`;
+}
+
+function flowMap(run, chosen, room) {
+  const layout = bestFlow(run.steps, room.width, room.height, UNIT, unitHeight);
+  const steps = new Map(run.steps.map((step) => [step.id, step]));
+  const wires = layout.wires.map(({ from, to, path }) => {
+    const passed = steps.get(from).output !== null || steps.get(from).state === "ok";
+    const live = passed && steps.get(to).state === "working";
+    const near = chosen === from || chosen === to;
+    return html`<path class="wire ${passed && "passed"} ${live && "live"} ${near && "near"}" data-wire="${from}>${to}" d="${path}"></path>`;
+  });
+  const pairs = Map.groupBy(run.backs, ({ from, to }) => `${from}>${to}`);
+  const backs = [...pairs].map(([pair, list]) => {
+    const [{ from, to }] = list;
+    const path = returnPath(layout, from, to);
+    return path && html`<path class="wire back" data-wire="${pair}" d="${path}"><title>Sent back ${count(list.length, "time")}</title></path>`;
+  });
+  return { layout, wires: [...wires, ...backs], labels: [] };
+}
+
+function teamMap(run, chosen) {
+  const layout = tree(run.steps);
+  const steps = new Map(run.steps.map((step) => [step.id, step]));
+  const wires = layout.wires.map(({ from, to, path }) => {
+    const { state } = steps.get(to);
+    return html`<path class="wire command ${state !== "todo" && "passed"} ${state === "consulting" && "back"} ${state === "working" && "busy"} ${(chosen === from || chosen === to) && "near"}" data-wire="${from}/${to}" d="${path}"></path>`;
+  });
+  const you = layout.nodes.find(({ id }) => id === "you");
+  const labels = [
+    html`<p class="you" data-key="you" data-x="${you.x}" data-y="${you.y}" data-w="${you.width}" data-h="${you.height}">${icon("target", 18)}<b>You</b><em>${run.steps.some((step) => step.ask || step.state === "stuck") ? "asked" : "not needed"}</em></p>`,
+    ...layout.levels.slice(1).map((level, index) => html`<p class="level" data-key="level-${index}" data-x="10" data-y="${level.top}">Level ${index + 1}</p>`),
+  ];
+  return { layout, wires, labels };
+}
+
+function stage(run, chosen, lens, room) {
+  const { layout, wires, labels } = lens === "team" ? teamMap(run, chosen) : flowMap(run, chosen, room);
+  const place = new Map(layout.nodes.map((node) => [node.id, node]));
+  return html`<section class="stage" aria-label="The agents of this run" data-width="${layout.width}" data-height="${layout.height}">
+    <div class="world" data-key="${run.id}-${lens}"><svg class="wires" width="${layout.width}" height="${layout.height}" aria-hidden="true">${wires}</svg>
+      ${labels}${run.steps.map((step) => unit(step, run, place.get(step.id), step.id === chosen))}</div>
+    <div class="lens row">${button("lens", "Flow of work", { kind: lens === "flow" ? "on" : "", sign: "workflow", hot: "f", lens: "flow" })}${button("lens", "Chain of command", { kind: lens === "team" ? "on" : "", sign: "network", hot: "c", lens: "team" })}</div>
+    <div class="zoom row">${button("zoom", "", { sign: "minus", hot: "-", by: "0.8" })}<output class="scale"></output>${button("zoom", "", { sign: "plus", hot: "+", by: "1.25" })}${button("fit", "Fit", { sign: "maximize-2", hot: "0" })}</div>
+    <ul class="legend"><li class="passed">result passed on</li><li class="live">being used now</li><li class="back">sent back</li></ul>
+  </section>`;
+}
+
+export const fileUrl = (runId, stepId, file) => `/api/runs/${runId}/files/${stepId}/${file.attempt}/${file.name}`;
+
+function shownFile(runId, stepId, file, texts) {
+  const url = fileUrl(runId, stepId, file);
+  const content = {
+    picture: html`<a href="${url}" target="_blank"><img src="${url}" alt="${file.title}"></a>`,
+    video: html`<video src="${url}" controls preload="metadata"></video>`,
+    sound: html`<audio src="${url}" controls></audio>`,
+    text: html`<pre>${texts.get(url)}</pre>`,
+  }[file.kind];
+  return html`<figure data-key="${url}">${content}<figcaption>${file.title}<code>${file.name}</code></figcaption></figure>`;
+}
+
+const parcel = (label, from, output, files) => html`<article class="parcel"><header><em>${label}</em><b>${from}</b>${output && html`<span>${output.title}, ${size(output.size)}, ${clock(output.at, true)}</span>`}</header>
+  ${output && data(output.data)}${files.length > 0 && html`<p class="files">${icon("file-text", 13)}${files.map((file) => file.title).join(", ")}</p>`}
+  ${output && html`<details><summary>As JSON</summary><pre>${JSON.stringify(output.data, null, 2)}</pre></details>`}</article>`;
+
+const TABS = [["live", "Live", "l"], ["data", "Data", "d"], ["result", "Result", "v"], ["orders", "Orders", "o"]];
+
+const tabs = {
+  live({ run, step, log }) {
+    const name = (id) => run.steps.find((other) => other.id === id)?.title ?? id;
+    const helper = (who) => step.helpers.find((other) => other.who === who)?.title ?? "Helper";
+    return html`<ol class="console" data-stick>${log.events.map((event) => html`<li class="${event.type.replace(".", "-")} ${event.result ?? ""}" data-key="${event.seq}"><time>${clock(event.at, true)}</time><span>${speaker(event) && html`<b>${helper(event.who)}</b> `}${eventLine(event, name)}</span></li>`)}${log.events.length === 0 && html`<li class="none"><span>It hasn't begun yet.</span></li>`}</ol>`;
+  },
+  data({ step, log }) {
+    return html`<div class="scroll">${log.inputs.map((input) => parcel("In, from", input.from, input.output, input.files))}
+      ${log.inputs.length === 0 && html`<p class="empty">${step.needs.length > 0 ? "Nothing has reached it yet." : "It's the first one, so nobody passes anything to it."}</p>`}
+      ${log.output ? parcel("Out, from", step.title, log.output, step.files) : html`<p class="empty">It hasn't passed on anything yet.</p>`}</div>`;
+  },
+  result({ run, step, texts }) {
+    return html`<div class="scroll">${step.checks.length > 0 && html`<ul class="checks">${step.checks.map((check) => html`<li class="${check.result}">${icon({ pass: "check", warn: "eye", fail: "x" }[check.result], 14)}<b>${check.name}</b>${check.evidence && html`<span>${check.evidence}</span>`}</li>`)}</ul>`}
+      ${step.files.map((file) => shownFile(run.id, step.id, file, texts))}
+      ${step.files.length + step.checks.length === 0 && html`<p class="empty">It made no files and no checks. What it passed on is under Data.</p>`}</div>`;
+  },
+  orders({ run, step, log }) {
+    return html`<div class="scroll"><h3>What it's told to do</h3><p class="text">${log.instructions ?? "Its workflow is gone, so nobody knows anymore."}${log.instructions === "" && "This step is fixed code, so there is nothing to tell it."}</p>
+      <h3>Your rules for it</h3>${log.rules.length > 0 ? html`<ul class="list">${log.rules.map((rule) => html`<li>${rule.text}</li>`)}</ul>` : html`<p class="empty">None. "Change something" makes one.</p>`}
+      ${step.notes.length > 0 && html`<h3>Notes for this try</h3><ul class="list">${step.notes.map((note) => html`<li>${note}</li>`)}</ul>`}
+      <p><a class="button" href="/w/${run.workflow}/settings">Change its instructions</a></p></div>`;
+  },
+};
+
+function attention(run, step, past) {
+  if (past) return null;
+  if (step.ask) return html`<div class="attention asking"><h3>${step.ask.question}</h3><div class="row">${step.ask.options.map((option, index) => button("answer", option, { kind: "main", hot: String(index + 1), run: run.id, step: step.id, ask: step.ask.key, choice: option }))}</div></div>`;
+  if (step.state === "stuck") return html`<div class="attention stuck"><h3>${step.reason}</h3><p>${step.under && step.repaired ? "Its lead already tried to solve it." : "It waits for you."}</p></div>`;
+  if (step.state === "consulting") return html`<div class="attention consulting"><h3>Its lead is deciding what to do</h3><p>${step.reason}</p></div>`;
+  return null;
+}
+
+function commands(run, step) {
+  const working = step.state === "working";
+  const ran = step.attempt > 0 && !working;
+  return html`<div class="commands">
+    ${button("message", "Message", { sign: "send", hot: "m", off: !(working && step.by === "agent") })}
+    ${button("change", "Change something", { sign: "wrench", hot: "e", kind: step.state === "stuck" ? "main" : "", off: !ran, run: run.id, step: step.id })}
+    ${redo(run, step, { label: "Do it again", sign: "rotate-ccw", hot: "r", off: !ran })}
+    ${button("skip", "Skip it", { sign: "fast-forward", hot: "k", off: step.state !== "stuck", run: run.id, step: step.id })}</div>`;
+}
+
+function inspector(view) {
+  const { run, step, log, tab, past, pinned } = view;
+  const state = unitState(step, run);
+  const lead = run.steps.find(({ id }) => id === step.under);
+  return html`<aside class="side" data-key="${run.id}-${step.id}">
+    <header class="${state.kind}">${sign(state.kind, { lead: isLead(run, step), by: step.by })}<div><h2>${step.title}</h2><p>${step.role}${lead && html`, answers to <a href="/r/${run.id}/${lead.id}">${lead.title}</a>`}</p></div>
+      <em>${state.label}</em></header>
+    <dl class="meters">${meter("Try", step.attempt || "-")}${meter("Time", step.startedAt ? running(step.startedAt, step.endedAt) : "-")}${meter("Helpers", step.helpers.length)}${meter("Tokens", short(step.tokens))}</dl>
+    ${attention(run, step, past)}
+    <nav class="tabs" role="tablist">${TABS.map(([id, label, hot]) => html`<button type="button" role="tab" data-do="tab" data-tab="${id}" data-hot="${hot}" aria-selected="${id === tab}">${label}${key(hot)}</button>`)}</nav>
+    ${tabs[tab]({ ...view, log })}
+    ${!past && isOpen(run) && step.state === "working" && step.by === "agent" && html`<form class="say" data-do="message" data-run="${run.id}" data-step="${step.id}"><input name="text" autocomplete="off" maxlength="1000" placeholder="Tell ${step.title} something" aria-label="Tell ${step.title} something"><button>${icon("send")}</button></form>`}
+    ${!past && commands(run, step)}
+    <p class="pin">${pinned ? html`You chose this agent. ${button("follow", "Follow the work", { kind: "bare", hot: "Escape" })}` : "Following the work. Click an agent to stay with it."}</p>
+  </aside>`;
+}
+
+function otherRuns(runs, shown) {
+  if (runs.length < 2) return null;
+  return html`<details class="others" data-key="others"><summary>${count(runs.length, "run")}</summary><ul>${runs.map((run) => html`<li data-key="${run.id}" class="${run.state}"><a href="/r/${run.id}" ${run.id === shown && html`aria-current="page"`}>${when(run.startedAt)}</a><span>${runState(run.state)}</span>${running(run.startedAt, run.endedAt)}</li>`)}</ul></details>`;
+}
+
+function head({ run, runs, workflow, tokens, past, latest, at }) {
+  const done = run.steps.filter(({ state }) => state === "ok" || state === "skipped").length;
+  const live = run.steps.filter(({ state }) => state === "working").reduce((sum, step) => sum + 1 + step.helpers.filter((helper) => helper.state === "working").length, 0);
+  const everyone = run.steps.reduce((sum, step) => sum + 1 + step.helpers.length, 0);
+  const resting = run.state === "paused" || run.state === "pausing";
+  const choice = workflow?.choices.find(({ id }) => id === run.choice)?.title;
+  return html`<header class="head ${run.state}">
+    <div class="who"><p class="state">${isOpen(run) && !past && html`<i class="pulse"></i>`}${past ? "Looking back" : runState(run.state)}</p><h1>${workflow?.name ?? run.name}</h1>
+      <p class="run">${run.id}</p><p>${when(run.startedAt)}, ${{ hand: "started by you", schedule: "on schedule", workflow: "after another workflow" }[run.trigger]}${choice && `, "${choice}"`}</p></div>
+    <dl class="meters">${meter("Steps", done, { of: run.steps.length, part: done / run.steps.length })}${meter("Agents at work", live, { of: everyone, part: live / everyone })}${meter("Time", past ? between(run.startedAt, at) : running(run.startedAt, run.endedAt))}${meter("Hand-offs", run.handoffs)}${meter("Sent back", run.backs.length, { kind: run.backs.length > 0 ? "warm" : "" })}${meter("Tokens", short(tokens))}</dl>
+    <div class="row">${!past && isOpen(run) && run.state !== "stuck" && button(resting ? "resume" : "pause", resting ? "Go on" : "Pause", { kind: "main", sign: resting ? "play" : "pause", hot: "p", run: run.id })}
+      ${!past && isOpen(run) && button("stop", "Stop", { kind: "danger", sign: "power", hot: "x", run: run.id })}
+      ${!isOpen(run) && latest && workflow && button(workflow.choices.length > 0 ? "choose" : "start", "Start again", { kind: "main", sign: "play", hot: "s", workflow: workflow.id })}
+      ${!latest && html`<a class="button" href="/w/${run.workflow}">Newest run</a>`}
+      ${otherRuns(runs, run.id)}${workflow && html`<a class="button" href="/w/${workflow.id}/settings">Settings</a>`}</div></header>`;
+}
+
+function time({ run, history, endedAt, at, step, playing }) {
+  const to = endedAt ?? new Date().toISOString();
+  const scale = scaleOf(history.spans, run.startedAt, to);
+  return html`<section class="time" data-from="${run.startedAt}" data-to="${to}"><header><h2>Time</h2>
+      ${button("play", playing ? "Stop" : "Play it again", { sign: playing ? "pause" : "play", hot: "t" })}
+      ${at ? html`<b class="back-then">${between(run.startedAt, at)} of ${between(run.startedAt, to)}</b>${button("now", "Back to now", { kind: "main", sign: "activity", hot: "n" })}` : html`<p>Drag over the lanes to look back</p>`}</header>
+    <div class="lanes-box">${timeline({ steps: run.steps, history, from: run.startedAt, to, at, selected: step?.id, scale })}</div></section>`;
+}
+
+export function room(view) {
+  const { run, step, lens, size: space } = view;
+  return html`<div class="room ${view.past && "past"}">${head(view)}${stage(run, step.id, lens, space)}${inspector(view)}${time(view)}</div>`;
+}
+
+export const neverRan = (workflow, next, name) => html`<div class="sheet"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>
+  <div class="row">${button(workflow.choices.length > 0 ? "choose" : "start", "Start it", { kind: "main", sign: "play", hot: "s", workflow: workflow.id })}<a class="button" href="/w/${workflow.id}/settings">Settings</a></div></div>`;

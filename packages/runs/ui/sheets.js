@@ -1,0 +1,106 @@
+// The pages and dialogs that are read and filled in: settings, rules and questions.
+import { html } from "./html.js";
+import { button, key } from "./parts.js";
+import { ago, ruleLine } from "./words.js";
+
+const FIELDS = { rule: "Rule", on: "Switched", at: "Starts", instructions: "Instructions", tries: "Tries", limitMinutes: "Time limit" };
+function valueOf({ field, value }) {
+  if (field === "on") return value ? "on" : "off";
+  if (field === "at") return value ? `every day at ${value}` : "only by hand";
+  return field === "limitMinutes" ? `${value} minutes` : value;
+}
+
+const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length > 0 ? `, may use ${step.tools.join(", ")}` : ", without tools"}` : step.by === "agent" ? "Agent" : "Code");
+
+export const settings = ({ workflow, changes }, name) => html`<div class="sheet">
+  <h1>${workflow.name}: settings</h1>
+  <p class="lead">A change counts from the next step that starts. You can take every change back.</p>
+  <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
+    ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
+  <div><h2>${workflow.at ? `It starts every day at ${workflow.at}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
+    <div class="row"><form class="row" data-do="time" data-workflow="${workflow.id}"><label>Every day at <input type="time" name="value" value="${workflow.at ?? "07:30"}" required></label><button>Save the time</button></form>
+    ${workflow.at && button("set", "No fixed time", { workflow: workflow.id, field: "at", value: "null" })}</div></div></section>
+  <section class="plate each"><h2>The team</h2>${workflow.steps.map(
+    (step) => html`<details data-key="${step.id}"><summary><b>${step.title}</b><span>${step.role}</span><em>${worker(step)}</em></summary>
+      <form data-do="step" data-workflow="${workflow.id}" data-step="${step.id}">
+        ${step.by === "agent" ? html`<label>What it should do<textarea name="instructions" rows="4" data-was="${step.instructions}">${step.instructions}</textarea></label>` : html`<p>This step is fixed code, so there is nothing to tell it.</p>`}
+        <div class="row"><label>Tries before it asks for help <input type="number" name="tries" min="1" max="5" value="${step.tries}" data-was="${step.tries}" required></label>
+        <label>Time limit in minutes <input type="number" name="limitMinutes" min="1" max="720" value="${step.limitMinutes}" data-was="${step.limitMinutes}" required></label>
+        <button class="main">Save</button></div></form></details>`,
+  )}</section>
+  ${changes.length > 0 && html`<section class="plate"><h2>What you changed</h2><ul class="changes">${changes.map(
+    (change) => html`<li data-key="${change.id}" class="${change.undoneAt && "undone"}"><div><b>${FIELDS[change.field]}: ${valueOf(change)}</b>
+      <p>${workflow.steps.find(({ id }) => id === change.step)?.title ?? (change.workflow ? "The whole team" : "All workflows")}, ${ago(change.at)}</p></div>
+      ${change.undoneAt ? html`<em>taken back</em>` : button("undo", "Take it back", { change: change.id })}</li>`,
+  )}</ul></section>`}</div>`;
+
+const ruleItem = (rule) => html`<li data-key="${rule.id}" class="${rule.undoneAt && "undone"}"><div><b>${rule.text}</b>
+  <p>${rule.workflow === null ? "All workflows" : `${rule.workflowName ?? rule.workflow}${rule.stepTitle ? `, ${rule.stepTitle}` : ""}`}. ${ruleLine(rule)}</p></div>
+  ${!rule.undoneAt && button("undo", "Take it back", { change: rule.id })}</li>`;
+
+export function rules({ rules: all, workflows }) {
+  const active = all.filter((rule) => !rule.undoneAt);
+  const old = all.filter((rule) => rule.undoneAt);
+  return html`<div class="sheet"><h1>Rules</h1>
+  <p class="lead">Agents follow these in every run, from the next step that starts.</p>
+  <form class="plate" data-do="rule"><label>New rule<textarea name="value" rows="2" maxlength="500" required placeholder="For example: keep every sentence under ten words"></textarea></label>
+    <div class="row"><label>For <select name="workflow"><option value="">all workflows</option>${workflows.map(({ id, name }) => html`<option value="${id}">${name}</option>`)}</select></label><button class="main">Add the rule</button></div></form>
+  ${active.length > 0 ? html`<section class="plate"><ul class="changes">${active.map(ruleItem)}</ul></section>` : html`<p class="empty">There are no rules yet.</p>`}
+  ${old.length > 0 && html`<details data-key="old"><summary>Rules you took back</summary><ul class="changes">${old.map(ruleItem)}</ul></details>`}</div>`;
+}
+
+const cancel = button("close", "Cancel");
+
+export const chooseDialog = ({ workflow }) => html`<h2 id="dialog-title">What should happen?</h2>
+  <ul class="choices">${workflow.choices.map((choice, index) => html`<li>${button("start", choice.title, { hot: String(index + 1), workflow: workflow.id, choice: choice.id })}</li>`)}</ul>
+  <div class="row">${cancel}</div>`;
+
+export const onceDialog = ({ run, step }) => html`<h2 id="dialog-title">Do "${step.title}" twice?</h2>
+  <p>It already worked in this run, and it's meant to happen only once. If it posts or sends something, that will happen a second time.</p>
+  <div class="row">${button("redo", "Yes, do it twice", { kind: "main", run: run.id, step: step.id })}${cancel}</div>`;
+
+/** Every step whose work is in what this one got, itself included. */
+function sources(run, step) {
+  const found = new Set([step.id]);
+  for (let size = 0; size !== found.size; ) {
+    size = found.size;
+    for (const other of run.steps) if (found.has(other.id)) for (const need of other.needs) found.add(need);
+  }
+  return run.steps.filter((other) => found.has(other.id));
+}
+
+/** Earlier steps are offered too, because a check often fails over work that another step did. */
+export function changeDialog({ run, step }) {
+  const agents = sources(run, step).filter((item) => item.by === "agent" && item.attempt > 0);
+  const blamed = run.backs.findLast((back) => back.from === step.id)?.to;
+  const target = agents.find((item) => item.id === blamed) ?? (agents.includes(step) ? step : agents.at(-1));
+  const copy = (label, kind) => button("copy", label, { kind, run: run.id, step: step.id });
+  if (!target) {
+    return html`<h2 id="dialog-title">This step is fixed code</h2><p>There is no agent here that could follow your words. Claude Code can change the code: copy this note and paste it there.</p>
+      <div class="row">${copy("Copy the note", "main")}${cancel}</div>`;
+  }
+  return html`<h2 id="dialog-title">What should be different?</h2>
+  <form data-do="save-change" data-run="${run.id}">
+    <textarea name="text" rows="3" maxlength="500" required autofocus aria-labelledby="dialog-title" placeholder="For example: keep the sentences short"></textarea>
+    <label>Which agent is it about <select name="step">${agents.map((item) => html`<option value="${item.id}" ${item === target && html`selected`}>${item.title}</option>`)}</select></label>
+    <fieldset><legend>For how long</legend>
+      <label class="pick"><input type="radio" name="scope" value="once" checked>Only this time</label>
+      <label class="pick"><input type="radio" name="scope" value="step">Always, for this agent</label>
+      <label class="pick"><input type="radio" name="scope" value="workflow">Always, for the whole team of "${run.name}"</label>
+      <label class="pick"><input type="radio" name="scope" value="all">Always, in every workflow</label></fieldset>
+    <div class="row"><button class="main" value="now">Save and do it again</button><button class="later" value="later">Save for next time</button>${cancel}</div>
+    ${step.by === "code" && html`<p>"${step.title}" itself is fixed code. If the code is wrong, ${copy("copy a note for Claude Code", "bare")}.</p>`}
+  </form>`;
+}
+
+const KEYS = [
+  ["Everywhere", [[" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
+  ["In a run", [["f", "Flow of work"], ["c", "Chain of command"], ["0", "Fit the map"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Follow the work again"]]],
+  ["Commands", [["p", "Pause or go on"], ["x", "Stop the run"], ["m", "Message the agent"], ["e", "Change something"], ["r", "Do it again"], ["t", "Play the run again"], ["n", "Back to now"]]],
+];
+export const keysDialog = html`<h2 id="dialog-title">Keys</h2><div class="keys">${KEYS.map(([title, list]) => html`<section><h3>${title}</h3><dl>${list.map(([hot, what]) => html`<div><dt>${key(hot)}</dt><dd>${what}</dd></div>`)}</dl></section>`)}</div><div class="row">${button("close", "Close", { kind: "main" })}</div>`;
+
+export const locked = html`<div class="sheet"><h1>This browser isn't connected yet</h1>
+  <p>Start Coppicer from its command again. If it's already running, the command only opens a page that works.</p></div>`;
+
+export const missing = html`<div class="sheet"><h1>There is nothing here</h1><p><a class="button" href="/">Go to all workflows</a></p></div>`;

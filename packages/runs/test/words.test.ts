@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { data } from "../ui/data.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { html, show } from "../ui/html.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import * as words from "../ui/words.js";
@@ -27,7 +29,7 @@ describe("the words on the page", () => {
   it("put what needs the operator first", () => {
     expect(words.headline({ needs: [{}], workflows: [], hold: true })).toBe("1 thing needs you");
     expect(words.headline({ needs: [], workflows: [], hold: true })).toBe("Everything is paused");
-    expect(words.headline({ needs: [], workflows: [{ run: { state: "working" } }], hold: false })).toContain("work is going on");
+    expect(words.headline({ needs: [], workflows: [{ run: { state: "working" } }], hold: false })).toBe("All is well, 1 team at work");
   });
 
   it("tell honestly whether a rule helped", () => {
@@ -36,11 +38,35 @@ describe("the words on the page", () => {
     expect(words.ruleLine({ undoneAt: null, runsSince: 4, troubleSince: 1 }, now)).toContain("still went wrong in 1");
   });
 
-  it("describe a workflow in one line", () => {
-    const run = { state: "done", endedAt: before(600) };
-    expect(words.workflowLine({ run, next: "2026-12-17T07:30:00", on: true }, now)).toBe("Finished 10 minutes ago. Starts tomorrow at 07:30.");
-    expect(words.workflowLine({ run: null, next: null, on: false }, now)).toBe("It's switched off.");
+  it("say when a workflow starts next", () => {
+    const name = (id: string) => `the ${id}`;
+    expect(words.nextLine({ on: true, next: "2026-12-17T07:30:00", after: null }, name, now)).toBe("Starts tomorrow at 07:30");
+    expect(words.nextLine({ on: true, next: null, after: "patrol" }, name, now)).toBe("Starts after the patrol");
+    expect(words.nextLine({ on: true, next: null, after: null }, name, now)).toBe("Starts by hand");
+    expect(words.nextLine({ on: false, next: null, after: "patrol" }, name, now)).toBe("Switched off");
   });
+
+  it("say what an agent waits for", () => {
+    const steps = [{ id: "a", title: "Chief", state: "ok", needs: [] }, { id: "b", title: "Writer", state: "todo", needs: ["a"] }, { id: "c", title: "Critic", state: "todo", needs: ["a", "b"] }];
+    expect(steps.slice(1).map((step) => words.unitLine(step, { steps }))).toEqual(["Next in line", "Waits for Writer"]);
+  });
+
+  it("run like a clock", () => {
+    expect([0, 69, 3849].map((seconds) => words.counter(seconds))).toEqual(["00:00", "01:09", "1:04:09"]);
+  });
+
+  it("tell who passes what to whom", () => {
+    const name = (id: string) => ({ writer: "Writer" })[id] ?? id;
+    expect(words.eventLine({ type: "back", to: "writer", note: "Shorter" }, name)).toBe("Sends it back to Writer: Shorter");
+    expect(words.eventLine({ type: "output", title: "4 facts" }, name)).toBe('Passes on "4 facts"');
+  });
+});
+
+it("shows passed data as a table, and keeps it harmless", () => {
+  const shown = show(data([{ repo: "<b>one</b>", commitsToday: 3 }, { repo: null, commitsToday: 4 }]));
+  expect(shown).toContain("commits today</th>");
+  expect(shown).toContain("&lt;b&gt;one&lt;/b&gt;");
+  expect(show(data({ scenes: [], ready: true }))).toContain("An empty list");
 });
 
 it("keeps an agent's words from becoming part of the page", () => {
