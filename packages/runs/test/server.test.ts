@@ -8,6 +8,8 @@ import { startApp, type App } from "../src/app.js";
 import { makeCode } from "../src/door.js";
 import type { OutputView, RunView } from "../src/events.js";
 
+import { FakeFolder, minute, says, user, uses } from "./fake-folder.js";
+
 vi.setConfig({ testTimeout: 30_000 });
 
 let home = "";
@@ -50,6 +52,50 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+describe("what Claude Code does", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  let fake: FakeFolder;
+
+  beforeEach(async () => {
+    fake = new FakeFolder();
+    fake.log(ID, [user(minute(0), "Plant the roses"), says(minute(1), "Done")]);
+    fake.inApp(ID, "Roses");
+    await app.close();
+    app = await startApp(home, 0, { root: fake.root, app: [fake.app] });
+  });
+  afterEach(() => fake.clean());
+
+  it("is on the first page, with the question that it asks", async () => {
+    expect(await get("/api/home")).toMatchObject({ needs: [], claude: { sessions: [{ name: "Roses", state: "closed" }] } });
+    fake.add(ID, user(minute(2), "More"), uses(minute(3), "AskUserQuestion", { questions: [{ question: "Red or white?" }] }));
+    fake.open(ID, "busy");
+    expect(await get("/api/home")).toMatchObject({ needs: [{ kind: "claude", path: `/c/${ID}`, name: "Roses", title: "garden", question: "Red or white?" }] });
+  });
+
+  it("has a page for each session, and none for what is gone", async () => {
+    expect(await get(`/api/claude/${ID}`)).toMatchObject({ run: { name: "Roses", watched: "session", steps: [{ id: "lead" }] } });
+    expect(await get(`/api/claude/${ID}/steps/lead`)).toMatchObject({ events: [{ text: "Plant the roses" }, { text: "Done" }] });
+    for (const path of [ID.replaceAll("1", "2"), `${ID}/swarms/wf_none`, `${ID}/steps/nobody`, `${ID}/more`, "..%2F..%2Fsessions", ""]) {
+      expect((await call("GET", `/api/claude/${path}`, { cookie })).status, path).toBe(404);
+    }
+    expect((await call("GET", `/api/claude/${ID}`)).status).toBe(401);
+  });
+
+  it("is removed and brought back only with the cookie, and the log stays", async () => {
+    expect((await post(`/api/claude/${ID}/remove`, {}, { cookie: "" })).status).toBe(401);
+    expect((await post(`/api/claude/${ID}/remove`, {})).status).toBe(200);
+    expect(await get("/api/home")).toMatchObject({ claude: { sessions: [], removed: 1 } });
+    expect((await call("GET", `/api/claude/${ID}`, { cookie })).status).toBe(200);
+    await post("/api/claude/restore", {});
+    expect(await get("/api/home")).toMatchObject({ claude: { sessions: [{ name: "Roses" }], removed: 0 } });
+  });
+});
+
+it("doesn't look at Claude Code when it wasn't told where it is", async () => {
+  expect(await get("/api/home")).toMatchObject({ claude: null });
+  expect((await call("GET", "/api/claude/x", { cookie })).status).toBe(404);
 });
 
 describe("who may come in", () => {

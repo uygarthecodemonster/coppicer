@@ -2,6 +2,9 @@ import { mkdirSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AppList } from "./claude/app.js";
+import { Facts } from "./claude/facts.js";
+import { ClaudeWatch } from "./claude/watch.js";
 import { Door } from "./door.js";
 import { Engine } from "./engine.js";
 import { startDue } from "./schedule.js";
@@ -19,8 +22,14 @@ export interface App {
   close: () => Promise<void>;
 }
 
+/** Where Claude Code and its desktop app keep their files. */
+export interface ClaudeFolders {
+  root: string;
+  app: string[];
+}
+
 /** Starts everything on 127.0.0.1. Port 0 picks a free one. */
-export async function startApp(home: string, port: number): Promise<App> {
+export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null): Promise<App> {
   mkdirSync(join(home, "workflows"), { recursive: true });
   mkdirSync(join(home, "codes"), { recursive: true });
   const folder = join(home, "runs");
@@ -39,7 +48,8 @@ export async function startApp(home: string, port: number): Promise<App> {
   const files = () => loadWorkflows([join(home, "workflows"), BUNDLED]);
   const engine = new Engine({ store, folder, workflows: () => files().workflows });
   const door = new Door(store, home, () => [`127.0.0.1:${actual}`, `localhost:${actual}`]);
-  listener = makeListener({ store, engine, door, folder, files });
+  const claude = folders ? new ClaudeWatch(new Facts(folders.root, new AppList(folders.app)), store) : null;
+  listener = makeListener({ store, engine, door, folder, files, claude });
   engine.resumeUnfinished();
   let closed = false;
   const tick = () => startDue(store, engine, files().workflows, new Date());
@@ -55,6 +65,7 @@ export async function startApp(home: string, port: number): Promise<App> {
     close: async () => {
       closed = true;
       clearInterval(clock);
+      claude?.close();
       engine.close();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

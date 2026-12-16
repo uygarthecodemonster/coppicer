@@ -3,10 +3,13 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { startApp } from "./app.js";
+import { appFolders } from "./claude/app.js";
 import { makeCode } from "./door.js";
 
 const home = process.env.COPPICER_HOME ?? join(homedir(), ".coppicer");
 const port = Number(process.env.COPPICER_PORT ?? 4310);
+/** Shown unless COPPICER_CLAUDE=off. Both folders are only read. */
+const claude = process.env.COPPICER_CLAUDE === "off" ? null : { root: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), app: appFolders() };
 
 function open(): void {
   // After the # so that the code never reaches a log or another server.
@@ -29,7 +32,7 @@ async function isCoppicer(): Promise<boolean> {
 }
 
 try {
-  const app = await startApp(home, port);
+  const app = await startApp(home, port, claude);
   console.log(`Coppicer is running on http://127.0.0.1:${port}. Keep this window open. Ctrl+C closes it.`);
   open();
   const close = () => void app.close().then(() => process.exit(0));

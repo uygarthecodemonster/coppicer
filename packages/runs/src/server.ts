@@ -2,6 +2,7 @@ import { createReadStream, readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ClaudeWatch } from "./claude/watch.js";
 import { checkChange, rulesFor, withChanges, type NewChange } from "./changes.js";
 import { cookieFor, type Door } from "./door.js";
 import { EngineError, type Engine } from "./engine.js";
@@ -35,6 +36,8 @@ export interface ServerOptions {
   door: Door;
   folder: string;
   files: () => { workflows: Workflow[]; problems: WorkflowProblem[] };
+  /** What Claude Code does on this computer, if it should be shown. */
+  claude?: ClaudeWatch | null;
   now?: () => Date;
 }
 
@@ -46,7 +49,7 @@ const text = (body: Body, key: string): string => {
 };
 const optional = (body: Body, key: string): string | null => (typeof body[key] === "string" ? body[key] : null);
 
-export function makeListener({ store, engine, door, folder, files, now = () => new Date() }: ServerOptions): RequestListener {
+export function makeListener({ store, engine, door, folder, files, claude = null, now = () => new Date() }: ServerOptions): RequestListener {
   const effective = (id: string): Workflow => {
     const workflow = files().workflows.find((candidate) => candidate.id === id);
     if (!workflow) throw new HttpError(404, "This workflow doesn't exist.");
@@ -64,9 +67,29 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     return (until && viewOf(store.events(id, until))) || run;
   };
 
-  function read(path: string[], until: string | undefined): unknown {
+  /** The first page: the own workflows, and what goes on in Claude Code. */
+  function home(): unknown {
+    const own = overview(store, files(), now());
+    const watched = claude?.home(now()) ?? null;
+    const asking = (watched?.sessions ?? []).filter(({ state }) => state === "asking").map(({ path, name, project, waitsFor, lastAt }) => ({ kind: "claude", path, name, title: project, question: waitsFor, since: lastAt }));
+    return { ...own, needs: [...asking, ...own.needs], claude: watched };
+  }
+
+  /** `claude/<session>`, with `swarms/<swarm>` and `steps/<step>` behind it. */
+  function readClaude([, id = "", ...more]: string[], query: URLSearchParams): unknown {
+    const swarm = more[0] === "swarms" ? (more[1] ?? "") : null;
+    const [steps, step = ""] = swarm === null ? more : more.slice(2);
+    const at = query.get("at") ?? undefined;
+    const answer = steps === "steps" ? claude?.step(id, swarm, step, at) : steps === undefined ? claude?.page(id, swarm, { all: query.has("all"), at }) : null;
+    if (!answer) throw new HttpError(404, "Claude Code doesn't have this anymore.");
+    return answer;
+  }
+
+  function read(path: string[], query: URLSearchParams): unknown {
     const [what, id = "", more, step = ""] = path;
-    if (what === "home" && path.length === 1) return overview(store, files(), now());
+    const until = query.get("at") ?? undefined;
+    if (what === "home" && path.length === 1) return home();
+    if (what === "claude") return readClaude(path, query);
     if (what === "rules" && path.length === 1) return { rules: rules(store, files().workflows), workflows: files().workflows.map(({ id: key, name }) => ({ id: key, name })) };
     if (what === "workflows" && path.length === 2) {
       const workflow = effective(id);
@@ -140,6 +163,14 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
       if (!store.undoChange(Number(id))) throw new HttpError(409, "This was already undone.");
       return {};
     }
+    if (what === "claude" && claude && path.length === 3 && more === "remove") {
+      claude.remove(id, optional(body, "swarm"));
+      return {};
+    }
+    if (what === "claude" && claude && path.length === 2 && id === "restore") {
+      claude.restore();
+      return {};
+    }
     if (what === "hold" && path.length === 1) {
       const on = body.on === true;
       store.setNote(HOLD, on ? "yes" : null);
@@ -170,15 +201,16 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.write("retry: 1000\n\ndata: changed\n\n");
     let waiting: NodeJS.Timeout | null = null;
-    const leave = store.listen(() => {
+    const tell = () => {
       waiting ??= setTimeout(() => {
         waiting = null;
         response.write("data: changed\n\n");
       }, 120);
-    });
+    };
+    const leave = [store.listen(tell), claude?.listen(tell)];
     const beat = setInterval(() => response.write(": alive\n\n"), 20_000);
     request.on("close", () => {
-      leave();
+      for (const stop of leave) stop?.();
       clearInterval(beat);
       if (waiting) clearTimeout(waiting);
     });
@@ -208,7 +240,7 @@ export function makeListener({ store, engine, door, folder, files, now = () => n
     if (request.method === "POST") return send(response, 200, write(path, body));
     if (path[0] === "live") return live(request, response);
     if (path[0] === "runs" && path[2] === "files" && path.length === 6) return sendFile(response, path);
-    send(response, 200, read(path, url.searchParams.get("at") ?? undefined));
+    send(response, 200, read(path, url.searchParams));
   }
 
   return (request, response) => {
