@@ -29,6 +29,24 @@ describe("Store", () => {
     second.close();
   });
 
+  it("never gives two events the same moment, also after it is opened again", () => {
+    const file = join(dir, "runs.db");
+    const noon = () => new Date("2026-12-16T12:00:00.000Z");
+    const first = new Store(file, noon);
+    start(first, "r1");
+    first.append("r1", "write", { type: "step.started", attempt: 1 });
+    first.append("r1", "write", { type: "said", text: "one" });
+    first.close();
+    const second = new Store(file, noon);
+    const last = second.append("r1", "write", { type: "step.ended", result: "ok", reason: null });
+    const times = second.events("r1").map((event) => event.at);
+    expect(new Set(times).size).toBe(3);
+    expect(times).toEqual([...times].sort());
+    expect(second.events("r1", times[1]).map((event) => event.type)).toEqual(["run.started", "step.started"]);
+    expect(last.at).toBe("2026-12-16T12:00:00.002Z");
+    second.close();
+  });
+
   it("gives the newest events of one step, oldest first", () => {
     const store = new Store(":memory:");
     start(store, "r1");

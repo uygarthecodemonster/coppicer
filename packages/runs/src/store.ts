@@ -35,6 +35,8 @@ export class Store {
   private readonly db: Database;
   private readonly views = new Map<string, RunView>();
   private readonly listeners = new Set<Listener>();
+  /** When the last event of a run was, apart from what programs say: there can be thousands of those in a second. */
+  private readonly latest = new Map<string, number>();
 
   constructor(file: string, private readonly now: () => Date = () => new Date()) {
     this.db = new DatabaseSync(file);
@@ -47,7 +49,9 @@ export class Store {
   }
 
   append(run: string, step: string | null, body: EventBody): RunEvent {
-    const at = this.now().toISOString();
+    const now = this.now().getTime();
+    // No two of them share a millisecond, or a run "as it was then" would already show what came next.
+    const at = new Date(body.type === "said" ? now : Math.max(now, (this.latest.get(run) ?? 0) + 1)).toISOString();
     const result = this.db.prepare("INSERT INTO events (run, step, at, body) VALUES (?, ?, ?, ?)").run(run, step, at, JSON.stringify(body));
     const event = { ...body, seq: Number(result.lastInsertRowid), run, step, at } as RunEvent;
     this.fold(event);
@@ -113,7 +117,10 @@ export class Store {
     for (const run of runs) this.db.prepare("DELETE FROM events WHERE run = ?").run(run);
     this.db.prepare("DELETE FROM changes WHERE workflow = ?").run(workflow);
     this.db.exec("COMMIT");
-    for (const run of runs) this.views.delete(run);
+    for (const run of runs) {
+      this.views.delete(run);
+      this.latest.delete(run);
+    }
     this.tell(null);
   }
 
@@ -141,6 +148,7 @@ export class Store {
   private fold(event: RunEvent): void {
     const view = apply(this.views.get(event.run) ?? null, event);
     if (view) this.views.set(event.run, view);
+    if (event.type !== "said") this.latest.set(event.run, Date.parse(event.at));
   }
 }
 
