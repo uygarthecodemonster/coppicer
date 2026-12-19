@@ -85,12 +85,12 @@ async function stop(): Promise<boolean> {
   return (await tell("quit", {})).ok && (await until(false));
 }
 
-/** `start <workflow>`, `again <run> <step> [note]` and `end <run>`: what the buttons on the page do, from the command line. */
+/** `start <workflow> [choice]`, `again <run> <step> [note]` and `end <run>`: what the buttons on the page do, from the command line. */
 async function order(what: string, [first = "", second = "", note]: string[]): Promise<string> {
   if (!(await isCoppicer())) return "Coppicer isn't running.";
   const answer =
     what === "start"
-      ? await tell("runs", { workflow: first })
+      ? await tell("runs", { workflow: first, ...(second && { choice: second }) })
       : await tell(`runs/${first}/control`, what === "again" ? { action: "redo", step: second, ...(note && { note }) } : { action: "stop" });
   const said = (await answer.json().catch(() => ({}))) as { run?: string; message?: string };
   if (!answer.ok) return `Coppicer said no: ${said.message ?? answer.status}`;

@@ -28,7 +28,7 @@ Closing the window doesn't stop the workflows. To stop everything, press `Ctrl K
 The buttons on the page also work from a terminal, for scripts and for agents that look after your workflows:
 
 ```
-node dist/main.js start <workflow>        starts it now, and says the name of the run
+node dist/main.js start <workflow> [choice]   starts it now, with one of its choices if you name it
 node dist/main.js again <run> <step>      lets a step start again, with a note for it as a last word if you like
 node dist/main.js end <run>               stops a run
 node dist/main.js stop                    closes Coppicer
