@@ -1,45 +1,67 @@
 // The crew. An AI agent is a mini astronaut and a normal program is a small robot. The colour on them is the one of their
 // workflow, and what they do says how their work goes.
-import { Kit, SOLID, THREE, ball, block, hoop, pill, tube } from "./kit.js";
+import { Kit, SOLID, THREE, ball, block, bowl, hoop, pill, tube } from "./kit.js";
 
 const SUIT = "#f2f0ea",
   FOLD = "#c9c8c6",
   GOLD = "#e8a52e",
   BOOT = "#8e9099",
+  PACK = "#dcdad5",
+  STEEL = "#9aa1b3",
+  GLOVE = "#5d6780",
   DARK = "#2c3040",
   INK = "#1a1420",
   flat = Math.PI / 2;
 /** Every body part exists once; the whole crew shares it. "own" is the colour of the one it belongs to. */
 const PARTS = {
-  torso: (kit) =>
+  // A thick suit: a round belly, the box with the switches on the chest, the hoses to it, and the big pack on the back.
+  torso: (kit) => {
     kit
-      .add(pill(0.27, 0.18), SUIT, [0, 0.62, 0], { size: [1.04, 1, 0.9] })
-      .add(block(0.3, 0.17, 0.1), FOLD, [0, 0.64, 0.22])
-      .add(block(0.08, 0.08, 0.03), "#ff5b4a", [-0.07, 0.66, 0.28], { lit: 1.4 })
-      .add(block(0.08, 0.08, 0.03), "#6fdcf5", [0.06, 0.66, 0.28], { lit: 1.4 })
-      .add(block(0.5, 0.56, 0.26), SUIT, [0, 0.74, -0.33])
-      .add(block(0.52, 0.14, 0.28), "own", [0, 0.94, -0.33])
-      .add(block(0.3, 0.16, 0.03), FOLD, [0, 0.66, -0.47]),
-  head: (kit) =>
+      .add(ball(0.41, 16), SUIT, [0, 0.56, 0], { size: [1, 0.94, 0.92] })
+      .add(ball(0.33, 14), SUIT, [0, 0.8, -0.01], { size: [1.16, 0.6, 0.94] })
+      .add(hoop(0.385, 0.035), FOLD, [0, 0.44, 0], { turned: [flat, 0, 0], size: [1, 0.92, 1] })
+      .add(block(0.32, 0.2, 0.12), PACK, [0, 0.62, 0.38])
+      .add(block(0.09, 0.08, 0.03), "#ff5b4a", [-0.09, 0.65, 0.45], { lit: 1.4 })
+      .add(block(0.09, 0.08, 0.03), "#6fdcf5", [0.06, 0.65, 0.45], { lit: 1.4 })
+      .add(block(0.24, 0.04, 0.03), STEEL, [0, 0.57, 0.45])
+      .add(block(0.58, 0.6, 0.3), PACK, [0, 0.7, -0.45])
+      .add(tube(0.15, 0.15, 0.58, 12), PACK, [0, 1, -0.45], { turned: [0, 0, flat] })
+      .add(block(0.6, 0.13, 0.32), "own", [0, 0.86, -0.45])
+      .add(block(0.34, 0.2, 0.03), STEEL, [0, 0.6, -0.61])
+      .add(tube(0.02, 0.02, 0.42, 6), STEEL, [0.22, 1.3, -0.5])
+      .add(ball(0.06, 8), "own", [0.22, 1.53, -0.5], { lit: 0.7 });
+    for (const s of [-1, 1]) kit.add(hoop(0.2, 0.035, Math.PI * 0.75), STEEL, [s * 0.2, 0.6, 0.22], { turned: [flat, 0, s > 0 ? -0.5 : 1.3], size: [1, 0.8, 1] });
+  },
+  // A real helmet: a big white bubble with a metal ring at the neck, a golden visor in its frame, and a lamp at each side.
+  head: (kit) => {
     kit
-      .add(ball(0.42, 16), SUIT, [0, 0.26, 0])
-      .add(hoop(0.27, 0.06), FOLD, [0, -0.05, 0], { turned: [flat, 0, 0] })
-      .add(ball(0.36, 16), GOLD, [0, 0.25, 0.13], { size: [1, 0.84, 0.94], lit: 0.15 })
-      .add(block(0.18, 0.08, 0.03), "#fff6d0", [-0.13, 0.43, 0.39], { turned: [-0.45, -0.3, 0.2], lit: 0.9 })
-      .add(block(0.15, 0.07, 0.54), "own", [0, 0.67, -0.04])
-      .add(tube(0.11, 0.11, 0.1, 10), "own", [-0.41, 0.24, 0], { turned: [0, 0, flat] })
-      .add(tube(0.11, 0.11, 0.1, 10), "own", [0.41, 0.24, 0], { turned: [0, 0, flat] }),
-  look: (kit) => kit.add(block(0.09, 0.15, 0.03), INK, [-0.12, 0, 0]).add(block(0.09, 0.15, 0.03), INK, [0.12, 0, 0]),
+      .add(ball(0.52, 18), SUIT, [0, 0.38, -0.02])
+      .add(tube(0.34, 0.38, 0.11, 18), STEEL, [0, -0.07, 0])
+      .add(hoop(0.425, 0.05), STEEL, [0, 0.36, 0.25], { size: [1.02, 0.84, 1] })
+      .add(ball(0.45, 18), GOLD, [0, 0.36, 0.13], { size: [0.98, 0.8, 0.94], lit: 0.15 })
+      .add(bowl(0.456, 0, 1.12), "#ffd56e", [0, 0.36, 0.13], { size: [0.98, 0.8, 0.94], lit: 0.2 })
+      .add(block(0.2, 0.09, 0.03), "#fffbe6", [-0.15, 0.6, 0.43], { turned: [-0.6, -0.25, 0.2], lit: 1 })
+      .add(hoop(0.52, 0.05, 1.75), "own", [0, 0.38, -0.02], { turned: [0, flat, 0.25] });
+    for (const s of [-1, 1]) {
+      kit.add(tube(0.15, 0.15, 0.1, 12), "own", [s * 0.51, 0.36, -0.02], { turned: [0, 0, flat] });
+      kit.add(block(0.1, 0.12, 0.16), STEEL, [s * 0.46, 0.66, 0.12]).add(block(0.08, 0.09, 0.03), "#fff6d0", [s * 0.46, 0.66, 0.21], { lit: 1.5 });
+    }
+  },
+  look: (kit) => {
+    for (const s of [-1, 1]) kit.add(block(0.1, 0.18, 0.03), INK, [s * 0.14, 0, 0]).add(block(0.1, 0.05, 0.03), "#ff8a5c", [s * 0.27, -0.12, -0.05], { turned: [0, s * 0.5, 0], lit: 0.5 });
+  },
   arm: (kit) =>
     kit
-      .add(pill(0.1, 0.2), SUIT, [0, -0.14, 0])
-      .add(tube(0.115, 0.115, 0.08, 10), "own", [0, -0.1, 0])
-      .add(ball(0.11, 8), BOOT, [0, -0.32, 0]),
+      .add(pill(0.145, 0.15), SUIT, [0, -0.12, 0])
+      .add(tube(0.158, 0.158, 0.07, 12), "own", [0, -0.1, 0])
+      .add(tube(0.15, 0.15, 0.05, 12), STEEL, [0, -0.25, 0])
+      .add(ball(0.145, 10), GLOVE, [0, -0.36, 0.01]),
   leg: (kit) =>
     kit
-      .add(pill(0.125, 0.14), SUIT, [0, -0.14, 0])
-      .add(tube(0.14, 0.14, 0.07, 10), "own", [0, -0.2, 0])
-      .add(block(0.24, 0.15, 0.36), BOOT, [0, -0.35, 0.05]),
+      .add(pill(0.175, 0.1), SUIT, [0, -0.1, 0])
+      .add(tube(0.19, 0.19, 0.06, 12), "own", [0, -0.14, 0])
+      .add(ball(0.21, 12), BOOT, [0, -0.31, 0.05], { size: [0.98, 0.72, 1.22] })
+      .add(tube(0.2, 0.2, 0.07, 14), "#6f7688", [0, -0.42, 0.05], { size: [0.94, 1, 1.22] }),
   base: (kit) => {
     for (const s of [-1, 1]) {
       kit.add(block(0.15, 0.22, 0.58), DARK, [s * 0.27, 0.15, 0]);
@@ -135,12 +157,12 @@ export function settler({ code, colour, seed, size = 1.22 }) {
   group.scale.setScalar(size);
   const body = slot(code ? "base" : "torso", group),
     head = slot(code ? "box" : "head", body, [0, code ? 0.85 : 0.93, 0]),
-    look = slot(code ? "eyes" : "look", head, code ? [0, 0.2, 0.225] : [0, 0.22, 0.465]),
-    [left, right] = [-1, 1].map((s) => slot(code ? "claw" : "arm", body, code ? [s * 0.4, 0.62, 0] : [s * 0.31, 0.83, 0])),
-    legs = code ? [] : [-1, 1].map((s) => slot("leg", body, [s * 0.14, 0.42, 0]));
-  const carried = slot("crate", body, [0, 0.5, 0.44]),
+    look = slot(code ? "eyes" : "look", head, code ? [0, 0.2, 0.225] : [0, 0.34, 0.545]),
+    [left, right] = [-1, 1].map((s) => slot(code ? "claw" : "arm", body, code ? [s * 0.4, 0.62, 0] : [s * 0.4, 0.82, 0])),
+    legs = code ? [] : [-1, 1].map((s) => slot("leg", body, [s * 0.19, 0.42, 0]));
+  const carried = slot("crate", body, code ? [0, 0.5, 0.44] : [0, 0.42, 0.62]),
     sleep = slot("sleep", group),
-    signal = slot("signal", group, [0, 2.2, 0], alarm),
+    signal = slot("signal", group, [0, 2.4, 0], alarm),
     sparks = [0, 1, 2].map(() => slot("spark", group));
   return {
     group,
@@ -152,8 +174,8 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       body.rotation.set(0, 0, 0);
       body.scale.y = 1;
       head.rotation.set(0, 0, 0);
-      left.rotation.set(0, 0, -0.16);
-      right.rotation.set(0, 0, 0.16);
+      left.rotation.set(0, 0, code ? -0.16 : -0.38);
+      right.rotation.set(0, 0, code ? 0.16 : 0.38);
       legs.forEach((leg) => leg.rotation.set(0, 0, 0));
       carried.visible = carries;
       sleep.visible = act === "sleep";
@@ -201,11 +223,11 @@ export function settler({ code, colour, seed, size = 1.22 }) {
         body.position.y = jump * 0.55;
         left.rotation.z = -2.6 + Math.sin(at * 12) * 0.3;
         right.rotation.z = 2.6 + Math.sin(at * 12) * 0.3;
-        signal.position.y = 2.2 + Math.sin(at * 3) * 0.1 + jump * 0.4;
+        signal.position.y = 2.4 + Math.sin(at * 3) * 0.1 + jump * 0.4;
       } else if (act === "wrong") {
         head.rotation.y = Math.sin(at * 2) * 0.4;
         body.rotation.x = 0.16;
-        signal.position.y = 2.1;
+        signal.position.y = 2.3;
       } else if (act === "jump") {
         const high = Math.sin(((at * 0.45) % 1) * Math.PI);
         body.position.y = high * 1.5;

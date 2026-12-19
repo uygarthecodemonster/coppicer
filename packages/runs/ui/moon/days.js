@@ -60,7 +60,7 @@ export function days(scene, people, { solid, sights, land, front }) {
   scene.add(plates);
 
   const free = (x, z) => solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && Math.hypot(x - GATE[0], z - GATE[2]) > 2.6;
-  const alone = (one, [x, z], room = 1.6) => people.every((other) => other === one || !other.goal || Math.hypot(other.goal[0] - x, other.goal[1] - z) > room);
+  const alone = (one, [x, z], room = 1.9) => people.every((other) => other === one || !other.goal || Math.hypot(other.goal[0] - x, other.goal[1] - z) > room);
   const near = (one, far) => {
     const { x, z, r } = one.camp;
     for (let i = 0; i < 16; i += 1) {
@@ -130,9 +130,9 @@ export function days(scene, people, { solid, sights, land, front }) {
     if (roll < 0.13 && visitShip(one, ["sleep", "sit", "sleep", "stand"])) return one;
     for (let i = 0; i < 10 && roll < 0.55; i += 1) {
       const a = one.dice() * 6.283,
-        d = 1.9 + one.dice() * 1.3,
+        d = 2 + one.dice() * 1.6,
         p = [x + Math.cos(a) * d, z + Math.sin(a) * d];
-      if (free(...p) && alone(one, p, 1.15)) return go(one, p, "sit", 25 + one.dice() * 45, { face2: Math.atan2(x - p[0], z - p[1]) });
+      if (free(...p) && alone(one, p, 1.75)) return go(one, p, "sit", 25 + one.dice() * 45, { face2: Math.atan2(x - p[0], z - p[1]) });
     }
     if (roll < 0.84) return go(one, near(one, -0.5), "sleep", 30 + one.dice() * 50, { face2: "you" });
     return go(one, near(one, 1.5), one.dice() < 0.5 ? "look" : "stand", 9 + one.dice() * 14, { face2: "you" });
@@ -165,8 +165,8 @@ export function days(scene, people, { solid, sights, land, front }) {
         other = others[Math.floor(one.dice() * others.length)];
       if (other) {
         const a = one.dice() * 6.283,
-          p = [other.x + Math.cos(a) * 1.5, other.z + Math.sin(a) * 1.5];
-        if (free(...p) && alone(one, p, 1.3))
+          p = [other.x + Math.cos(a) * 1.8, other.z + Math.sin(a) * 1.8];
+        if (free(...p) && alone(one, p, 1.6))
           return go(one, p, one.dice() < 0.5 ? "wave" : "stand", 4 + one.dice() * 5, { face2: Math.atan2(other.x - p[0], other.z - p[1]) });
       }
     }
