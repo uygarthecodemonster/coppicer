@@ -401,7 +401,7 @@ const forms = {
     await control(run, "message", { step, text: values.get("text") });
     form.reset();
   },
-  time: ({ workflow }, values) => call("changes", { workflow, field: "at", value: values.get("value") }),
+  time: ({ workflow }, values) => call("changes", { workflow, field: "at", value: values.getAll("value").filter(Boolean).join(", ") }),
   async step({ workflow, step }, _values, { form }) {
     const edited = [...form.querySelectorAll("[data-was]")].filter((field) => field.value !== field.dataset.was);
     for (const field of edited) await call("changes", { workflow, step, field: field.name, value: field.type === "number" ? Number(field.value) : field.value });

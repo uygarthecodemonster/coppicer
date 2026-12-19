@@ -2,7 +2,7 @@ import { withChanges } from "./changes.js";
 import { EngineError, type Engine } from "./engine.js";
 import type { Source } from "./events.js";
 import type { Store } from "./store.js";
-import type { Workflow } from "./workflow.js";
+import { timesOf, type Workflow } from "./workflow.js";
 
 export const HOLD = "hold";
 
@@ -44,18 +44,34 @@ export function scheduledSince(store: Store, workflow: Workflow, now: Date): Dat
   return now;
 }
 
-/** Today's start time if it counts, whether it is still to come or already past. */
-export function dueToday(store: Store, workflow: Workflow, now: Date): Date | null {
-  if (!startsItself(store, workflow) || workflow.at === null) return null;
-  const due = onDay(now, workflow.at);
-  return due >= scheduledSince(store, workflow, now) ? due : null;
+interface Due {
+  time: Date;
+  /** What its run is known by: the day, and for a later start on the same day also the time. */
+  key: string;
+}
+
+/** Today's starts that count, whether they are still to come or already past, the earliest first. */
+function duesOn(store: Store, workflow: Workflow, now: Date): Due[] {
+  if (!startsItself(store, workflow) || workflow.at === null) return [];
+  const since = scheduledSince(store, workflow, now);
+  return timesOf(workflow.at)
+    .map((time, i) => ({ time: onDay(now, time), key: i ? `${dayOf(now)} ${time}` : dayOf(now) }))
+    .filter(({ time }) => time >= since);
+}
+
+/** The first start of today. */
+export const dueToday = (store: Store, workflow: Workflow, now: Date): Date | null => duesOn(store, workflow, now).find(({ key }) => key === dayOf(now))?.time ?? null;
+
+/** The start whose time has come and that nobody made yet. Of several that were missed only the newest is made up for. */
+function waiting(store: Store, workflow: Workflow, now: Date): Due | null {
+  const last = duesOn(store, workflow, now).filter(({ time }) => time <= now).at(-1);
+  return last && !store.runs(workflow.id).some((run) => run.due === last.key) ? last : null;
 }
 
 export function nextStart(store: Store, workflow: Workflow, now: Date): Date | null {
   if (!startsItself(store, workflow) || workflow.at === null) return null;
-  const due = dueToday(store, workflow, now);
-  const started = store.runs(workflow.id).some((run) => run.due === dayOf(now));
-  return due && !started ? due : onDay(now, workflow.at, 1);
+  const next = waiting(store, workflow, now) ?? duesOn(store, workflow, now).find(({ time }) => time > now);
+  return next?.time ?? onDay(now, timesOf(workflow.at)[0] ?? "", 1);
 }
 
 /** The newest result of another workflow that this one should go on with, and hasn't yet. */
@@ -72,13 +88,12 @@ export function startDue(store: Store, engine: Engine, workflows: Workflow[], no
   const changes = store.changes();
   for (const file of workflows) {
     const workflow = withChanges(file, changes);
-    const due = dueToday(store, workflow, now);
+    const late = waiting(store, workflow, now);
     const source = resultToFollow(store, workflow, now);
     if (store.note(HOLD)) return;
-    const late = due !== null && due <= now && !store.runs(workflow.id).some((run) => run.due === dayOf(now));
     if (!late && !source) continue;
     try {
-      engine.start(workflow.id, { trigger: source ? "workflow" : "schedule", due: late ? dayOf(now) : null, source });
+      engine.start(workflow.id, { trigger: source ? "workflow" : "schedule", due: late?.key ?? null, source });
     } catch (error) {
       // Still busy with a run that was started by hand. The next tick tries again.
       if (!(error instanceof EngineError)) throw error;

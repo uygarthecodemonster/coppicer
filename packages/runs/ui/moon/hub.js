@@ -3,7 +3,8 @@
 import { html } from "../html.js";
 import { icon } from "../icons.js";
 import { button, isOpen, meter, running } from "../parts.js";
-import { count, lasted, runState, short, when } from "../words.js";
+import { times } from "../sheets.js";
+import { count, daily, lasted, runState, short, when } from "../words.js";
 
 const RESTS = ["paused", "pausing"];
 /** What the tools of a camp do, here as buttons. `data-tool` says which one it is. */
@@ -22,10 +23,10 @@ const past = ({ id, state, startedAt, endedAt }) => html`<li class="${{ done: "d
 
 /** When it starts, with everything that changes that. */
 function arrangements({ id, on, at, after, next }, name) {
-  const starts = at ? `Every day at ${at}` : after ? `When ${name(after)} is done` : "Only when you start it";
+  const starts = at ? daily(at).replace("every", "Every") : after ? `When ${name(after)} is done` : "Only when you start it";
   return html`<section><h3>When it starts</h3>
     <p>${on ? html`<b>${starts}</b>${next && `. Next: ${when(next)}`}` : html`<b>Switched off</b>. It doesn't start by itself.`}</p>
-    <form class="row" data-do="time" data-workflow="${id}"><label>Every day at <input type="time" name="value" value="${at ?? "07:30"}" required></label><button>Save</button></form>
+    <form class="row" data-do="time" data-workflow="${id}">${times(at)}<button>Save</button></form>
     <div class="row">${button("set", on ? "Switch it off" : "Switch it on", { sign: "power", workflow: id, field: "on", value: JSON.stringify(!on) })}${at && button("set", "No fixed time", { sign: "x", workflow: id, field: "at", value: "null" })}</div></section>`;
 }
 

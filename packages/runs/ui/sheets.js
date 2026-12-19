@@ -2,12 +2,12 @@
 import { html } from "./html.js";
 import { icon } from "./icons.js";
 import { button, isOpen, key } from "./parts.js";
-import { ago, count, ruleLine } from "./words.js";
+import { ago, count, daily, ruleLine } from "./words.js";
 
 const FIELDS = { rule: "Rule", on: "Switched", at: "Starts", instructions: "Instructions", tries: "Tries", limitMinutes: "Time limit" };
 function valueOf({ field, value }) {
   if (field === "on") return value ? "on" : "off";
-  if (field === "at") return value ? `every day at ${value}` : "only by hand";
+  if (field === "at") return value ? daily(value) : "only by hand";
   return field === "limitMinutes" ? `${value} minutes` : value;
 }
 
@@ -16,14 +16,20 @@ const DELETE = "The workflow goes away for good, with all its runs and what they
 
 const worker = (step) => (step.model ? `Claude, ${step.model}${step.tools.length > 0 ? `, may use ${step.tools.join(", ")}` : ", without tools"}${step.folders?.length > 0 ? ` in ${step.folders.join(", ")}` : ""}` : step.by === "agent" ? "Agent" : "Code");
 
+/** A field for each start of the day, and an empty one for another. Its key changes with the times, so what was typed into it doesn't stay. */
+export const times = (at) => {
+  const all = at?.split(", ") ?? ["07:30"];
+  return html`${all.map((time, i) => html`<label data-key="${i}">${i ? "and at" : "Every day at"} <input type="time" name="value" value="${time}" ${!i && "required"}></label>`)}<label data-key="more ${at}">and at <input type="time" name="value" value=""></label>`;
+};
+
 export const settings = ({ workflow, hidden, changes }, name) => html`<div class="sheet">
   <h1>${workflow.name}: settings</h1>
   <p class="lead">A change counts from the next step that starts. You can take every change back.</p>
   ${hidden && html`<section class="plate"><ul class="changes"><li><div><b>It's hidden</b><p>It isn't on the first page and doesn't start by itself.</p></div>${button("hide", "Bring it back", { kind: "main", sign: "eye", workflow: workflow.id, on: "no" })}</li></ul></section>`}
   <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
     ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
-  <div><h2>${workflow.at ? `It starts every day at ${workflow.at}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
-    <div class="row"><form class="row" data-do="time" data-workflow="${workflow.id}"><label>Every day at <input type="time" name="value" value="${workflow.at ?? "07:30"}" required></label><button>Save the time</button></form>
+  <div><h2>${workflow.at ? `It starts ${daily(workflow.at)}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
+    <div class="row"><form class="row" data-do="time" data-workflow="${workflow.id}">${times(workflow.at)}<button>Save</button></form>
     ${workflow.at && button("set", "No fixed time", { workflow: workflow.id, field: "at", value: "null" })}</div></div></section>
   <section class="plate each"><h2>The team</h2>${workflow.steps.map(
     (step) => html`<details data-key="${step.id}"><summary><b>${step.title}</b><span>${step.role}</span><em>${worker(step)}</em></summary>

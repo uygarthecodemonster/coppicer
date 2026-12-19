@@ -1,4 +1,4 @@
-import { parseTime, WorkflowError, type Workflow } from "./workflow.js";
+import { parseTimes, WorkflowError, type Workflow } from "./workflow.js";
 
 export type Field = "rule" | "on" | "at" | "instructions" | "tries" | "limitMinutes";
 
@@ -43,7 +43,7 @@ export function checkChange(change: NewChange, workflows: Workflow[]): NewChange
   if (STEP_FIELDS.includes(field) && change.step === null) throw new WorkflowError("This setting belongs to a step.");
   if (WORKFLOW_FIELDS.includes(field) && (!workflow || change.step !== null)) throw new WorkflowError("This setting belongs to a workflow.");
   if (field === "on" && typeof value !== "boolean") throw new WorkflowError("A workflow is either on or off.");
-  if (field === "at") parseTime(value, "The start time");
+  if (field === "at") return { ...change, value: parseTimes(value, "The start time") };
   const limit = field === "tries" ? 5 : field === "limitMinutes" ? 720 : null;
   if (limit !== null && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > limit)) {
     throw new WorkflowError(`Choose a whole number from 1 to ${limit}.`);

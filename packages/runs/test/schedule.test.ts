@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview } from "../src/overview.js";
 import { HOLD, hide, nextStart, startDue } from "../src/schedule.js";
-import { loadWorkflows, type Workflow } from "../src/workflow.js";
+import { withChanges } from "../src/changes.js";
+import { loadWorkflows, parseTimes, type Workflow } from "../src/workflow.js";
 import { join } from "node:path";
 import { Bench } from "./scratch.js";
 
@@ -75,6 +76,31 @@ describe("the schedule", () => {
     }
     expect(bench.store.runs("brief")).toMatchObject([{ trigger: "workflow", source: { workflow: "daily", run } }]);
     expect(bench.store.stepEvents(bench.store.runs("brief")[0]?.id ?? "", "read", 10)).toContainEqual(expect.objectContaining({ type: "said", text: "12 news" }));
+  });
+
+  it("starts several times a day, and makes up only for the newest start that was missed", async () => {
+    bench.store.addChange({ workflow: "daily", step: null, field: "at", value: "09:00, 21:00" });
+    const done = async () => void (await bench.state(bench.store.runs("daily")[0]?.id ?? "", "done"));
+    expect(tick(at(16, "08:00"))).toBe(0);
+    expect(nextStart(bench.store, withChanges(only(), bench.store.changes()), at(16, "08:00"))).toEqual(at(16, "09:00"));
+    expect(tick(at(16, "09:00"))).toBe(1);
+    await done();
+    expect(tick(at(16, "20:59"))).toBe(1);
+    expect(nextStart(bench.store, withChanges(only(), bench.store.changes()), at(16, "20:59"))).toEqual(at(16, "21:00"));
+    expect(tick(at(16, "21:00"))).toBe(2);
+    expect(bench.store.runs("daily").map((run) => run.due)).toEqual(["2026-12-16 21:00", "2026-12-16"]);
+    await done();
+    expect(tick(at(16, "23:00"))).toBe(2);
+    expect(nextStart(bench.store, withChanges(only(), bench.store.changes()), at(16, "23:00"))).toEqual(at(17, "09:00"));
+    // The computer was off the whole day, and one film too late is enough.
+    expect(tick(at(17, "22:00"))).toBe(3);
+    await done();
+    expect(tick(at(17, "22:01"))).toBe(3);
+  });
+
+  it("reads one time, several, or a list, and nothing else", () => {
+    expect([parseTimes("07:30", "x"), parseTimes("21:00, 09:00", "x"), parseTimes(["09:00", "21:00"], "x"), parseTimes(null, "x")]).toEqual(["07:30", "09:00, 21:00", "09:00, 21:00", null]);
+    for (const wrong of ["", "9:00", "09:00 21:00", "09:00,,21:00", [], [null], 9, {}]) expect(() => parseTimes(wrong, "x"), JSON.stringify(wrong)).toThrow();
   });
 
   it("knows the next start", () => {

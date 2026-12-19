@@ -43,7 +43,7 @@ export interface Workflow {
   about: string;
   folder: string;
   on: boolean;
-  /** Local time of day, "07:30", or null when it only starts by hand. */
+  /** Local time of day, "07:30", or several, "09:00, 21:00", the earliest first. Null when it only starts by hand. */
   at: string | null;
   /** The workflow whose result starts this one and is given to its first steps. */
   after: string | null;
@@ -112,6 +112,16 @@ export function parseTime(value: unknown, what: string): string | null {
   if (typeof value !== "string" || !TIME.test(value)) throw new WorkflowError(`${what} must be a time such as "07:30".`);
   return value;
 }
+
+/** One start a day or several: "07:30", "09:00, 21:00", or a list of them. */
+export function parseTimes(value: unknown, what: string): string | null {
+  if (value === undefined || value === null) return null;
+  const times = Array.isArray(value) ? value : typeof value === "string" ? value.split(",").map((time) => time.trim()) : [value];
+  if (times.length === 0 || times.length > 6) throw new WorkflowError(`${what} takes one to six times a day.`);
+  return [...new Set(times.map((time) => parseTime(time ?? "", what)))].sort().join(", ");
+}
+
+export const timesOf = (at: string | null): string[] => (at === null ? [] : at.split(", "));
 
 function texts(raw: Raw, key: string, what: string, fallback: string[]): string[] {
   const value = raw[key] ?? fallback;
@@ -217,7 +227,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     about: text(raw, "about", "the workflow", 200, ""),
     folder,
     on: flag(raw, "on", "the workflow", true),
-    at: parseTime(raw.at, '"at"'),
+    at: parseTimes(raw.at, '"at"'),
     after: raw.after ?? null,
     slots: count(raw, "slots", "the workflow", 4, 16),
     doneBy: parseTime(raw.doneBy, '"doneBy"'),

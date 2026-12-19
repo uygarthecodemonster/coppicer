@@ -165,3 +165,6 @@ export function repairNote(run, step) {
     `Its files are in runs/${run.id}/${step.id}-${step.attempt} in Coppicer's home folder.`,
   ].join("\n");
 }
+
+/** "09:00, 21:00" as people say it. */
+export const daily = (at) => `every day at ${at.replace(/, (?=[^,]*$)/, " and ")}`;
