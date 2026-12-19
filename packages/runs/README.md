@@ -29,6 +29,7 @@ The buttons on the page also work from a terminal, for scripts and for agents th
 
 ```
 node dist/main.js start <workflow> [choice]   starts it now, with one of its choices if you name it
+node dist/main.js time <workflow> "01:00, 13:00"  sets when it starts by itself, as the page does
 node dist/main.js again <run> <step>      lets a step start again, with a note for it as a last word if you like
 node dist/main.js end <run>               stops a run
 node dist/main.js stop                    closes Coppicer

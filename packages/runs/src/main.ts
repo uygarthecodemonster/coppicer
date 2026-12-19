@@ -85,16 +85,18 @@ async function stop(): Promise<boolean> {
   return (await tell("quit", {})).ok && (await until(false));
 }
 
-/** `start <workflow> [choice]`, `again <run> <step> [note]` and `end <run>`: what the buttons on the page do, from the command line. */
+/** `start <workflow> [choice]`, `time <workflow> <times>`, `again <run> <step> [note]` and `end <run>`: what the buttons on the page do, from the command line. */
 async function order(what: string, [first = "", second = "", note]: string[]): Promise<string> {
   if (!(await isCoppicer())) return "Coppicer isn't running.";
   const answer =
     what === "start"
       ? await tell("runs", { workflow: first, ...(second && { choice: second }) })
+      : what === "time"
+        ? await tell("changes", { workflow: first, field: "at", value: second })
       : await tell(`runs/${first}/control`, what === "again" ? { action: "redo", step: second, ...(note && { note }) } : { action: "stop" });
   const said = (await answer.json().catch(() => ({}))) as { run?: string; message?: string };
   if (!answer.ok) return `Coppicer said no: ${said.message ?? answer.status}`;
-  return what === "start" ? `Started ${said.run ?? ""}`.trim() : what === "again" ? `${second} of ${first} starts again.` : `${first} is stopped.`;
+  return what === "start" ? `Started ${said.run ?? ""}`.trim() : what === "time" ? `${first} now starts at ${second}.` : what === "again" ? `${second} of ${first} starts again.` : `${first} is stopped.`;
 }
 
 async function makeApp(): Promise<void> {
@@ -122,7 +124,7 @@ async function makeApp(): Promise<void> {
 
 if (process.argv[2] === "app") await makeApp();
 else if (process.argv[2] === "stop") console.log((await stop()) ? "Coppicer is closed." : "Coppicer didn't close. If it has a terminal window, close that.");
-else if (["start", "again", "end"].includes(process.argv[2] ?? "")) console.log(await order(process.argv[2] ?? "", process.argv.slice(3)));
+else if (["start", "time", "again", "end"].includes(process.argv[2] ?? "")) console.log(await order(process.argv[2] ?? "", process.argv.slice(3)));
 else if (has("--background")) await startInBackground();
 else {
   try {
