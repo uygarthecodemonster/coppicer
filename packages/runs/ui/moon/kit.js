@@ -103,18 +103,6 @@ export const turned = (key, points, sides = 20) =>
         sides,
       ),
   );
-/** The same, but open on one side: from and to are angles, 0 is the front. */
-export const shell = (key, points, from, to, sides = 30) =>
-  once(
-    `shell${key}`,
-    () =>
-      new THREE.LatheGeometry(
-        [...points].reverse().map(([x, y]) => new THREE.Vector2(x, y)),
-        sides,
-        from,
-        to - from,
-      ),
-  );
 export const stone = (r, seed = 0) =>
   once(`stone${r}/${seed}`, () => {
     const shape = new THREE.IcosahedronGeometry(r, 1),

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { plan, seat } from "../ui/moon/camps.js";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { FEET, GATE, TOP, WIDTH, aboard } from "../ui/moon/ship.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { deskOf, levelOf, neighbours, teamsOf, thingsOf } from "../ui/moon/teams.js";
 
 const step = (id: string, more: object = {}) => ({ id, title: id, role: "", by: "agent", needs: [], state: "todo", asking: false, now: null, ...more });
@@ -71,6 +73,22 @@ describe("the camps on the Moon", () => {
     const after = where();
     expect([after.a, after.c]).toEqual([before.a, before.c]);
     expect(after.d).toBe(before.b);
+  });
+});
+
+describe("the ship", () => {
+  it("has its lift where somebody on the ground can get to it, between its feet", () => {
+    const [x, y, z] = GATE as [number, number, number];
+    expect(y).toBe(0);
+    expect(Math.hypot(x, z)).toBeGreaterThan(WIDTH + 1);
+    for (const [fx, fz, r] of FEET as [number, number, number][]) expect(Math.hypot(x - fx, z - fz)).toBeGreaterThan(r + 2);
+  });
+
+  it("turns and grows with everything in it", () => {
+    const [, top] = aboard([0, 41.4, 0]) as number[];
+    expect(top).toBeCloseTo(TOP);
+    const [a, b] = [aboard([0, 5, 2]), aboard([3, 5, 2])] as number[][];
+    expect(Math.hypot(a![0]! - b![0]!, a![2]! - b![2]!) / 3).toBeCloseTo(TOP / 41.4);
   });
 });
 

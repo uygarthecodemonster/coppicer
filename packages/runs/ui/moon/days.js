@@ -1,8 +1,8 @@
 // What everybody does all day. Who works stands at their tool, in the colony. Who waits naps somewhere. Who is done is free:
-// a walk, a chat, a jump, a look at the Earth, or up the ramp and home to the ship for a while, and back to the colony.
+// a walk, a chat, a jump, a look at the Earth, or up the lift and home to the ship for a while, and back to the colony.
 import { Kit, SOLID, THREE, block, tube, white } from "./kit.js";
 import { polar, within } from "./camps.js";
-import { BASE, EDGE, FLOORS, FOOT, HIGH, LIFT, SIDE } from "./ship.js";
+import { BASE, DOWN, FLOORS, GATE, HIGH, LIFT, SIDE, aboard } from "./ship.js";
 
 const SPEED = 2.6,
   RIDE = 3.4,
@@ -48,7 +48,7 @@ export function days(scene, people, { solid, sights, land, front }) {
   const plates = new THREE.InstancedMesh(
     new Kit()
       .add(tube(1.25, 1.25, 0.16, 18), "#f0b945", [0, -0.08, 0])
-      .add(tube(1.05, 1.05, 0.06, 18), "#fff2b8", [0, 0.02, 0], { lit: 0.8 })
+      .add(tube(1.05, 1.05, 0.06, 18), "#ffd98a", [0, 0.02, 0], { lit: 0.25 })
       .shape(),
     SOLID,
     12,
@@ -57,7 +57,7 @@ export function days(scene, people, { solid, sights, land, front }) {
   plates.castShadow = false;
   scene.add(plates);
 
-  const free = (x, z) => solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && !(Math.abs(x) < 2.8 && z > 0 && z < FOOT + 1);
+  const free = (x, z) => solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && Math.hypot(x - GATE[0], z - GATE[2]) > 2.6;
   const alone = (one, [x, z], room = 1.6) => people.every((other) => other === one || !other.goal || Math.hypot(other.goal[0] - x, other.goal[1] - z) > room);
   const near = (one, far) => {
     const { x, z, r } = one.camp;
@@ -92,7 +92,7 @@ export function days(scene, people, { solid, sights, land, front }) {
   };
   const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, face2: undefined, way: null, ...more });
 
-  /** Up the ramp, into the lift and to a room: places in the air as [x, y, z]. */
+  /** Up to the platform, along it, up in front of the rooms and into one: places in the air as [x, y, z]. */
   const trip = (one) => {
     const taken = people.filter((other) => other.way).map((other) => other.bed),
       all = [...Array(FLOORS * 4)].map((_, i) => i).filter((i) => !taken.includes(i));
@@ -105,13 +105,14 @@ export function days(scene, people, { solid, sights, land, front }) {
     return {
       bed,
       way: [
-        [aside, 0, FOOT + 0.9],
-        [aside, 0, FOOT],
-        [aside, BASE, EDGE],
-        [0, BASE, LIFT],
-        [0, y, LIFT],
-        [s * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), y, LIFT + 0.35 + one.dice() * 0.5],
-      ],
+        [DOWN[0] + aside, 0, 12.4],
+        [DOWN[0], 0, DOWN[1]],
+        [DOWN[0], BASE, DOWN[1]],
+        [DOWN[0] - 0.4, BASE, 5],
+        [LIFT[0], BASE, LIFT[1]],
+        [LIFT[0], y, LIFT[1]],
+        [s * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), y, 0.5 + one.dice() * 0.5],
+      ].map(aboard),
     };
   };
   function decide(one, t, first = false) {
@@ -178,7 +179,7 @@ export function days(scene, people, { solid, sights, land, front }) {
       one.way = null;
       go(one, near(one, 1), "wave", 5, { face2: "you" });
     }
-    [one.x, one.z] = [(one.dice() - 0.5) * 1.5, FOOT + 1.2];
+    [one.x, one.z] = [GATE[0] + (one.dice() - 0.5) * 1.5, GATE[2] + 0.4];
     one.until = null;
   }
   for (const one of people) join(one, 0);
@@ -260,7 +261,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     },
     /** Somebody just got ready and brings a crate to whoever goes on with it. */
     bring(one, other) {
-      if (one.way && one.leg > 0) [one.x, one.y, one.z] = [0, 0, FOOT + 1];
+      if (one.way && one.leg > 0) [one.x, one.y, one.z] = GATE;
       const { goal } = desk(other);
       go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 2.5, { carries: true });
       one.mood = one.step.state;

@@ -40,6 +40,7 @@ The page has two looks, and `G` changes between them: the Moon and the flat map.
 Every workflow is a colony on the ground around the ship, and so is every Claude Code session that works. A ring of light shows how far it reaches, and a line leads from the ring up to its name and what happens there.
 
 - Astronauts are AIs and the small robots are programs. They walk around freely and go to a tool that fits their work when it's their turn. They carry results to whoever needs them next. Whoever waits for you has a yellow exclamation mark.
+- The space shuttle in the middle is home. Nobody works there, but whoever is free may take the lift up to its platform and spend some time in the rooms of its open hold.
 - Click a colony to get closer, and somebody in it to see their work. What you can do for them stands on the ground next to them. `Esc` goes back.
 - Everything else is a thing on the ground, too: the radio tower for what needs you, the small rocket for the next start, the button that holds everything, and the stone with your rules. Each colony has buttons to start and stop it, a telescope to look back, and a workbench with its settings.
 

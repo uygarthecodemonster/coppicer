@@ -7,7 +7,7 @@ import { ground, heightOf, rocks, sky } from "./land.js";
 import { Crew, settler } from "./people.js";
 import { pixels } from "./pixels.js";
 import { PLACES } from "./places.js";
-import { FOOT, TOP, WIDTH, rocket } from "./ship.js";
+import { FEET, GATE, TOP, WIDTH, shuttle } from "./ship.js";
 
 /** How wide the camera sees, how many lines the picture has, and where the rover drives. */
 const VIEW = 30;
@@ -15,7 +15,7 @@ const LINES = 292;
 const STREET = 58;
 /** More people than this are never drawn. */
 const MOST = 190;
-const HOME = { turn: 0, down: 17, far: 110, up: 9, aside: 0 };
+const HOME = { turn: 0, down: 17, far: 121, up: 13.8, aside: 0 };
 const EYE = Object.keys(HOME);
 /** Pictures per second. More would cost more, and pixel art doesn't look better with it. */
 const RATE = 31;
@@ -71,16 +71,16 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   /** Where many feet go, the dust is trodden: in the camps and on the ways to the ship. */
   const trodden = (x, z) => {
     const ways = plans.map((one) => {
-      const [dx, dz] = [one.x, one.z - FOOT];
-      const part = limit((x * dx + (z - FOOT) * dz) / (dx * dx + dz * dz), 0, 1);
+      const [dx, dz] = [one.x - GATE[0], one.z - GATE[2]];
+      const part = limit(((x - GATE[0]) * dx + (z - GATE[2]) * dz) / (dx * dx + dz * dz), 0, 1);
       const sway = Math.sin(part * 5 + one.nth) * 1.2 * Math.sin(part * Math.PI);
-      return 1 - soft(Math.hypot(x - dx * part + sway, z - FOOT - dz * part), 0.5, 2);
+      return 1 - soft(Math.hypot(x - GATE[0] - dx * part + sway, z - GATE[2] - dz * part), 0.5, 2);
     });
     return Math.max(0.55 * camped(x, z, 3.5), 0.5 * Math.max(0, ...ways));
   };
   const land = (x, z) => heightOf(x, z, level);
   scene.add(ground(level, trodden), rocks(level));
-  rocket(scene);
+  shuttle(scene);
 
   // ---- who and what there is
 
@@ -91,7 +91,6 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   const sights = [];
   /** What nobody walks through, as [x, z, radius]. */
   const solid = [];
-  const legs = [0.95, 2.3, -2.3, -0.95].map((a) => [Math.sin(a) * WIDTH * 1.34, Math.cos(a) * WIDTH * 1.34, 1.4]);
 
   for (const one of things) {
     const { build, size: [r, high] } = PLACES[one.what];
@@ -133,7 +132,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     const places = one.places.map(({ step, x, z, turn }) => ({ x: x + 0.4 * Math.cos(turn), y: 0.7, z: z - 0.4 * Math.sin(turn), r: 1.1, desk: true, thing: { team: team.id, step: step.id } }));
     made.group.add(...team.tools.map((what) => put(one, what, tools, places)));
     parts.set(team.id, { ...made, plan: one, tools, spots: places, near: true });
-    solid.splice(0, solid.length, [0, 0, WIDTH * 1.28], ...legs, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
+    solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
 
     const was = new Map(people.filter((person) => person.team.id === team.id).map((person) => [person.step.id, person]));
     for (const place of one.places) {

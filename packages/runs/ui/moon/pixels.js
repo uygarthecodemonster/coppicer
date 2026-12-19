@@ -4,7 +4,7 @@ import { THREE } from "./kit.js";
 const PALETTE = `05060d 0d1020 171b30 23283e 31374f 434a62 585f75 6f7588 888d9b 9fa2aa b5b6ba cbcac9 dedcd6 f0eee6 ffffff
 2b282b 454143 625d5d 7f7977 9d9690 bab2a8 d6cdbf 5a3312 8f561b c5842a eeb33f ffd977 fff2b8 5e1f22 9c3230 d9513c f57f4d ffb27a
 122a5c 1d4a94 2f78cf 5aa9ff 9ad3ff d3f1ff 1c6f86 35b4cf 6fdcf5 b8f6ff 163f35 247050 3fa26a 79cf7f c0f09a
-7a2a58 c24b86 ff7ab8 ffb9d9 3a2a6b 6a4fb0 a58cf0 d6c8ff 6c8f2c b6e35a e6ff9f`
+7a2a58 c24b86 ff7ab8 ffb9d9 3a2a6b 6a4fb0 a58cf0 d6c8ff 6c8f2c b6e35a e6ff9f 7f90b2 a3b4d2 c4d2e8`
   .split(/\s+/)
   .map((hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
 
