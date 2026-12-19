@@ -150,16 +150,15 @@ export function names(host, { pressed, pointed, calm = false }) {
     for (const item of small) {
       const [wide, high] = item.one.size;
       const lean = item.x < w / 2 ? -0.5 : 0.5;
-      let end = item.x;
-      const free = LINES[item.kind].find((long) => {
-        end = item.x + long * lean;
+      const tries = LINES[item.kind].map((long) => {
+        const end = item.x + long * lean;
         const x = Math.max(6, Math.min(w - wide - 6, end - wide / 2));
-        item.box = [x, item.y - long - high, x + wide, item.y - long];
-        return item.lit || !taken.some((other) => meet(item.box, other));
+        return { long, box: [x, item.y - long - high, x + wide, item.y - long], line: [[item.x, item.y], [end, item.y - long]] };
       });
-      if (free === undefined && !item.must) item.box = null;
-      else taken.push(item.box);
-      if (item.box && free) item.line = [[item.x, item.y], [end, item.box[3]]];
+      const free = tries.find(({ box }) => item.lit || !taken.some((other) => meet(box, other))) ?? (item.must ? tries.find(({ box }) => !teams.some((team) => meet(box, team.box))) : null);
+      item.box = free?.box ?? null;
+      if (free) taken.push(free.box);
+      if (free?.long) item.line = free.line;
     }
 
     linked = link ? Math.min(1, linked + step * 2.2) : 0;

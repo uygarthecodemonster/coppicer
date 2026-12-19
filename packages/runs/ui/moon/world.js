@@ -304,7 +304,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   function aim(to, seconds = 1.1) {
     Object.assign(goal, { up: seconds ? 1.2 : eye.up }, visited ? {} : { aside: 0 }, to);
     goal.down = limit(goal.down, 0, 60);
-    goal.far = limit(goal.far, 13, 130);
+    goal.far = limit(goal.far, 13, 145);
     if (to.turn !== undefined && seconds) goal.turn = eye.turn + within(goal.turn, eye.turn);
     gliding = calm || !seconds ? null : { from: { ...eye }, t: 0, seconds };
     if (!gliding) Object.assign(eye, goal);
@@ -486,7 +486,11 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     aim, draw, eye, fit, fits, leave, settle, visit,
     /** How many real pixels one pixel of the Moon has. */
     pixel: () => low[2],
-    whole: () => ({ ...HOME }),
+    /** Everything. With many camps the front ones lie farther out, so it's seen from farther away. */
+    whole() {
+      const edge = Math.max(0, ...[...parts.values()].map(({ plan: { turn, far, r } }) => Math.cos(turn) * far + r));
+      return { ...HOME, far: HOME.far + Math.max(0, edge - 43) * 2.5 };
+    },
     /** Where a camp is, to look at it. */
     camp(id) {
       const part = parts.get(id);
