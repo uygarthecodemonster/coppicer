@@ -1,0 +1,336 @@
+// What everybody does all day. Who works stands at their tool, in the colony. Who waits naps somewhere. Who is done is free:
+// a walk, a chat, a jump, a look at the Earth, or up the ramp and home to the ship for a while, and back to the colony.
+import { Kit, SOLID, THREE, block, tube, white } from "./kit.js";
+import { polar, within } from "./camps.js";
+import { BASE, EDGE, FLOORS, FOOT, HIGH, LIFT, SIDE } from "./ship.js";
+
+const SPEED = 2.6,
+  RIDE = 3.4,
+  ROOM = 0.5,
+  STEPS = 700;
+const dice = (seed) => {
+  let n = seed * 7919 + 13;
+  return () => {
+    n = (n * 1664525 + 1013904223) >>> 0;
+    return n / 4294967296;
+  };
+};
+
+/**
+ * `people` have { step, team, seed, camp, place }; `solid` is a list of [x, z, radius] nobody walks through; `sights` are places
+ * worth a visit; `land(x, z)` is how high the ground is, and `front()` where you look from.
+ */
+export function days(scene, people, { solid, sights, land, front }) {
+  // Footprints stay where somebody walked, until newer ones take their place.
+  const prints = new THREE.InstancedMesh(white(block(1, 0.02, 1)), SOLID, STEPS),
+    mark = new THREE.Object3D(),
+    dust = new THREE.Color("#6f6d72");
+  let next = 0;
+  prints.frustumCulled = false;
+  prints.castShadow = false;
+  mark.scale.setScalar(0);
+  mark.updateMatrix();
+  for (let i = 0; i < STEPS; i += 1) {
+    prints.setMatrixAt(i, mark.matrix);
+    prints.setColorAt(i, dust);
+  }
+  scene.add(prints);
+  const stamp = ({ x, z, y, heading, side }) => {
+    mark.position.set(x + Math.cos(heading) * side * 0.18, y + 0.03, z - Math.sin(heading) * side * 0.18);
+    mark.rotation.set(0, heading, 0);
+    mark.scale.set(0.2, 1, 0.3);
+    mark.updateMatrix();
+    prints.setMatrixAt(next, mark.matrix);
+    next = (next + 1) % STEPS;
+    prints.instanceMatrix.needsUpdate = true;
+  };
+  // Everybody in the lift stands on a plate of their own.
+  const plates = new THREE.InstancedMesh(
+    new Kit()
+      .add(tube(1.25, 1.25, 0.16, 18), "#f0b945", [0, -0.08, 0])
+      .add(tube(1.05, 1.05, 0.06, 18), "#fff2b8", [0, 0.02, 0], { lit: 0.8 })
+      .shape(),
+    SOLID,
+    12,
+  );
+  plates.frustumCulled = false;
+  plates.castShadow = false;
+  scene.add(plates);
+
+  const free = (x, z) => solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && !(Math.abs(x) < 2.8 && z > 0 && z < FOOT + 1);
+  const alone = (one, [x, z], room = 1.6) => people.every((other) => other === one || !other.goal || Math.hypot(other.goal[0] - x, other.goal[1] - z) > room);
+  const near = (one, far) => {
+    const { x, z, r } = one.camp;
+    for (let i = 0; i < 16; i += 1) {
+      const a = one.dice() * 6.283,
+        d = Math.sqrt(one.dice()) * (r + far),
+        p = [x + Math.cos(a) * d, z + Math.sin(a) * d];
+      if (free(...p) && alone(one, p)) return p;
+    }
+    return [x + 1.2, z + 1.2];
+  };
+  /** In front of their tool, a bit to its left, so you see both. */
+  const desk = ({ place: { x, z, turn } }) => ({
+    goal: [x - 0.95 * Math.cos(turn) + 0.6 * Math.sin(turn), z + 0.95 * Math.sin(turn) + 0.6 * Math.cos(turn)],
+    face: turn + 0.75,
+  });
+  /** The emptiest place in front of their colony, where nobody can be overlooked. */
+  const open = (one) => {
+    let best = [0, 0],
+      most = -9;
+    for (let u = -1; u <= 1; u += 0.1)
+      for (let v = 0.2; v < 1.7; v += 0.1) {
+        const p = one.camp.at(u * one.camp.r, v * one.camp.r),
+          [gx, gz] = one.camp.at(u * one.camp.r, v * one.camp.r + 2.2),
+          room = Math.min(4, ...solid.map(([x, z, r]) => Math.min(Math.hypot(x - p[0], z - p[1]), Math.hypot(x - gx, z - gz)) - r)) - v * 0.5;
+        if (room > most) {
+          most = room;
+          best = p;
+        }
+      }
+    return best;
+  };
+  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, face2: undefined, way: null, ...more });
+
+  /** Up the ramp, into the lift and to a room: places in the air as [x, y, z]. */
+  const trip = (one) => {
+    const taken = people.filter((other) => other.way).map((other) => other.bed),
+      all = [...Array(FLOORS * 4)].map((_, i) => i).filter((i) => !taken.includes(i));
+    if (!all.length) return null;
+    const bed = all[Math.floor(one.dice() * all.length)],
+      floor = Math.floor(bed / 4),
+      s = bed % 2 ? 1 : -1,
+      y = BASE + floor * HIGH,
+      aside = (one.dice() - 0.5) * 0.9;
+    return {
+      bed,
+      way: [
+        [aside, 0, FOOT + 0.9],
+        [aside, 0, FOOT],
+        [aside, BASE, EDGE],
+        [0, BASE, LIFT],
+        [0, y, LIFT],
+        [s * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), y, LIFT + 0.35 + one.dice() * 0.5],
+      ],
+    };
+  };
+  function decide(one, t, first = false) {
+    const roll = one.dice(),
+      { state } = one.step;
+    one.mood = state;
+    if (state === "live") {
+      const { goal, face } = desk(one);
+      return go(one, goal, "work", 1e9, { face2: face });
+    }
+    if (state === "wrong") return go(one, desk(one).goal, "wrong", 1e9, { face2: "you" });
+    if (state === "ask") return go(one, (one.asks ??= open(one)), "ask", 1e9, { face2: "you" });
+    const home = roll < (state === "todo" ? 0.1 : first ? 0.2 : 0.09) && trip(one);
+    if (home)
+      return go(
+        one,
+        [home.way[0][0], home.way[0][2]],
+        state === "todo" ? "sleep" : ["stand", "dance", "sit", "wave", "sleep"][Math.floor(one.dice() * 5)],
+        9 + one.dice() * 14,
+        { face2: "you", ...home, leg: 0, back: false },
+      );
+    if (state === "todo") return go(one, near(one, -0.5), roll < 0.8 ? "sleep" : "sit", 25 + one.dice() * 40, { face2: "you" });
+    if (roll < 0.32) {
+      const others = people.filter((other) => other !== one && other.camp === one.camp && !other.way),
+        other = others[Math.floor(one.dice() * others.length)];
+      if (other) {
+        const a = one.dice() * 6.283,
+          p = [other.x + Math.cos(a) * 1.5, other.z + Math.sin(a) * 1.5];
+        if (free(...p) && alone(one, p, 1.3))
+          return go(one, p, one.dice() < 0.5 ? "wave" : "stand", 4 + one.dice() * 5, { face2: Math.atan2(other.x - p[0], other.z - p[1]) });
+      }
+    }
+    if (roll < 0.4 && !first) {
+      const [x, z, r] = sights[Math.floor(one.dice() * sights.length)],
+        a = one.dice() * 6.283,
+        p = [x + Math.cos(a) * (r + 1), z + Math.sin(a) * (r + 1)];
+      if (free(...p)) return go(one, p, "look", 5 + one.dice() * 5, { face2: Math.atan2(x - p[0], z - p[1]) });
+    }
+    if (roll < 0.5) {
+      const p = polar(one.camp.turn + (one.dice() - 0.5) * 0.7, one.camp.far + one.camp.r + 1 + one.dice() * 9);
+      if (free(...p)) return go(one, p, one.dice() < 0.6 ? "jump" : "look", 5 + one.dice() * 6, { face2: "you" });
+    }
+    return go(one, near(one, 2), ["stand", "jump", "wave", "look", "dance", "sit", "stand"][Math.floor(one.dice() * 7)], 4 + one.dice() * 9, { face2: "you" });
+  }
+  /** Puts somebody where they are going, without the way there. */
+  function arrive(one, until) {
+    if (one.way) {
+      one.leg = one.way.length;
+      one.back = false;
+      [one.x, one.y, one.z] = one.way.at(-1);
+    } else {
+      [one.x, one.z] = one.goal;
+      one.y = land(one.x, one.z);
+    }
+    one.until = until;
+    one.face = front();
+  }
+  /** Somebody new. Whoever `walks` comes out of the ship, and everybody else is simply there. */
+  function join(one, t, walks = false) {
+    Object.assign(one, { dice: dice(one.seed + 1), x: one.place.x, y: 0, z: one.place.z, face: front(), legs: 0, side: 1, way: null });
+    decide(one, t, true);
+    if (!walks) return arrive(one, t + one.dice() * 10);
+    if (one.way) {
+      one.way = null;
+      go(one, near(one, 1), "wave", 5, { face2: "you" });
+    }
+    [one.x, one.z] = [(one.dice() - 0.5) * 1.5, FOOT + 1.2];
+    one.until = null;
+  }
+  for (const one of people) join(one, 0);
+
+  /** One step over the ground, around everything that stands there. Says when they arrived. */
+  function walk(one, step) {
+    let dx = one.goal[0] - one.x,
+      dz = one.goal[1] - one.z;
+    const long = Math.hypot(dx, dz),
+      far = Math.min(long, SPEED * step * (one.carries ? 1.3 : 1));
+    if (long < 0.08) return true;
+    dx /= long;
+    dz /= long;
+    let x = one.x + dx * far,
+      z = one.z + dz * far;
+    for (const [ox, oz, r] of solid) {
+      const ex = x - ox,
+        ez = z - oz,
+        off = Math.hypot(ex, ez),
+        room = r + ROOM;
+      if (off > room || Math.hypot(one.goal[0] - ox, one.goal[1] - oz) < room) continue;
+      const nx = ex / (off || 1),
+        nz = ez / (off || 1),
+        side = dx * -nz + dz * nx >= 0 ? 1 : -1;
+      x = ox + nx * room - nz * side * far * 0.9;
+      z = oz + nz * room + nx * side * far * 0.9;
+    }
+    const moved = Math.hypot(x - one.x, z - one.z);
+    one.legs += moved;
+    one.heading = Math.atan2(x - one.x, z - one.z);
+    one.x = x;
+    one.z = z;
+    one.y = land(x, z);
+    one.slow = moved < far * 0.3 ? (one.slow ?? 0) + step : 0;
+    if (one.legs > 0.6) {
+      one.legs = 0;
+      one.side = -one.side;
+      stamp(one);
+    }
+    return one.slow > 1.5;
+  }
+  /** One step of the way in the ship, or back out. */
+  function climb(one, step) {
+    const [x, y, z] = one.way[one.leg],
+      dx = x - one.x,
+      dy = y - one.y,
+      dz = z - one.z,
+      long = Math.hypot(dx, dy, dz),
+      rides = Math.hypot(dx, dz) < 0.05,
+      far = Math.min(long, (rides ? RIDE : SPEED) * step);
+    one.rides = rides && long > 0.05;
+    if (long < 0.06) {
+      one.leg += one.back ? -1 : 1;
+      return one.leg < 0 || one.leg >= one.way.length;
+    }
+    one.x += (dx / long) * far;
+    one.y += (dy / long) * far;
+    one.z += (dz / long) * far;
+    if (!rides) one.heading = Math.atan2(dx, dz);
+    return false;
+  }
+  const goOut = (one) => {
+    one.back = true;
+    one.until = null;
+    one.leg = Math.min(one.leg, one.way.length - 1);
+  };
+
+  return {
+    join,
+    /** For whoever doesn't want to see things move: everybody is at once where they belong. */
+    jump(t) {
+      for (const one of people) {
+        if (one.mood !== one.step.state) {
+          one.way = null;
+          decide(one, t);
+        }
+        arrive(one, 1e9);
+      }
+    },
+    /** Somebody just got ready and brings a crate to whoever goes on with it. */
+    bring(one, other) {
+      if (one.way && one.leg > 0) [one.x, one.y, one.z] = [0, 0, FOOT + 1];
+      const { goal } = desk(other);
+      go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 2.5, { carries: true });
+      one.mood = one.step.state;
+      one.until = null;
+    },
+    /** Wakes everybody whose work changed. Who is in the ship comes out first. */
+    wake(t) {
+      for (const one of people)
+        if (one.mood !== one.step.state && !one.carries) {
+          if (one.way && one.leg > 0) goOut(one);
+          else {
+            decide(one, t);
+            one.until = null;
+          }
+        }
+    },
+    /** Makes room around somebody who is visited. */
+    clear(one) {
+      for (const other of people)
+        if (other !== one && !other.way && !other.carries && other.step.state !== "live" && Math.hypot(other.x - one.x, other.z - one.z) < 6) {
+          let p = near(other, 2);
+          for (let i = 0; i < 30 && Math.hypot(p[0] - one.x, p[1] - one.z) < 6.4; i += 1) p = near(other, 4);
+          go(other, p, other.step.state === "todo" ? "sit" : "stand", 14, { face2: Math.atan2(one.x - p[0], one.z - p[1]) });
+          other.until = null;
+        }
+    },
+    draw(t, step, crew, shown) {
+      plates.count = 0;
+      for (const one of people) {
+        // Somebody you talk to stops and looks at you, except at work and on the way.
+        const inside = one.way && one.leg > 0,
+          held = one.held && one.step.state !== "live" && one.step.state !== "ask" && (!one.way || one.leg >= one.way.length);
+        let act = held ? "wave" : one.act,
+          face = held ? front() : one.face2 === "you" ? front() + ((one.seed % 5) - 2) * 0.14 : (one.face2 ?? one.face);
+        one.rides = false;
+        if (!held && one.until == null) {
+          const there = inside ? climb(one, step) : walk(one, step);
+          act = one.rides ? "stand" : "walk";
+          face = one.rides ? front() : (one.heading ?? face);
+          if (there && one.way && !inside) {
+            one.leg = 1;
+            one.back = false;
+          } else if (there && one.way && one.back) {
+            one.way = null;
+            decide(one, t);
+          } else if (there) {
+            one.until = t + one.stay;
+            one.carries = false;
+          }
+        } else if (!held && t > one.until) {
+          one.until = null;
+          if (one.way) goOut(one);
+          else decide(one, t);
+        }
+        one.face += within(face, one.face) * Math.min(1, step * 9);
+        if (one.rides && plates.count < 12) {
+          mark.position.set(one.x, one.y, one.z);
+          mark.rotation.set(0, 0, 0);
+          mark.scale.setScalar(1);
+          mark.updateMatrix();
+          plates.setMatrixAt(plates.count, mark.matrix);
+          plates.count += 1;
+        }
+        if (shown(one)) {
+          one.who.pose(act, t, one);
+          crew.put(one.who);
+        }
+      }
+      plates.visible = plates.count > 0;
+      plates.instanceMatrix.needsUpdate = true;
+    },
+  };
+}

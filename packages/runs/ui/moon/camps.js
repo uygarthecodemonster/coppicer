@@ -1,0 +1,143 @@
+// Every workflow has a camp somewhere around the ship: a few tents, and the things its crew works with, standing
+// about as people leave them. Nobody has a fixed place.
+import { Kit, ROUND, THREE, bowl, hoop } from "./kit.js";
+import { DARK, DESKS, FOIL, GREY, LIGHT, MID, ORANGE, WARM, WHITE, flat, loose, tools } from "./desks.js";
+import { hash } from "./land.js";
+
+export const MIDDLE = 37;
+const round = (far) => ROUND * Math.sin(far / ROUND);
+/** A place on the map: how far around the ship, and how far from it. */
+export const polar = (turn, far) => [Math.sin(turn) * far, Math.cos(turn) * far];
+export const within = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** How much room a team gets. A team that still grows says how many it should have room for. */
+export const roomFor = ({ steps, room = steps.length }) => 2.4 * Math.sqrt(Math.max(room, steps.length, 2) + 2.4);
+
+/** Where the camps are. The first two are in front of the ship, the next ones go around it, left and right in turns. */
+export function plan(teams) {
+  let ring = MIDDLE,
+    left = -0.06,
+    right = 0.06;
+  const wide = (far) => teams.reduce((sum, team) => sum + (2 * (roomFor(team) + 3.3)) / round(far), 0.12);
+  while (wide(ring - 3) > 6.1) ring += 2;
+  return teams.map((team, nth) => {
+    const r = roomFor(team),
+      far = ring + [0, 1.5, -3, -2][nth % 4] + (r - 8) * 0.4,
+      half = (r + 3.3) / round(far),
+      turn = nth % 2 ? right + half : left - half;
+    if (nth % 2) right += half * 2;
+    else left -= half * 2;
+    const [x, z] = polar(turn, far),
+      c = Math.cos(turn),
+      s = Math.sin(turn);
+    /** From the camp's own view (aside, towards the front) to the map. */
+    const at = (u, v) => [x + u * c + v * s, z - u * s + v * c];
+    return { team, nth, turn, far, x, z, r, at, seats: new Map(), places: [] };
+  });
+}
+
+/** Gives everybody of a team a place for their tool. Whoever has one keeps it, and somebody new gets a free one. */
+export function seat(one) {
+  const { team, nth, turn, at, seats } = one,
+    begin = hash(nth, 81) * 6.283,
+    here = new Set(team.steps.map(({ id }) => id));
+  for (const id of seats.keys()) if (!here.has(id)) seats.delete(id);
+  const taken = new Set(seats.values());
+  let free = 0;
+  for (const { id } of team.steps)
+    if (!seats.has(id)) {
+      while (taken.has(free)) free += 1;
+      seats.set(id, free);
+      taken.add(free);
+    }
+  // Like the seeds of a sunflower, with a bit of disorder: always room to walk, never in rows. The middle stays free.
+  one.places = team.steps.map((step) => {
+    const i = seats.get(step.id),
+      n = i + 2.1,
+      a = begin + i * 2.39996,
+      d = 2.4 * Math.sqrt(n) + (hash(i, nth + 7) - 0.5) * 1.1,
+      [px, pz] = at(Math.cos(a) * d, Math.sin(a) * d);
+    return { step, x: px, z: pz, turn: turn + (hash(i, nth + 31) - 0.5) * 0.9 };
+  });
+  return one.places;
+}
+
+export function camp({ team, nth, turn, x, z, r, at, places }, scene) {
+  const all = new THREE.Group(),
+    kit = new Kit(),
+    { box, rod, dot } = tools(kit),
+    moves = new Map(),
+    solid = [];
+  scene.add(all);
+  for (const { step, x: px, z: pz, turn: by } of places) {
+    const own = new THREE.Group();
+    own.position.set(px, 0, pz);
+    own.rotation.y = by;
+    own.scale.setScalar(1.18);
+    all.add(own);
+    kit.from(px, 0, pz, by, 1.18);
+    moves.set(step.id, (DESKS[step.desk] ?? DESKS.server)(tools(kit), own));
+    solid.push([px + 0.45 * Math.cos(by) - 0.6 * Math.sin(by), pz - 0.45 * Math.sin(by) - 0.6 * Math.cos(by), 0.95]);
+  }
+  // The tent, with light inside, at the side of the ship.
+  for (const [u, v, tall, by] of [
+    [-r * 0.42, -r * 0.95, 2.2, 0.3],
+    [r * 0.62, -r * 0.92, 1.65, -0.35],
+    ...(r > 8.5 ? [[-r * 1.02, -r * 0.3, 1.6, 0.9]] : []),
+  ]) {
+    let more = 1,
+      [tx, tz] = at(u, v);
+    while (more < 1.6 && places.some((one) => Math.hypot(one.x - tx, one.z - tz) < tall + 1.9)) {
+      more += 0.04;
+      [tx, tz] = at(u * more, v * more);
+    }
+    kit.from(tx, 0, tz, turn + by);
+    kit.add(bowl(tall), team.colour, [0, 0, 0], { size: [1.15, 1, 1] });
+    for (const a of [-0.7, 0.7]) kit.add(hoop(tall * 1.01, 0.1, Math.PI), WHITE, [0, 0, 0], { turned: [0, a, 0], size: [1.12, 1, 1.05] });
+    kit.add(hoop(tall * 1.05, 0.14), DARK, [0, 0.08, 0], { turned: [flat, 0, 0], size: [1.15, 1, 1] });
+    box(1.05, 1.25, 0.5, DARK, 0, 0.6, tall * 0.86);
+    box(0.78, 1.05, 0.1, WARM, 0, 0.56, tall * 0.86 + 0.24, { lit: 1.4 });
+    rod(0.05, 0.05, 0.8, LIGHT, 0, tall + 0.3, 0);
+    dot(0.14, team.colour, 0, tall + 0.75, 0, { lit: 1.6 });
+    solid.push([tx, tz, tall + 0.2]);
+  }
+  // In the middle: a warm lamp to sit around, with a few crates.
+  kit.from(x, 0, z, turn);
+  rod(0.5, 0.62, 0.3, DARK, 0, 0.15, 0);
+  for (let i = 0; i < 3; i += 1) rod(0.06, 0.06, 0.9, MID, Math.cos(i * 2.1) * 0.35, 0.6, Math.sin(i * 2.1) * 0.35);
+  rod(0.42, 0.2, 0.22, GREY, 0, 1.08, 0);
+  const fire = loose(all, [x, 0.55, z], ({ dot }) => {
+    dot(0.28, "#ffb13d", 0, 0, 0, { lit: 2.2 });
+    dot(0.17, "#fff2b8", 0, 0.14, 0, { lit: 2.6 });
+  });
+  solid.push([x, z, 0.6]);
+  for (let i = 0; i < 5; i += 1) {
+    const a = hash(i, nth + 50) * 6.283,
+      [cx, cz] = at(Math.cos(a) * (r + 0.6), Math.sin(a) * (r + 0.4));
+    kit.from(cx, 0, cz, a);
+    if (i % 2) {
+      rod(0.36, 0.36, 0.85, i > 2 ? ORANGE : "#4a9bff", 0, 0.42, 0);
+      rod(0.37, 0.37, 0.12, LIGHT, 0, 0.5, 0);
+    } else {
+      box(0.8, 0.62, 0.7, FOIL, 0, 0.31, 0);
+      box(0.82, 0.14, 0.72, "#8f561b", 0, 0.34, 0);
+      if (i) box(0.55, 0.45, 0.5, LIGHT, 0.06, 0.84, 0, { turned: [0, 0.4, 0] });
+    }
+    solid.push([cx, cz, 0.5]);
+  }
+  kit.from();
+  all.add(kit.mesh());
+  let busy = new Set();
+  return {
+    group: all,
+    places,
+    solid,
+    /** Says whose tools are used now. */ work(ids) {
+      busy = new Set(ids);
+    },
+    moves(t) {
+      for (const [id, move] of moves) move(t, busy.has(id));
+      fire.scale.setScalar(1 + Math.sin(t * 5 + nth) * 0.1);
+    },
+  };
+}
