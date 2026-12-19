@@ -1,5 +1,7 @@
 // What everybody does all day. Who works stands at their tool, in the colony. Who waits naps somewhere. Who is done is free:
 // a walk, a chat, a jump, a look at the Earth, or up the lift and home to the ship for a while, and back to the colony.
+// While a team is at work, everybody in it is quick and the free ones carry crates. A team that rests sits around its lamp,
+// naps, and strolls.
 import { Kit, SOLID, THREE, block, tube, white } from "./kit.js";
 import { polar, within } from "./camps.js";
 import { BASE, DOWN, FLOORS, GATE, HIGH, LIFT, SIDE, aboard } from "./ship.js";
@@ -90,7 +92,7 @@ export function days(scene, people, { solid, sights, land, front }) {
       }
     return best;
   };
-  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, face2: undefined, way: null, ...more });
+  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, errand: null, face2: undefined, way: null, ...more });
 
   /** Up to the platform, along it, up in front of the rooms and into one: places in the air as [x, y, z]. */
   const trip = (one) => {
@@ -115,26 +117,49 @@ export function days(scene, people, { solid, sights, land, front }) {
       ].map(aboard),
     };
   };
+  const moodOf = ({ step, team }) => `${step.state} ${team.awake}`;
+  /** To the ship and back, with something to do there. */
+  const visitShip = (one, acts) => {
+    const home = trip(one);
+    return home && go(one, [home.way[0][0], home.way[0][2]], acts[Math.floor(one.dice() * acts.length)], 9 + one.dice() * 14, { face2: "you", ...home, leg: 0, back: false });
+  };
+  /** What somebody does while their team has nothing to do. */
+  function rest(one) {
+    const roll = one.dice(),
+      { x, z } = one.camp;
+    if (roll < 0.13 && visitShip(one, ["sleep", "sit", "sleep", "stand"])) return one;
+    for (let i = 0; i < 10 && roll < 0.55; i += 1) {
+      const a = one.dice() * 6.283,
+        d = 1.9 + one.dice() * 1.3,
+        p = [x + Math.cos(a) * d, z + Math.sin(a) * d];
+      if (free(...p) && alone(one, p, 1.15)) return go(one, p, "sit", 25 + one.dice() * 45, { face2: Math.atan2(x - p[0], z - p[1]) });
+    }
+    if (roll < 0.84) return go(one, near(one, -0.5), "sleep", 30 + one.dice() * 50, { face2: "you" });
+    return go(one, near(one, 1.5), one.dice() < 0.5 ? "look" : "stand", 9 + one.dice() * 14, { face2: "you" });
+  }
   function decide(one, t, first = false) {
     const roll = one.dice(),
-      { state } = one.step;
-    one.mood = state;
+      { state } = one.step,
+      { errand } = one;
+    one.mood = moodOf(one);
+    if (!one.team.awake) return rest(one);
     if (state === "live") {
       const { goal, face } = desk(one);
       return go(one, goal, "work", 1e9, { face2: face });
     }
     if (state === "wrong") return go(one, desk(one).goal, "wrong", 1e9, { face2: "you" });
     if (state === "ask") return go(one, (one.asks ??= open(one)), "ask", 1e9, { face2: "you" });
-    const home = roll < (state === "todo" ? 0.1 : first ? 0.2 : 0.09) && trip(one);
-    if (home)
-      return go(
-        one,
-        [home.way[0][0], home.way[0][2]],
-        state === "todo" ? "sleep" : ["stand", "dance", "sit", "wave", "sleep"][Math.floor(one.dice() * 5)],
-        9 + one.dice() * 14,
-        { face2: "you", ...home, leg: 0, back: false },
-      );
-    if (state === "todo") return go(one, near(one, -0.5), roll < 0.8 ? "sleep" : "sit", 25 + one.dice() * 40, { face2: "you" });
+    if (errand?.step.state === "live") {
+      const { goal } = desk(errand);
+      return go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 1.6, { carries: true });
+    }
+    if (roll < (state === "todo" ? 0.06 : first ? 0.2 : 0.07) && visitShip(one, ["stand", "dance", "sit", "wave"])) return one;
+    // Whoever's turn is still to come is ready for it.
+    if (state === "todo") return go(one, near(one, -0.5), ["stand", "look", "jump", "stand", "sit"][Math.floor(one.dice() * 5)], 6 + one.dice() * 12, { face2: "you" });
+    if (one.dice() < 0.45 && !first) {
+      const busy = people.filter((other) => other.camp === one.camp && other.step.state === "live");
+      if (busy.length) return go(one, one.camp.door, "stand", 0.6, { errand: busy[Math.floor(one.dice() * busy.length)] });
+    }
     if (roll < 0.32) {
       const others = people.filter((other) => other !== one && other.camp === one.camp && !other.way),
         other = others[Math.floor(one.dice() * others.length)];
@@ -189,7 +214,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     let dx = one.goal[0] - one.x,
       dz = one.goal[1] - one.z;
     const long = Math.hypot(dx, dz),
-      far = Math.min(long, SPEED * step * (one.carries ? 1.3 : 1));
+      far = Math.min(long, SPEED * step * (one.carries ? 1.3 : 1) * one.pace);
     if (long < 0.08) return true;
     dx /= long;
     dz /= long;
@@ -252,7 +277,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     /** For whoever doesn't want to see things move: everybody is at once where they belong. */
     jump(t) {
       for (const one of people) {
-        if (one.mood !== one.step.state) {
+        if (one.mood !== moodOf(one)) {
           one.way = null;
           decide(one, t);
         }
@@ -264,13 +289,13 @@ export function days(scene, people, { solid, sights, land, front }) {
       if (one.way && one.leg > 0) [one.x, one.y, one.z] = GATE;
       const { goal } = desk(other);
       go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 2.5, { carries: true });
-      one.mood = one.step.state;
+      one.mood = moodOf(one);
       one.until = null;
     },
     /** Wakes everybody whose work changed. Who is in the ship comes out first. */
     wake(t) {
       for (const one of people)
-        if (one.mood !== one.step.state && !one.carries) {
+        if (one.mood !== moodOf(one) && !one.carries) {
           if (one.way && one.leg > 0) goOut(one);
           else {
             decide(one, t);
@@ -297,6 +322,7 @@ export function days(scene, people, { solid, sights, land, front }) {
         let act = held ? "wave" : one.act,
           face = held ? front() : one.face2 === "you" ? front() + ((one.seed % 5) - 2) * 0.14 : (one.face2 ?? one.face);
         one.rides = false;
+        one.pace = one.team.awake ? 1.2 : 0.55;
         if (!held && one.until == null) {
           const there = inside ? climb(one, step) : walk(one, step);
           act = one.rides ? "stand" : "walk";

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { plan, seat } from "../ui/moon/camps.js";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { hub } from "../ui/moon/hub.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { FEET, GATE, TOP, WIDTH, aboard } from "../ui/moon/ship.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { deskOf, levelOf, neighbours, teamsOf, thingsOf } from "../ui/moon/teams.js";
@@ -32,6 +34,14 @@ describe("the camps on the Moon", () => {
     expect(of({ run: { id: "r1", state: "paused" } })).toMatchObject({ tone: "", sub: "Paused" });
     expect(of({ run: { id: "r1", state: "stopped" }, nodes: [step("a", { state: "stuck" })] })).toMatchObject({ tone: "", sub: "Stopped" });
     expect(of({ run: null, nodes: [step("a")] })).toMatchObject({ sub: "Starts by hand", home: "/w/news" });
+  });
+
+  it("knows which teams are at work and which ones rest", () => {
+    const rest = (state: string | null) => (teamsOf(home({ workflows: [line("news", { run: state && { id: "r1", state } })] })) as { awake: boolean }[])[0]!.awake;
+    expect(["working", "asking", "stuck"].map(rest)).toEqual([true, true, true]);
+    expect([null, "paused", "pausing", "done", "failed", "stopped"].map(rest)).toEqual([false, false, false, false, false, false]);
+    const claude = { sessions: [session("1", "working"), session("2", "rest")] };
+    expect((teamsOf(home({ workflows: [], claude }), null, { kept: ["2"] }) as { awake: boolean }[]).map(({ awake }) => awake)).toEqual([false, true]);
   });
 
   it("shows the run on the screen as it was, also an older one", () => {
@@ -73,6 +83,39 @@ describe("the camps on the Moon", () => {
     const after = where();
     expect([after.a, after.c]).toEqual([before.a, before.c]);
     expect(after.d).toBe(before.b);
+  });
+});
+
+describe("the hub of a colony", () => {
+  const of = (more: object = {}): string => {
+    const lines = [line("news", more), line("post")];
+    const [team] = teamsOf(home({ workflows: lines }));
+    return (hub(team, lines[0], (id: string) => `Team ${id}`) as { text: string }).text;
+  };
+  const tools = (text: string) => [...text.matchAll(/data-tool="(\w+)"/g)].map(([, what]) => what);
+  const run = (state: string, more: object = {}) => ({ id: "r1", workflow: "news", state, startedAt: "2026-01-05T08:00:00Z", endedAt: null, tokens: 1200, ...more });
+
+  it("has the buttons that fit what the team does now", () => {
+    expect(tools(of())).toEqual(["start", "workshop"]);
+    expect(tools(of({ run: run("working") }))).toEqual(["pause", "stop", "telescope", "workshop"]);
+    expect(tools(of({ run: run("paused") }))).toEqual(["start", "stop", "telescope", "workshop"]);
+    expect(tools(of({ run: run("stuck") }))).toEqual(["stop", "telescope", "workshop"]);
+    expect(tools(of({ run: run("done", { endedAt: "2026-01-05T08:10:00Z" }) }))).toEqual(["start", "telescope", "workshop"]);
+  });
+
+  it("says when it starts, and lets the operator change that", () => {
+    expect(of({ after: "post" })).toContain("When Team post is done");
+    expect(of({ at: "07:15" })).toContain('value="07:15"');
+    expect(of({ at: "07:15" })).toContain("No fixed time");
+    expect(of()).not.toContain("No fixed time");
+    expect(of({ on: false })).toContain("Switch it on");
+  });
+
+  it("leads to everybody in it and to its earlier runs", () => {
+    const text = of({ run: run("asking"), nodes: [step("a", { state: "working", asking: true }), step("b")], history: [run("asking"), run("done", { id: "r0" })] });
+    for (const path of ["/r/r1/a", "/r/r1/b", "/r/r0"]) expect(text).toContain(`href="${path}"`);
+    expect(text).toContain("a needs you");
+    expect(of({ name: "<b>x" })).toContain("&lt;b&gt;x");
   });
 });
 

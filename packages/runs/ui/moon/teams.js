@@ -46,7 +46,7 @@ export const stateOf = (step, run) => STATES[unitState(step, run).kind] ?? "todo
 const cut = (text, most = 36) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 const doing = (step) => step.ask?.question ?? step.now ?? (step.state === "stuck" ? step.reason : null) ?? "";
 
-const personOf = (step, run) => ({ id: step.id, title: step.title, desk: deskOf(step), code: step.by === "code", state: stateOf(step, run), needs: step.needs ?? [], says: cut(doing(step)), map: step.map });
+const personOf = (step, run) => ({ id: step.id, title: step.title, role: step.role, desk: deskOf(step), code: step.by === "code", state: stateOf(step, run), needs: step.needs ?? [], says: cut(doing(step)), map: step.map });
 
 /** Workflows in an order that stays the same: one that goes on with the result of another one is its neighbour. */
 export function neighbours(workflows) {
@@ -61,6 +61,9 @@ function crowd(steps, run) {
   const sorted = rest.toSorted((a, b) => (order[stateOf(a, run)] ?? 2) - (order[stateOf(b, run)] ?? 2) || String(b.startedAt).localeCompare(String(a.startedAt)));
   return lead ? [lead, ...sorted.slice(0, CROWD - 1)] : [];
 }
+
+/** Whether a team is at work at all. On the Moon, a colony that is moves in another way than one that rests. */
+const awake = (run) => Boolean(run && isOpen(run) && !["paused", "pausing"].includes(run.state));
 
 function lineOf(steps, run, rest) {
   if (run && !isOpen(run)) return { tone: "", sub: rest };
@@ -87,7 +90,7 @@ export function teamsOf(home, view, { show = "all", kept = [] } = {}) {
     const last = workflow.run && !isOpen(workflow.run) && workflow.run.state !== "done" ? { failed: "Ended without a result", stopped: "Stopped" }[workflow.run.state] : null;
     return {
       id: workflow.id, name: workflow.name, colour: COLOURS[nth % COLOURS.length], steps, path, home: path ?? `/w/${workflow.id}`, workflow: workflow.id,
-      run: run ?? workflow.run, tools: ["console", "telescope", "workshop"], ...lineOf(steps, run ?? workflow.run, last ?? nextLine(workflow, name)),
+      run: run ?? workflow.run, awake: awake(run ?? workflow.run), tools: ["console", "telescope", "workshop"], ...lineOf(steps, run ?? workflow.run, last ?? nextLine(workflow, name)),
     };
   });
   if (show === "own") return own;
@@ -103,7 +106,7 @@ export function teamsOf(home, view, { show = "all", kept = [] } = {}) {
     const all = run?.steps ?? session.live?.nodes ?? [];
     const steps = crowd(all.length > 0 ? all : [{ id: "lead", title: "Claude", role: "", by: "agent", needs: [], state: "ok" }], run).map((step) => personOf(step, run));
     const line = lineOf(steps, null, "Claude Code, rests");
-    return { id: `c/${id}`, session: id, name: cut(session.name, 34), colour: WATCHED, room: CROWD, steps, path: run ? (run.path ?? `/c/${id}`) : session.path, home: session.path, run: null, tools: ["telescope"], ...line, ...(session.state === "asking" ? { tone: "ask", sub: "Claude asks you" } : {}) };
+    return { id: `c/${id}`, session: id, name: cut(session.name, 34), colour: WATCHED, room: CROWD, steps, path: run ? (run.path ?? `/c/${id}`) : session.path, home: session.path, run: null, awake: session.state === "working" || session.state === "asking", tools: ["telescope"], ...line, ...(session.state === "asking" ? { tone: "ask", sub: "Claude asks you" } : {}) };
   });
   return show === "claude" ? watched : [...own, ...watched];
 }

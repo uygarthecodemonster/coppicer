@@ -128,9 +128,14 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     }
     seat(one);
     const made = camp(one, scene);
+    // In front of the first dome, where crates are picked up.
+    const [{ x: hx, z: hz, tall }] = made.domes;
+    const off = (tall + 1.3) / Math.hypot(one.x - hx, one.z - hz);
+    one.door = [hx + (one.x - hx) * off, hz + (one.z - hz) * off];
     const tools = [];
     const places = one.places.map(({ step, x, z, turn }) => ({ x: x + 0.4 * Math.cos(turn), y: 0.7, z: z - 0.4 * Math.sin(turn), r: 1.1, desk: true, thing: { team: team.id, step: step.id } }));
     made.group.add(...team.tools.map((what) => put(one, what, tools, places)));
+    for (const dome of made.domes) places.push({ x: dome.x, y: dome.tall * 0.5, z: dome.z, r: dome.tall * 1.15, thing: { team: team.id, hub: true } });
     parts.set(team.id, { ...made, plan: one, tools, spots: places, near: true });
     solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
 
@@ -192,8 +197,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     if (calm) living.jump(t);
     else living.wake(t);
     for (const part of parts.values()) {
-      const { steps } = part.plan.team;
-      part.work(steps.filter(({ state }) => state === "live").map(({ id }) => id));
+      const { steps, awake } = part.plan.team;
+      part.work(steps.filter(({ state }) => state === "live").map(({ id }) => id), awake);
     }
     fresh = true;
   }
@@ -201,6 +206,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   // ---- somebody you visit: what you can do with them stands around them
 
   let visited = null;
+  /** How many pixels at the right the panel about them needs. */
+  let needed = 0;
   let offers = [];
 
   /** From where somebody is seen best: the place for a few things in front of them where the least is in the way. */
@@ -231,11 +238,12 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     fresh = true;
   }
 
-  /** Goes to somebody and stays with them, wherever they walk. `wanted` names what stands around them. */
-  function visit(team, step, wanted = []) {
+  /** Goes to somebody and stays with them, wherever they walk. `wanted` names what stands around them, and `room` is the same as for a camp. */
+  function visit(team, step, wanted = [], room = 0) {
     const one = people.find((person) => person.team.id === team && person.step.id === step);
     if (!one) return leave();
     const stays = one === visited;
+    needed = room;
     if (stays && offers.map(({ what }) => what).join() === wanted.join()) return undefined;
     leave();
     visited = one;
@@ -254,7 +262,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       scene.add(thing.group);
       return { what, nth, thing, row, since: t, x: 0, z: 0 };
     });
-    return aim({ turn: row.turn, far: stays ? goal.far : 17.5 });
+    return aim({ turn: row.turn, far: stays ? goal.far : Math.min(22.5, 17.5 * (1 + (0.3 * room) / Math.max(1, host.clientWidth - room))) });
   }
 
   // ---- the camera goes around the ship: you turn the Moon, go nearer, and press things
@@ -400,11 +408,11 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     dirty = true;
   }
 
-  /** Whoever is visited stands left of the middle, so that there is room for the screen. */
+  /** Whoever is visited stands in the middle of what the panel leaves free. */
   function follow(step) {
     const [c, s] = [Math.cos(eye.turn), Math.sin(eye.turn)];
     const [u, v] = [visited.x * c - visited.z * s, visited.x * s + visited.z * c];
-    Object.assign(goal, { down: v + 0.7, aside: u + 3.1 });
+    Object.assign(goal, { down: v + 0.7, aside: u + (needed / 2) * (goal.far / dots()) + 0.4 });
     if (!gliding) {
       const k = calm ? 1 : Math.min(1, step * 4);
       for (const key of ["down", "aside"]) {
@@ -491,15 +499,19 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       return { ...HOME, far: HOME.far + Math.max(0, edge - 43) * 2.5 };
     },
     /** Where a camp is, to look at it. */
-    camp(id) {
+    /** `room` is how many pixels of the window are needed for something else, on the right. */
+    camp(id, room = 0) {
       const part = parts.get(id);
-      return part && { turn: part.plan.turn, down: part.plan.far + 0.6, far: part.plan.r * 2.4 + 14 };
+      if (!part) return undefined;
+      const far = (part.plan.r * 2.4 + 14) * (1 + (0.7 * room) / Math.max(1, host.clientWidth - room));
+      return { turn: part.plan.turn, down: part.plan.far + 0.6, far, aside: (room / 2) * (far / dots()) };
     },
     /** Where everything that has a name is on the screen. */
     places() {
       const [c, s] = [Math.cos(eye.turn), Math.sin(eye.turn)];
       const camps = [...parts].flatMap(([team, part]) => [
         { team, ...around(part.plan) },
+        { team, hub: true, ...sign(part.domes[0].x, part.domes[0].tall + 0.5, part.domes[0].z) },
         ...part.tools.flatMap(({ what, x, z, a }) => (what === "console"
           ? CAPS.map((tool, i) => ({ team, tool, ...sign(x + Math.cos(a) * (i - 1) * 1.1, 1.15, z - Math.sin(a) * (i - 1) * 1.1) }))
           : [{ team, tool: what, ...sign(x, PLACES[what].sign * 1.2, z) }])),
@@ -508,6 +520,22 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       const near = things.map(({ id, what, x, z, size }) => ({ thing: id, ...sign(x, (PLACES[what].sign || 2.2) * size, z) }));
       const offered = offers.map((one, i) => ({ offer: i, ...sign(one.x + s * 1.3, 0.1, one.z + c * 1.3), shown: true }));
       return [...camps, ...crowd, ...near, ...offered, { thing: "ship", ...sign(WIDTH * 0.95 * c, TOP * 0.72, -WIDTH * 0.95 * s) }];
+    },
+    /** The way that work takes now, through the air: from whoever is done, or from the hub, to whoever goes on with it. */
+    flows() {
+      return [...parts].flatMap(([team, { near, domes, plan: { team: { steps }, places } }]) => {
+        if (!near) return [];
+        const at = new Map(places.map((place) => [place.step.id, place]));
+        return steps.filter(({ id, state }) => state === "live" && at.has(id)).slice(0, 6).flatMap(({ id, needs }) => {
+          const from = needs.filter((need) => at.has(need)).slice(0, 3).map((need) => [at.get(need), 1.5]);
+          return (from.length > 0 ? from : [[domes[0], domes[0].tall + 0.75]]).map(([a, high]) => {
+            const b = at.get(id);
+            const arch = 0.9 + Math.hypot(a.x - b.x, a.z - b.z) * 0.26;
+            const points = Array.from({ length: 15 }, (_, i) => sign(a.x + ((b.x - a.x) * i) / 14, high + ((1.5 - high) * i) / 14 + Math.sin((i / 14) * Math.PI) * arch, a.z + ((b.z - a.z) * i) / 14));
+            return points.every(({ shown }) => shown) ? { team, points: points.map(({ x, y }) => [x, y]) } : null;
+          });
+        }).filter(Boolean);
+      });
     },
     /** Which way somebody has to turn to see a camp, if it isn't in front: -1 is left, 1 is right, and 0 is in front. */
     side(id) {

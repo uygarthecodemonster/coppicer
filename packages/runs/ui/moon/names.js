@@ -110,9 +110,11 @@ export function names(host, { pressed, pointed, calm = false }) {
   }
 
   /** A line that glows. The glow adds light, and the line itself covers what is behind it, so that it shows on the grey ground too. */
-  function neon(points, colour, { strength = 1, thick = 1.8 } = {}) {
+  function neon(points, colour, { strength = 1, thick = 1.8, dash = null, from = 0 } = {}) {
     if (points.length < 2) return;
     pen.strokeStyle = colour;
+    if (dash) pen.setLineDash(dash);
+    pen.lineDashOffset = -from;
     for (const [wide, alpha, how] of [[6.5, 0.06, "lighter"], [3.6, 0.12, "lighter"], [1.9, 0.3, "source-over"], [1, 1, "source-over"]]) {
       pen.globalCompositeOperation = how;
       pen.lineWidth = wide * thick;
@@ -122,14 +124,35 @@ export function names(host, { pressed, pointed, calm = false }) {
       pen.stroke();
     }
     pen.globalCompositeOperation = "source-over";
+    if (dash) pen.setLineDash([]);
+  }
+
+  /** Work on its way to somebody: a faint line with small square lights that run along it. */
+  function stream({ points, colour }, t, dot) {
+    const long = length(points);
+    if (long < dot * 6) return;
+    neon(points, colour, { strength: 0.4, thick: 1.5 });
+    if (calm) return;
+    const many = Math.max(2, Math.min(6, Math.round(long / 70)));
+    for (let i = 0; i < many; i += 1) {
+      const [[x, y] = []] = part(points, ((t * 0.42 + i / many) % 1) * long, long);
+      if (x === undefined) continue;
+      for (const [size, alpha, fill] of [[4, 0.16, colour], [2.4, 0.5, colour], [1.2, 1, "#ffffff"]]) {
+        pen.globalAlpha = alpha;
+        pen.fillStyle = fill;
+        pen.fillRect(x - (size * dot) / 2, y - (size * dot) / 2, size * dot, size * dot);
+      }
+    }
   }
 
   /**
    * `items` are { key, kind, text, sub, colour, tone, thing, x, y, ring, rank, live, lit, pinned }, in pixels of the page. `ring` goes
    * around a camp and begins where its line touches it, and `sky`
-   * is how far from the top the names of the teams begin. `link` is one more line: { points, colour }. Every name that isn't in the list goes away.
+   * is how far from the top the names of the teams begin. `awake` says that a team is at work. `link` is one more line:
+   * { points, colour }, and `flows` are more of them, for work on its way. `dot` is how big its lights are. Every name that
+   * isn't in the list goes away.
    */
-  function draw(items, { w, h, t, step, sky = 26, link = null }) {
+  function draw(items, { w, h, t, step, sky = 26, link = null, flows = [], dot = 3 }) {
     const dense = window.devicePixelRatio || 1;
     if (sheet.width !== Math.round(w * dense) || sheet.height !== Math.round(h * dense)) {
       Object.assign(sheet, { width: Math.round(w * dense), height: Math.round(h * dense) });
@@ -164,11 +187,19 @@ export function names(host, { pressed, pointed, calm = false }) {
     linked = link ? Math.min(1, linked + step * 2.2) : 0;
     if (link) neon(part(link.points, 0, length(link.points) * (calm ? 1 : linked)), link.colour, { strength: 0.85, thick: 2.4 });
 
-    // The rings lie under everything else. The light of a team at work runs around its ring, and then up to its name.
-    for (const { ring, colour, lit, one, pinned: here } of items) if (ring) neon(part(ring, 0, length(ring) * (calm || here ? 1 : Math.min(1, one.grown * 1.6))), colour, { strength: lit ? 0.95 : 0.6, thick: 3 });
+    // The rings lie under everything else. Around a team at work the light flows, and then it runs up to its name. The ring
+    // of a team that rests is faint and breathes slowly.
+    for (const { ring, colour, lit, one, pinned: here, awake } of items) {
+      if (!ring) continue;
+      const line = part(ring, 0, length(ring) * (calm || here ? 1 : Math.min(1, one.grown * 1.6)));
+      const rests = 0.3 + (calm ? 0 : Math.sin(t * 0.9 + one.size[0]) * 0.07);
+      neon(line, colour, { strength: lit ? 0.95 : awake ? 0.45 : rests, thick: awake ? 3 : 2.2 });
+      if (awake) neon(line, colour, { strength: 1, thick: 3.4, dash: [dot * 9, dot * 13], from: calm ? 0 : t * dot * 22 });
+    }
+    for (const flow of flows) stream(flow, t, dot);
 
     const shown = new Set();
-    for (const { key, kind, one, box, line, ring = [], colour, live, lit } of items) {
+    for (const { key, kind, one, box, line, ring = [], colour, live, lit, awake } of items) {
       if (!box) continue;
       shown.add(key);
       one.grown = calm ? 1 : Math.min(1, one.grown + step * (kind === "team" ? 1.6 : 4));
@@ -185,7 +216,7 @@ export function names(host, { pressed, pointed, calm = false }) {
       const [dx, dy] = [one.at[0] - to[0], one.at[1] - to[1]];
       const path = line.map(([px, py], i) => (i === 0 ? [px, py] : [px + dx, py + dy]));
       const long = length(path);
-      neon(part(path, 0, long * one.grown), colour, kind === "team" ? { strength: lit ? 1 : 0.75, thick: 3 } : { strength: lit ? 1 : 0.75 });
+      neon(part(path, 0, long * one.grown), colour, kind === "team" ? { strength: lit ? 1 : awake ? 0.85 : 0.5, thick: awake ? 3 : 2.4 } : { strength: lit ? 1 : 0.75 });
       if (live && !calm && one.grown === 1) {
         const round = length(ring);
         const at = (t * 230) % (round + long + 200);

@@ -1,10 +1,11 @@
 // Every workflow has a camp somewhere around the ship: a few tents, and the things its crew works with, standing
 // about as people leave them. Nobody has a fixed place.
-import { Kit, ROUND, THREE, bowl, hoop } from "./kit.js";
+import { Kit, ROUND, THREE, ball, block, bowl, hoop, lamp, tint, white } from "./kit.js";
 import { DARK, DESKS, FOIL, GREY, LIGHT, MID, ORANGE, WARM, WHITE, flat, loose, tools } from "./desks.js";
 import { hash } from "./land.js";
 
 export const MIDDLE = 37;
+const MOTES = 12;
 const round = (far) => ROUND * Math.sin(far / ROUND);
 /** A place on the map: how far around the ship, and how far from it. */
 export const polar = (turn, far) => [Math.sin(turn) * far, Math.cos(turn) * far];
@@ -65,8 +66,11 @@ export function seat(one) {
 export function camp({ team, nth, turn, x, z, r, at, places }, scene) {
   const all = new THREE.Group(),
     kit = new Kit(),
-    { box, rod, dot } = tools(kit),
+    [windows, beacons] = [new Kit(), new Kit()],
+    [glow, beacon] = [lamp(WARM), lamp(team.colour)],
+    { box, rod } = tools(kit),
     moves = new Map(),
+    domes = [],
     solid = [];
   scene.add(all);
   for (const { step, x: px, z: pz, turn: by } of places) {
@@ -96,10 +100,11 @@ export function camp({ team, nth, turn, x, z, r, at, places }, scene) {
     for (const a of [-0.7, 0.7]) kit.add(hoop(tall * 1.01, 0.1, Math.PI), WHITE, [0, 0, 0], { turned: [0, a, 0], size: [1.12, 1, 1.05] });
     kit.add(hoop(tall * 1.05, 0.14), DARK, [0, 0.08, 0], { turned: [flat, 0, 0], size: [1.15, 1, 1] });
     box(1.05, 1.25, 0.5, DARK, 0, 0.6, tall * 0.86);
-    box(0.78, 1.05, 0.1, WARM, 0, 0.56, tall * 0.86 + 0.24, { lit: 1.4 });
+    windows.from(tx, 0, tz, turn + by).add(block(0.78, 1.05, 0.1), WARM, [0, 0.56, tall * 0.86 + 0.24]);
     rod(0.05, 0.05, 0.8, LIGHT, 0, tall + 0.3, 0);
-    dot(0.14, team.colour, 0, tall + 0.75, 0, { lit: 1.6 });
+    beacons.from(tx, 0, tz).add(ball(0.17, 8), WHITE, [0, tall + 0.75, 0]);
     solid.push([tx, tz, tall + 0.2]);
+    domes.push({ x: tx, z: tz, tall });
   }
   // In the middle: a warm lamp to sit around, with a few crates.
   kit.from(x, 0, z, turn);
@@ -126,18 +131,42 @@ export function camp({ team, nth, turn, x, z, r, at, places }, scene) {
     solid.push([cx, cz, 0.5]);
   }
   kit.from();
-  all.add(kit.mesh());
-  let busy = new Set();
+  all.add(kit.mesh(), new THREE.Mesh(windows.shape(), glow), new THREE.Mesh(beacons.shape(), beacon));
+  // Light rises from the domes while the team is at work.
+  const motes = new THREE.InstancedMesh(white(block(0.2, 0.2, 0.2)), beacon, MOTES),
+    mote = new THREE.Object3D();
+  all.add(motes);
+  let busy = new Set(),
+    awake = false;
   return {
     group: all,
     places,
+    domes,
     solid,
-    /** Says whose tools are used now. */ work(ids) {
+    /** Says whose tools are used now, and whether the team is at work at all. */
+    work(ids, works) {
       busy = new Set(ids);
+      awake = works;
+      motes.visible = works;
     },
     moves(t) {
       for (const [id, move] of moves) move(t, busy.has(id));
-      fire.scale.setScalar(1 + Math.sin(t * 5 + nth) * 0.1);
+      // At rest there is only an ember, dark windows, and a beacon that blinks now and then.
+      fire.scale.setScalar(awake ? 1.2 + Math.sin(t * 9 + nth) * 0.16 : 0.6 + Math.sin(t * 1.4 + nth) * 0.06);
+      tint(glow, WARM, awake ? 1.5 + Math.sin(t * 3.2 + nth) * 0.4 : 0.1);
+      tint(beacon, team.colour, awake ? 1.5 + Math.sin(t * 7 + nth) * 0.9 : Math.sin(t * 0.9 + nth) > 0.93 ? 1.4 : 0.35);
+      if (!awake) return;
+      for (let i = 0; i < MOTES; i += 1) {
+        const dome = domes[i % domes.length],
+          u = (t * 0.28 + i / MOTES + nth * 0.13) % 1,
+          a = i * 2.4 + t * 0.9;
+        mote.position.set(dome.x + Math.cos(a) * (0.35 + u * 0.8), dome.tall + 0.5 + u * 4.6, dome.z + Math.sin(a) * (0.35 + u * 0.8));
+        mote.rotation.y = a;
+        mote.scale.setScalar(Math.sin(u * Math.PI));
+        mote.updateMatrix();
+        motes.setMatrixAt(i, mote.matrix);
+      }
+      motes.instanceMatrix.needsUpdate = true;
     },
   };
 }

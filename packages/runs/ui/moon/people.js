@@ -145,7 +145,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
   return {
     group,
     slots,
-    pose(act, t, { x, y, z, face, carries = false, lift = 0 }) {
+    pose(act, t, { x, y, z, face, carries = false, lift = 0, pace = 1 }) {
       const at = t + seed * 2.3;
       let blink = Math.sin(at * 1.1) > 0.985;
       body.position.set(0, 0, 0);
@@ -161,7 +161,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       for (const one of sparks) one.visible = act === "work";
       alarm.copy(act === "ask" ? AMBER : CORAL);
       if (act === "walk") {
-        const beat = Math.sin(at * 8.5);
+        const beat = Math.sin(at * 8.5 * pace);
         if (!code) {
           body.position.y = Math.abs(beat) * 0.2;
           body.rotation.z = beat * 0.09;

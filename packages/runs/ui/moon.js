@@ -1,6 +1,7 @@
 // Coppicer as a place: a camp on the Moon for every workflow, with everybody who works there. The page stays the same one as
 // with the flat map. Here it is only shown differently: its panels float in space, and things on the Moon press its buttons.
 import { html, put } from "./html.js";
+import { hub } from "./moon/hub.js";
 import { names } from "./moon/names.js";
 import { goodNews, teamsOf, thingsOf } from "./moon/teams.js";
 import { world } from "./moon/world.js";
@@ -16,6 +17,9 @@ const PANELS = ".side:not(.everyone), .sheet, .rail, .teams, .day, .time, .every
 const TONES = { ask: "#ffb13d", wrong: "#ff7a5c" };
 /** Nearer than this, somebody is visited. Farther than that, the whole Moon is in view. */
 const [CLOSE, FAR] = [24, 64];
+
+/** What says which thing is meant. */
+const KEYS = ["team", "step", "tool", "hub", "thing", "offer"];
 
 const campOf = (path, teams) => {
   const [area, id] = path.split("/").filter(Boolean);
@@ -51,16 +55,30 @@ export function moon(page, { act, go, tell, flat }) {
   let t = 0;
 
   const teamBy = (id) => teams.find((team) => team.id === id);
-  const same = (a, b) => Boolean(a && b) && ["team", "step", "tool", "thing", "offer"].every((key) => a[key] === b[key]);
+  const same = (a, b) => Boolean(a && b) && KEYS.every((key) => a[key] === b[key]);
+
+  const lineOf = (team) => home.workflows.find(({ id }) => id === team.workflow);
+
+  /** Writes the panel of the colony again, with what is true now. */
+  function tellHub() {
+    const team = teamBy(at.camp);
+    if (!team?.workflow) return open("");
+    return put(card, hub(team, lineOf(team), (id) => home.workflows.find((one) => one.id === id)?.name ?? id));
+  }
 
   function open(next) {
+    const last = part;
     part = next === part ? "" : next;
     document.body.dataset.open = part;
+    if (part !== last) card.replaceChildren();
+    if (part === "hub") tellHub();
     if (part === "level") {
       const { level, part: done, lines } = goodNews(home);
       put(card, html`<h2>Level ${level}</h2><progress value="${done}" max="1"></progress>${lines.map((line) => html`<p>${line}</p>`)}`);
     }
     settlePanel();
+    // The colony moves aside for its panel, and back again.
+    if ((part === "hub" || last === "hub") && at.camp && !at.step) made.aim(made.camp(at.camp, part === "hub" ? taken() : 0));
   }
 
   /** One step back: out of a panel, then away from somebody, then out of the camp. */
@@ -108,21 +126,30 @@ export function moon(page, { act, go, tell, flat }) {
       return open(thing.thing);
     }
     const team = teamBy(thing.team);
-    if (thing.tool) return tools[thing.tool](team, home.workflows.find(({ id }) => id === team.workflow));
+    if (thing.tool) return tools[thing.tool](team, lineOf(team));
+    if (!thing.step) {
+      const there = team.id === at.camp && !at.step;
+      if (!there) await go(team.id === at.camp && team.path ? team.path : team.home);
+      if (team.workflow) return there || part !== "hub" ? open("hub") : undefined;
+      return there ? open("everyone") : undefined;
+    }
     if (team.id !== at.camp) return go(team.home);
-    if (!thing.step) return open("everyone");
     const step = team.steps.find(({ id }) => id === thing.step);
     if (step.map) return go(step.map);
     return team.path ? go(`${team.path}/${step.id}`) : tell(`${team.name} hasn't run yet, so ${step.title} has nothing to show.`);
   }
   shut.addEventListener("click", back);
+  card.addEventListener("click", ({ target }) => {
+    const [team, what] = [teamBy(at.camp), target.closest("[data-tool]")?.dataset.tool];
+    if (team && what) tools[what](team, lineOf(team));
+  });
 
   const floating = names(host, { pressed: press, pointed: (thing) => (named = thing), calm: still.matches });
 
   // ---- what is written where, for every picture
 
   function nameOfTeam(team, x, y, { far, lit, shown, ring }) {
-    const item = { key: team.id, kind: "team", text: team.name, sub: team.sub, colour: team.colour, tone: team.tone, live: team.tone === "live", thing: { team: team.id }, x, y, lit, ring };
+    const item = { key: team.id, kind: "team", text: team.name, sub: team.sub, colour: team.colour, tone: team.tone || (team.awake ? "" : "idle"), live: team.tone === "live", awake: team.awake, thing: { team: team.id }, x, y, lit, ring };
     if (!far) return team.id === at.camp ? { ...item, pinned: [28, 24] } : lit && shown ? { ...item, pinned: [x + 14, y - 60] } : null;
     return item;
   }
@@ -158,7 +185,7 @@ export function moon(page, { act, go, tell, flat }) {
     for (const place of made.places()) {
       const { x, y, shown } = place;
       const inside = x > 0 && x < w && y > 0 && y < h;
-      const thing = Object.fromEntries(["team", "step", "tool", "thing", "offer"].filter((key) => place[key] !== undefined).map((key) => [key, place[key]]));
+      const thing = Object.fromEntries(KEYS.filter((key) => place[key] !== undefined).map((key) => [key, place[key]]));
       const lit = same(pointed, thing);
       const team = place.team && teamBy(place.team);
       if (place.offer !== undefined) {
@@ -166,6 +193,8 @@ export function moon(page, { act, go, tell, flat }) {
       } else if (place.thing) {
         const one = things.find(({ id }) => id === place.thing);
         if (!close && shown && inside && one?.label) items.push({ key: `:${one.id}`, kind: "thing", text: one.label, colour: one.tone ? "#ffb13d" : "#9fc4ff", tone: one.tone ?? "", thing, x, y, lit, must: far, rank: one.tone ? 1 : 3 });
+      } else if (place.hub) {
+        if (!far && !close && shown && inside && place.team === at.camp) items.push({ key: `${place.team}:hub`, kind: "tool", text: team.workflow ? "Hub" : "Everyone", colour: team.colour, thing, x, y, lit, rank: 1 });
       } else if (place.tool) {
         const word = wordFor(place.tool, team);
         if (!close && shown && inside && place.team === at.camp && word) items.push({ key: `${place.team}:${place.tool}`, kind: "tool", text: word, colour: "#9fc4ff", thing, x, y, lit, rank: 2 });
@@ -183,7 +212,8 @@ export function moon(page, { act, go, tell, flat }) {
       list.forEach((team, i) => items.push({ key: team.id, kind: "team", text: side === "left" ? `‹ ${team.name}` : `${team.name} ›`, sub: team.sub, colour: team.colour, tone: `${team.tone} aside ${side}`, thing: { team: team.id }, x: 0, y: 0, pinned: [side === "left" ? 24 : w - 24, h - 20 - (i + 1) * apart] }));
     }
     if (!far && !close) items.push({ key: "back", kind: "tool", text: "‹ The whole Moon", colour: "#9fc4ff", thing: { back: true }, x: 0, y: 0, pinned: [28, 24 + made.pixel() * 10 + letter * 1.1 + 34], lit: named?.back });
-    floating.draw(items.filter(Boolean), { w, h, t, step, link });
+    const flows = made.flows().map(({ team, points }) => ({ points, colour: teamBy(team).colour }));
+    floating.draw(items.filter(Boolean), { w, h, t, step, link, flows, dot: made.pixel() * (far ? 1 : 1.6) });
   }
 
   /** The line from somebody up to the panel that is about them. */
@@ -195,6 +225,9 @@ export function moon(page, { act, go, tell, flat }) {
   }
 
   // ---- the page that floats over it
+
+  /** How many pixels the panel takes, with whatever is right of it. */
+  const taken = () => (panel ? host.clientWidth - panel.left : 0);
 
   function settlePanel() {
     const shownOne = [card, ...page.querySelectorAll(PANELS)].find((one) => one.getClientRects().length > 0);
@@ -234,17 +267,20 @@ export function moon(page, { act, go, tell, flat }) {
     const key = [location.pathname, camp?.id, step].join(" ");
     const first = at.key === null;
     if (key !== at.key) {
-      if (!first && part) open("");
+      // Its panel stays open when a colony starts something new.
+      const stays = part === "hub" && camp?.id === at.camp && !step;
+      if (!first && part && !stays) open("");
       at = { camp: camp?.id ?? null, step, key };
       if (!step) {
         made.leave();
-        made.aim(camp ? made.camp(camp.id) : made.whole());
+        if (!stays) made.aim(camp ? made.camp(camp.id) : made.whole());
       }
     }
+    if (part === "hub") tellHub();
     offers = step ? offered() : [];
-    if (step) made.visit(camp.id, step, offers.map(({ what }) => what));
-    floating.forget((name) => name.startsWith("!") || name.startsWith(":") || name === "back" || teams.some(({ id }) => name === id || name.startsWith(`${id}/`) || name.startsWith(`${id}:`)));
     settlePanel();
+    if (step) made.visit(camp.id, step, offers.map(({ what }) => what), taken());
+    floating.forget((name) => name.startsWith("!") || name.startsWith(":") || name === "back" || teams.some(({ id }) => name === id || name.startsWith(`${id}/`) || name.startsWith(`${id}:`)));
   }
 
   return {

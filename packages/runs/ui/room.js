@@ -157,6 +157,12 @@ const tabs = {
   },
 };
 
+/** Everything about somebody at once, for a place with enough room. What they don't have isn't named. */
+const everything = (view) => html`<div class="parts"><section class="live"><h3>What it did</h3>${tabs.live(view)}</section>
+    <div class="rest">${!view.run.watched && view.step.files.length + view.step.checks.length > 0 && html`<section data-key="result"><h3>Its result</h3>${tabs.result(view)}</section>`}
+    <section data-key="data"><h3>${view.run.watched ? "What it handed back" : "What it got and passed on"}</h3>${tabs.data(view)}</section>
+    <section data-key="orders" class="orders">${tabs.orders(view)}</section></div></div>`;
+
 function attention(run, step, past) {
   if (past) return null;
   if (step.ask && run.watched) return html`<div class="attention asking"><h3>${step.ask.question}</h3><p>Answer it in Claude Code. Coppicer only watches this one.</p></div>`;
@@ -199,7 +205,7 @@ function everyone({ run, feed, past }) {
 }
 
 function inspector(view) {
-  const { run, step, log, tab, past } = view;
+  const { run, step, tab, past } = view;
   if (!step) return everyone(view);
   const state = unitState(step, run);
   const lead = run.steps.find(({ id }) => id === step.under);
@@ -209,8 +215,8 @@ function inspector(view) {
       <em>${state.label}</em></header>
     <dl class="meters">${run.watched ? meter("Model", step.model ?? "-") : meter("Try", step.attempt || "-")}${meter("Time", step.startedAt ? running(step.startedAt, step.endedAt) : "-")}${meter("Helpers", step.helpers.length)}${meter("Tokens", short(step.tokens))}</dl>
     ${attention(run, step, past)}
-    <nav class="switch tabs" role="tablist">${(run.watched ? WATCHED_TABS : TABS).map(([id, label, hot]) => html`<button type="button" role="tab" data-do="tab" data-tab="${id}" data-hot="${hot}" aria-selected="${id === shownTab}" class="${id === shownTab && "on"}">${label}${key(hot)}</button>`)}</nav>
-    ${tabs[shownTab]({ ...view, log })}
+    ${view.bare ? everything(view) : html`<nav class="switch tabs" role="tablist">${(run.watched ? WATCHED_TABS : TABS).map(([id, label, hot]) => html`<button type="button" role="tab" data-do="tab" data-tab="${id}" data-hot="${hot}" aria-selected="${id === shownTab}" class="${id === shownTab && "on"}">${label}${key(hot)}</button>`)}</nav>
+    ${tabs[shownTab](view)}`}
     ${!past && !run.watched && isOpen(run) && step.state === "working" && step.by === "agent" && html`<form class="say" data-do="message" data-run="${run.id}" data-step="${step.id}"><input name="text" autocomplete="off" maxlength="1000" placeholder="Tell ${step.title} something" aria-label="Tell ${step.title} something"><button>${icon("send")}</button></form>`}
     ${!past && !run.watched && commands(run, step)}
     ${step.map && html`<div class="commands"><a class="button main" href="${step.map}" data-hot="m">${icon("network")}<span>Open its map</span>${key("m")}</a></div>`}
@@ -269,5 +275,5 @@ export function room(view) {
   return html`<div class="room ${view.past && "past"}">${!view.bare && stage(run, step?.id ?? null, view.lens, space)}${run.watched ? watchedHead(view) : head(view)}${inspector(view)}${time(view)}</div>`;
 }
 
-export const neverRan = (workflow, next, name) => html`<div class="sheet"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>
+export const neverRan = (workflow, next, name) => html`<div class="sheet never"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>
   <div class="row">${button(workflow.choices.length > 0 ? "choose" : "start", "Start it", { kind: "main", sign: "play", hot: "s", workflow: workflow.id })}<a class="button" href="/w/${workflow.id}/settings">Settings</a></div></div>`;
