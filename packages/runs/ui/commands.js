@@ -35,6 +35,8 @@ export function everywhere(home) {
     { group: "Coppicer", label: "All workflows", hint: "The first page", sign: "network", data: go("/") },
     { group: "Coppicer", label: "Rules", hint: "What agents follow in every run", sign: "book-open", hot: "u", data: go("/rules") },
     { group: "Coppicer", label: home.hold ? "Continue all" : "Hold all", hint: home.hold ? "Everything goes on" : "Every workflow waits", sign: home.hold ? "play" : "pause", hot: "h", data: { do: "hold", on: home.hold ? "no" : "yes" } },
+    { group: "Coppicer", label: "The Moon or the flat map", hint: "The other way to look at everything", sign: "globe", hot: "g", data: { do: "world" } },
+    { group: "Coppicer", label: "Small window", hint: "Stays on top of other programs", sign: "small-window", hot: "w", data: { do: "small" } },
     { group: "Coppicer", label: "Close Coppicer", hint: "Open runs go on at the next start", sign: "power", data: { do: "quit" } },
     { group: "Coppicer", label: "All keys", hint: "", sign: "keyboard", hot: "?", data: { do: "keys" } },
   ];

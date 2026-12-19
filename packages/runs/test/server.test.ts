@@ -55,6 +55,22 @@ afterEach(async () => {
   removeFolder(home, 10_000);
 });
 
+it("has every file the page asks for, in both of its looks", async () => {
+  const ui = fileURLToPath(new URL("../ui/", import.meta.url));
+  const asked = new Set<string>();
+  const follow = async (path: string): Promise<void> => {
+    if (asked.has(path)) return;
+    asked.add(path);
+    const answer = await call("GET", path);
+    expect(answer.headers["content-type"], path).toMatch(path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "font/woff");
+    if (path.endsWith(".min.js") || path.endsWith(".woff")) return;
+    const names = [...answer.body.matchAll(/(?:from |import\(|import |url\()"(\.{0,2}\/?[\w./-]+\.(?:js|woff2?))"/g)].map(([, name]) => name!);
+    for (const name of names) await follow(new URL(name, `http://page${path}`).pathname);
+  };
+  for (const [, path] of readFileSync(join(ui, "index.html"), "utf8").matchAll(/(?:src|href)="(\/?[\w./-]+\.(?:js|css))"/g)) await follow(new URL(path!, "http://page/").pathname);
+  expect([...asked]).toEqual(expect.arrayContaining(["/app.js", "/moon.js", "/moon/world.js", "/moon/three.module.min.js", "/fonts/coppicer-pixel.woff"]));
+});
+
 it("can be closed from its page, but not by a stranger", async () => {
   expect((await post("/api/quit", {})).status).toBe(404);
   await app.close();

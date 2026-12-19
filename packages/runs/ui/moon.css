@@ -1,0 +1,65 @@
+/* Coppicer on the Moon: the picture is the page, and the panels of the page float over it. */
+/* Its letters are made of pixels too. Ten of them are as high as the font size. `--p` is a pixel of the Moon, and `--q` a smaller one. */
+@font-face { font-family: "Coppicer Pixel"; src: url("fonts/coppicer-pixel.woff") format("woff"); }
+body.moon { --pixel: "Coppicer Pixel", var(--sans); }
+body.moon { display: block; background: #05060d; }
+#moon { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #05060d; user-select: none; }
+#moon > canvas { position: absolute; left: 0; top: 0; display: block; }
+#moon > canvas:first-child { image-rendering: pixelated; }
+#moon > .lines { width: 100%; height: 100%; pointer-events: none; }
+
+/* ---- names */
+.names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.names button {
+  position: absolute; left: 0; top: 0; display: grid; justify-items: start; gap: 1px; min-height: 0; padding: 4px 8px; border-radius: 7px;
+  background: #060914a8; color: #e9f0ff; font: 400 calc(var(--q) * 10)/1.1 var(--pixel); text-align: left; pointer-events: auto; visibility: hidden; transition: background 0.15s, color 0.15s;
+}
+.names button:active { scale: none; }
+.names b { font-weight: inherit; }
+.names button:is(:hover, .lit, :focus-visible) { background: #101730e6; color: #fff; outline: none; box-shadow: 0 0 0 1.5px var(--c); }
+.names .warm { color: #ffc466; }
+.names .team { gap: 3px; padding: 0 2px; border-radius: 4px; background: none; }
+.names .team b { font-size: calc(var(--p) * 10); line-height: 1; color: #fff; text-shadow: 0 0 16px var(--c), 0 0 3px #05060d; }
+.names .team span { color: color-mix(in oklab, var(--c) 72%, #fff); text-shadow: 0 0 4px #05060d, 0 0 2px #05060d; }
+.names .team.ask span { color: #ffc466; }
+.names .team.wrong span { color: #ff9a80; }
+.names .team:not(.pinned):is(:hover, .lit, :focus-visible) { background: none; box-shadow: none; }
+.names .team:is(:hover, .lit, :focus-visible) b { text-shadow: 0 0 22px var(--c), 0 0 8px var(--c); }
+.names .team.pinned { padding: 8px 14px 9px; border-radius: 3px 14px 14px 3px; background: #070a16c4; box-shadow: inset 2px 0 0 var(--c); }
+.names .team.pinned.aside b { font-size: calc(var(--q) * 10); }
+.names .team.pinned.right { margin-left: -100%; border-radius: 14px 3px 3px 14px; box-shadow: inset -2px 0 0 var(--c); translate: -100%; margin: 0; justify-items: end; }
+.names .person span { color: #b9c8ea; }
+.names .person:not(.rest) { border-radius: 3px 7px 7px 3px; box-shadow: inset 2px 0 0 var(--c); }
+.names .person.rest:not(:hover, .lit, :focus-visible) { padding: 0 3px; background: none; color: #eef3ff; text-shadow: 0 0 3px #0a0e1e, 0 0 3px #0a0e1e, 0 1px 5px #0a0e1e; }
+
+/* ---- the page: whatever isn't asked for is still there, for its keys and for the finder, but nobody sees it */
+body.moon #page { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+body.moon #page > * { height: auto; }
+body.moon #page > :is(.room, .operations) { position: absolute; inset: 0; display: block; padding: 0; }
+body.moon #top, body.moon .room > .head, body.moon .room .commands { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+body.moon :is(.everyone, .room > .time, .operations > *, .card, .opening) { display: none; }
+body.moon :is(.room > .side, .rail, .teams, .sheet, .card, .day, .room > .time, .room > .head) { z-index: 1; margin: 0; pointer-events: auto; border: 0; border-radius: 4px 18px 18px 18px; background: #070a16e0; backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 -2px 0 #6fdcf5, 0 -2px 14px #6fdcf588, 0 0 0 1px #6fdcf530, 0 24px 60px -20px #000; animation: arrive 0.35s var(--glide); }
+@keyframes arrive { from { opacity: 0; } }
+body.moon .room > .side { position: absolute; right: 28px; top: 28px; width: 404px; max-height: calc(100vh - 56px); }
+body.moon .side > header { padding-right: 58px; }
+body.moon .side .console { max-height: 44vh; }
+body.moon .sheet { position: absolute; right: 28px; top: 28px; width: min(720px, calc(100vw - 56px)); max-height: calc(100vh - 56px); padding: 26px 28px 30px; }
+body.moon .sheet h1 { padding-right: 40px; }
+body.moon .sheet .plate { background: #ffffff08; }
+body.moon[data-open="needs"] .rail { position: absolute; right: 28px; top: 28px; display: flex; width: 404px; max-height: calc(100vh - 56px); }
+body.moon[data-open="teams"] .teams { position: absolute; right: 28px; top: 28px; display: block; width: min(1080px, calc(100vw - 56px)); max-height: calc(100vh - 56px); padding: 14px 18px 24px; mask: none; }
+body.moon .teams .title { padding-right: 46px; }
+body.moon[data-open="next"] .day { position: absolute; left: 28px; right: 28px; bottom: 28px; display: block; }
+body.moon[data-open="history"] .room > .time { position: absolute; left: 28px; right: 28px; bottom: 28px; display: block; }
+body.moon[data-open="history"] .room > .head { left: auto; right: 28px; top: 28px; width: min(1000px, calc(100vw - 420px)); visibility: visible; pointer-events: auto; }
+body.moon[data-open="everyone"] .room > .everyone { display: flex; }
+body.moon[data-open="level"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; gap: 12px; width: 340px; padding: 20px 22px 22px; }
+body.moon :is(.side > header h2, .card h2, .sheet h1, .sheet h2, .teams h1, .teams h2, .rail h2, .time h2, .head h1) { font: 400 calc(var(--q) * 10)/1.1 var(--pixel); letter-spacing: 0; }
+body.moon :is(.side > header h2, .card h2, .sheet h1, .teams h1) { font-size: calc(var(--p) * 10); line-height: 1; }
+.card p { color: var(--text-2); }
+.card progress { height: 8px; }
+.card progress::-webkit-progress-value { background: var(--done); box-shadow: 0 0 10px var(--done); }
+body:not(.moon) .card { display: none; }
+.shut { position: fixed; z-index: 3; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--text-2); font-size: 20px; }
+.shut[hidden] { display: none; }
+body.moon.silent #moon { opacity: 0.3; }

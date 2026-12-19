@@ -10,15 +10,20 @@ import { scaleOf } from "./timeline.js";
 import { addressOf, between, clock, needPath, repairNote } from "./words.js";
 
 const page = document.getElementById("page");
+/** Whether this window is big enough for the Moon, and this computer can draw it. */
+let draws = document.createElement("canvas").getContext("webgl2") !== null;
+const canShow = () => draws && window.innerWidth >= 900;
 const bar = document.getElementById("top");
 const notice = document.getElementById("notice");
 const dialog = document.getElementById("dialog");
 const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null };
+const look = { world: window.localStorage.getItem("world"), show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null };
 /** The window that stays on top, while it is open. */
 let mini = null;
+/** Coppicer as a place on the Moon, while it is shown that way. */
+let moonView = null;
 /** The run on the screen, for the parts that move by themselves. */
 let shown = null;
 
@@ -55,7 +60,8 @@ async function readTexts(run, step) {
 
 /** Without a chosen agent: whoever needs the operator, or who made what came out in the end. Null means everybody. */
 function follow({ steps, endedAt, watched }) {
-  if (look.everyone) return null;
+  // On the Moon nobody is visited until the operator goes there.
+  if (look.everyone || moonView) return null;
   const last = (list) => list.toSorted((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)))[0] ?? null;
   const need = steps.find(({ ask }) => ask) ?? steps.find(({ state }) => state === "stuck" || state === "consulting");
   if (need || !endedAt) return need ?? null;
@@ -84,7 +90,7 @@ async function runPage(home, runId, workflowId, stepId) {
   if (step) await readTexts(run, step);
   const view = {
     ...answer, ...look, lens: look.lens ?? usual(run), tab: look.tab ?? (run.endedAt && step?.files.length > 0 ? "result" : "live"), step, log, texts, past: look.at !== null, playing: look.playing !== null,
-    workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(),
+    workflow: about?.workflow ?? null, runs: about?.runs ?? [], latest: run.id === newest, size: stageSize(), bare: moonView !== null,
   };
   return { title: run.name, crumbs: [{ href: run.id === newest ? null : `/w/${run.workflow}`, label: run.name }], content: room(view), run: view };
 }
@@ -101,7 +107,7 @@ async function watchedPage([id, ...more]) {
   const log = step && (await call(`${base}/steps/${step.id}?${past}`));
   const lens = look.lens ?? usual(run);
   const tab = look.tab ?? (run.watched === "swarm" && run.endedAt && step?.id === "lead" ? "data" : "live");
-  const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize() };
+  const view = { ...answer, ...look, lens, tab, step, log, texts, past: look.at !== null, playing: look.playing !== null, workflow: null, runs: [], latest: true, size: stageSize(), bare: moonView !== null };
   const crumbs = swarm ? [{ href: run.session.path, label: run.session.name }, { label: run.name }] : [{ label: run.name }];
   return { title: run.name, crumbs, content: room(view), run: view };
 }
@@ -122,7 +128,7 @@ async function load() {
     if (area === "c" && id) return watchedPage(location.pathname.split("/").filter(Boolean).slice(1));
     return { title: "Coppicer", crumbs: [], content: sheets.missing };
   })();
-  return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area, small: { can: "documentPictureInPicture" in window, open: mini !== null } }) };
+  return { ...next, home, title: home.needs.length > 0 ? `(${home.needs.length}) ${next.title}` : next.title, top: top({ home, crumbs: next.crumbs, at: area, small: { can: "documentPictureInPicture" in window, open: mini !== null, moon: moonView === null && canShow() } }) };
 }
 
 let round = 0;
@@ -168,6 +174,7 @@ async function refresh({ fresh = false } = {}) {
     if (fresh && shown) put(page, room({ ...shown, size: stageSize() }));
     arrange();
   });
+  if (next.home) moonView?.show(next, { show: look.show });
   traffic(look.at ? null : (shown?.run ?? null));
   if (mini) put(mini.document.body, small(known));
 }
@@ -266,8 +273,39 @@ async function stepOf({ run: runId, step: stepId }) {
 
 const lineOf = (id) => [...known.workflows, ...known.away].find((workflow) => workflow.id === id);
 
+/** Coppicer as a place. Its files are big, so they are only read once somebody wants to see it. */
+async function land() {
+  try {
+    const { moon } = await import("./moon.js");
+    moonView ??= moon(page, {
+      go, tell,
+      act: (name, data) => act(() => actions[name](data)),
+      flat: () => act(actions.world),
+    });
+  } catch (error) {
+    console.error(error);
+    [moonView, draws] = [null, false];
+    tell("The Moon can't be shown here, so this is the flat map.");
+  }
+}
+
+/** Changes to the other look. */
+async function move() {
+  if (moonView) {
+    moonView.end();
+    moonView = null;
+  } else await land();
+  await refresh({ fresh: true });
+}
+
 const actions = {
   cancel: () => dialog.close(),
+  sure: (data) => openDialog(sheets.sureDialog(data)),
+  async world() {
+    look.world = moonView ? "map" : "moon";
+    window.localStorage.setItem("world", look.world);
+    await move();
+  },
   keys: () => openDialog(sheets.keysDialog),
   go: ({ path }) => go(path),
   lens: ({ lens }) => void (look.lens = lens),
@@ -488,11 +526,13 @@ document.addEventListener("submit", (event) => {
 
 /** J and K walk over the teams or agents of the page. */
 function walk(by) {
+  if (moonView) return moonView.walk(by);
   const all = [...page.querySelectorAll("[data-nav]")];
   const at = all.findIndex((item) => item === document.activeElement || item.getAttribute("aria-current") === "true");
   const next = all[(at + by + all.length) % all.length];
   if (next?.classList.contains("unit")) go(next.getAttribute("href"));
   else next?.focus();
+  return undefined;
 }
 
 document.addEventListener("keydown", (event) => {
@@ -516,6 +556,8 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     target.click();
   } else if (!dialog.open && hit === "?") actions.keys();
+  else if (!dialog.open && moonView && hit === "g") act(actions.world);
+  else if (!dialog.open && moonView && hit === "Escape") moonView.back();
   else if (!dialog.open && (hit === "j" || hit === "k")) walk(hit === "j" ? 1 : -1);
 });
 
@@ -526,7 +568,11 @@ window.addEventListener("popstate", () => {
 let resizing;
 window.addEventListener("resize", () => {
   clearTimeout(resizing);
-  resizing = setTimeout(changed, 120);
+  resizing = setTimeout(() => {
+    const fits = look.world !== "map" && canShow();
+    if (fits === (moonView !== null)) changed();
+    else move();
+  }, 120);
 });
 
 const code = new URLSearchParams(location.hash.slice(1)).get("code");
@@ -534,6 +580,7 @@ if (code) {
   history.replaceState(null, "", location.pathname);
   await call("session", { code }).catch(() => undefined);
 }
+if (look.world !== "map" && canShow()) await land();
 await refresh({ fresh: true });
 new EventSource("/api/live").addEventListener("message", changed);
 function tickClocks(place) {

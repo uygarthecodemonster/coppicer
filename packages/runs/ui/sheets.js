@@ -60,6 +60,10 @@ export function rules({ rules: all, workflows }) {
 
 const cancel = button("cancel", "Cancel");
 
+/** Asks once more. `action` is the button of the page that would do it. */
+export const sureDialog = ({ text, label, action, data }) => html`<h2 id="dialog-title">${text}</h2>
+  <div class="row">${button(action, label, { kind: action === "stop" ? "danger" : "main", hot: "Enter", ...data })}${cancel}</div>`;
+
 export const chooseDialog = ({ workflow }) => html`<h2 id="dialog-title">What should happen?</h2>
   <ul class="choices">${workflow.choices.map((choice, index) => html`<li>${button("start", choice.title, { hot: String(index + 1), workflow: workflow.id, choice: choice.id })}</li>`)}</ul>
   <div class="row">${cancel}</div>`;
@@ -124,7 +128,7 @@ export const barList = (commands, at) => commands.length === 0 ? html`<li class=
   <li role="option" id="bar-${index}" class="${index === at && "on"}" aria-selected="${index === at}" data-pick="${index}">${command.sign ? icon(command.sign) : html`<i></i>`}<b>${command.label}</b><span>${command.hint}</span>${command.hot && key(command.hot)}</li>`);
 
 const KEYS = [
-  ["Everywhere", [["Ctrl K", "Find or do anything"], ["w", "Small window that stays on top"], [" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
+  ["Everywhere", [["Ctrl K", "Find or do anything"], ["w", "Small window that stays on top"], [" ", "Go to the next thing that needs you"], ["h", "Hold or continue everything"], ["u", "Rules"], ["g", "The Moon or the flat map"], ["j", "Next team or agent"], ["k", "Previous team or agent, or skip a stuck one"]]],
   ["In a run", [["c", "Who is at work"], ["f", "Who passes to whom"], ["0", "Show everybody"], ["l", "Live log"], ["d", "Data in and out"], ["v", "Result"], ["o", "Orders"], ["Escape", "Back to everyone"]]],
   ["Commands", [["p", "Pause or go on"], ["x", "Stop the run"], ["m", "Message the agent"], ["e", "Change something"], ["r", "Do it again"], ["t", "Play the run again"], ["n", "Back to now"]]],
 ];

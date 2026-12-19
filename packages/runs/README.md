@@ -33,6 +33,20 @@ When a step asks you something or can't go on, your desktop shows a message, als
 
 ## The page
 
+The page has two looks, and `G` changes between them: the Moon and the flat map. They show the same and can do the same.
+
+### The Moon
+
+Every workflow is a colony on the ground around the ship, and so is every Claude Code session that works. A ring of light shows how far it reaches, and a line leads from the ring up to its name and what happens there.
+
+- Astronauts are AIs and the small robots are programs. They walk around freely and go to a tool that fits their work when it's their turn. They carry results to whoever needs them next. Whoever waits for you has a yellow exclamation mark.
+- Click a colony to get closer, and somebody in it to see their work. What you can do for them stands on the ground next to them. `Esc` goes back.
+- Everything else is a thing on the ground, too: the radio tower for what needs you, the small rocket for the next start, the button that holds everything, and the stone with your rules. Each colony has buttons to start and stop it, a telescope to look back, and a workbench with its settings.
+
+It needs a window of at least 900 pixels and WebGL 2. Without them the page shows the flat map.
+
+### The flat map
+
 The first page has every team with what each member does right now, what needs you, the traffic between agents and today's runs. Click a team to see it from above.
 
 Every agent is a round token. The picture in it says what the agent does now, and so does its colour:
@@ -65,6 +79,8 @@ The switch on the first page shows everything, only your workflows or only Claud
 Every button has a key. Press `?` for the list, and `Space` to go to the next thing that needs you.
 
 The page keeps still when your system asks for less motion.
+
+The Moon is drawn with [three.js](https://threejs.org), which is in `ui/moon` with its licence (MIT). Its typeface is Coppicer's own: `ui/fonts/pixel.py` has every letter as a small picture and makes the font file.
 
 ## Changing what goes wrong
 

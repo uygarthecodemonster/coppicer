@@ -62,6 +62,7 @@ export function top({ home, crumbs, at, small }) {
   ${home.needs.length > 0 ? button("next-need", `${home.needs.length} need${home.needs.length === 1 ? "s" : ""} you`, { kind: "alarm", sign: "hand", hot: " " }) : html`<p class="calm">${icon("check", 15)}Nothing needs you</p>`}
   <time class="now" data-clock>${clock(new Date(), true)}</time>
   <div class="row"><a class="button bare ${at === "rules" && "on"}" href="/rules" data-hot="u">${icon("book-open")}<span>Rules</span></a>
+    ${small.moon && button("world", "Moon", { kind: "bare", sign: "globe", hot: "g", tip: "Show it as a place on the Moon" })}
     ${small.can && button("small", "Small window", { kind: small.open ? "bare on" : "bare", sign: "small-window", hot: "w" })}
     ${button("hold", home.hold ? "Continue all" : "Hold all", { kind: home.hold ? "main" : "", sign: home.hold ? "play" : "pause", hot: "h", on: home.hold ? "no" : "yes" })}</div>`;
 }

@@ -1,0 +1,268 @@
+// Coppicer as a place: a camp on the Moon for every workflow, with everybody who works there. The page stays the same one as
+// with the flat map. Here it is only shown differently: its panels float in space, and things on the Moon press its buttons.
+import { html, put } from "./html.js";
+import { names } from "./moon/names.js";
+import { goodNews, teamsOf, thingsOf } from "./moon/teams.js";
+import { world } from "./moon/world.js";
+import { isOpen } from "./parts.js";
+import { still } from "./stage.js";
+
+/** What stands beside somebody for each button that their panel has, and what is written on it. */
+const OFFERS = { message: ["mailbox", "Send a message"], change: ["wrench", "Change something"], redo: ["again", "Do it again"], "ask-redo": ["again", "Do it again"], skip: ["no", "Skip it"] };
+const TOOLS = { start: "Start", pause: "Pause", stop: "Stop", telescope: "History", workshop: "Settings" };
+/** The parts of the first page that can be opened over the Moon. */
+const PARTS = { needs: ".rail", teams: ".teams", next: ".day" };
+const PANELS = ".side:not(.everyone), .sheet, .rail, .teams, .day, .time, .everyone";
+const TONES = { ask: "#ffb13d", wrong: "#ff7a5c" };
+/** Nearer than this, somebody is visited. Farther than that, the whole Moon is in view. */
+const [CLOSE, FAR] = [24, 64];
+
+const campOf = (path, teams) => {
+  const [area, id] = path.split("/").filter(Boolean);
+  return teams.find((team) => (area === "w" ? team.workflow === id : area === "r" ? team.path === `/r/${id}` : area === "c" ? team.session === id : false)) ?? null;
+};
+
+/**
+ * Puts the Moon behind the page. `act` does one of the page's actions, `go` opens an address, `tell` says something, and
+ * `flat` goes back to the flat map.
+ */
+export function moon(page, { act, go, tell, flat }) {
+  const host = document.createElement("div");
+  host.id = "moon";
+  const card = document.createElement("section");
+  card.className = "card glass";
+  const shut = document.createElement("button");
+  Object.assign(shut, { type: "button", className: "shut", textContent: "×", title: "Close" });
+  page.before(host);
+  page.after(card, shut);
+  document.body.classList.add("moon");
+
+  let home = null;
+  let teams = [];
+  let things = [];
+  let made = null;
+  let view = null;
+  /** Where the operator is: in a camp, with somebody, and which part of the page is open. */
+  let at = { camp: null, step: null, key: null };
+  let part = "";
+  let offers = [];
+  let panel = null;
+  let [over, named] = [null, null];
+  let t = 0;
+
+  const teamBy = (id) => teams.find((team) => team.id === id);
+  const same = (a, b) => Boolean(a && b) && ["team", "step", "tool", "thing", "offer"].every((key) => a[key] === b[key]);
+
+  function open(next) {
+    part = next === part ? "" : next;
+    document.body.dataset.open = part;
+    if (part === "level") {
+      const { level, part: done, lines } = goodNews(home);
+      put(card, html`<h2>Level ${level}</h2><progress value="${done}" max="1"></progress>${lines.map((line) => html`<p>${line}</p>`)}`);
+    }
+    settlePanel();
+  }
+
+  /** One step back: out of a panel, then away from somebody, then out of the camp. */
+  function back() {
+    if (part) return open("");
+    const [path, team] = [location.pathname, campOf(location.pathname, teams)];
+    if (path === "/") return undefined;
+    if (path.endsWith("/settings")) return go(team?.home ?? "/");
+    return go(team?.path && path.startsWith(`${team.path}/`) ? team.path : "/");
+  }
+
+  const sure = (text, label, action, data) => act("sure", { text, label, action, data });
+
+  const tools = {
+    start({ workflow, name, run }, line) {
+      if (run && isOpen(run)) return ["paused", "pausing"].includes(run.state) ? act("resume", { run: run.id }) : tell(`${name} is at work already.`);
+      return line.choices.length > 0 ? act("choose", { workflow }) : sure(`Start ${name} now?`, "Start", "start", { workflow });
+    },
+    pause: ({ name, run }) => (run && isOpen(run) ? act(["paused", "pausing"].includes(run.state) ? "resume" : "pause", { run: run.id }) : tell(`${name} isn't at work now.`)),
+    stop: ({ name, run }) => (run && isOpen(run) ? sure(`Stop ${name}? What it made so far stays.`, "Stop it", "stop", { run: run.id }) : tell(`${name} isn't at work now.`)),
+    telescope: ({ path, name }) => (path ? open("history") : tell(`${name} hasn't run yet.`)),
+    workshop: ({ workflow }) => go(`/w/${workflow}/settings`),
+  };
+
+  const pressThing = {
+    find: () => act("find", {}),
+    rules: () => go("/rules"),
+    hold: () => act("hold", { on: home.hold ? "no" : "yes" }),
+    map: () => flat(),
+    ship: () => go("/"),
+    level: () => open("level"),
+    energy: () => open("level"),
+  };
+
+  async function press(thing) {
+    if (!thing) return back();
+    if (thing.offer !== undefined) return offers[thing.offer]?.button.click();
+    if (thing.back) return go("/");
+    if (thing.thing) {
+      const { path } = things.find(({ id }) => id === thing.thing) ?? {};
+      if (path) return go(path);
+      if (pressThing[thing.thing]) return pressThing[thing.thing]();
+      if (!(thing.thing in PARTS)) return undefined;
+      if (location.pathname !== "/") await go("/");
+      return open(thing.thing);
+    }
+    const team = teamBy(thing.team);
+    if (thing.tool) return tools[thing.tool](team, home.workflows.find(({ id }) => id === team.workflow));
+    if (team.id !== at.camp) return go(team.home);
+    if (!thing.step) return open("everyone");
+    const step = team.steps.find(({ id }) => id === thing.step);
+    if (step.map) return go(step.map);
+    return team.path ? go(`${team.path}/${step.id}`) : tell(`${team.name} hasn't run yet, so ${step.title} has nothing to show.`);
+  }
+  shut.addEventListener("click", back);
+
+  const floating = names(host, { pressed: press, pointed: (thing) => (named = thing), calm: still.matches });
+
+  // ---- what is written where, for every picture
+
+  function nameOfTeam(team, x, y, { far, lit, shown, ring }) {
+    const item = { key: team.id, kind: "team", text: team.name, sub: team.sub, colour: team.colour, tone: team.tone, live: team.tone === "live", thing: { team: team.id }, x, y, lit, ring };
+    if (!far) return team.id === at.camp ? { ...item, pinned: [28, 24] } : lit && shown ? { ...item, pinned: [x + 14, y - 60] } : null;
+    return item;
+  }
+
+  function nameOfPerson(team, { step: id, state, x, y }, lit) {
+    const step = team.steps.find((one) => one.id === id);
+    const acts = state === "ask" || state === "wrong" || state === "live";
+    return { key: `${team.id}/${id}`, kind: "person", text: step.title, sub: acts ? step.says : "", colour: TONES[state] ?? team.colour, tone: acts ? state : "rest", thing: { team: team.id, step: id }, x, y, lit, rank: acts ? 1 : 4 };
+  }
+
+  /** Which tools of a camp can be used now, with the word for it. */
+  function wordFor(tool, { run, path }) {
+    const busy = run && isOpen(run);
+    const rests = busy && ["paused", "pausing"].includes(run.state);
+    if (tool === "start") return busy && !rests ? null : rests ? "Go on" : "Start";
+    if (tool === "pause") return busy && !rests ? "Pause" : null;
+    if (tool === "stop") return busy ? "Stop" : null;
+    return tool === "telescope" && !path ? null : TOOLS[tool];
+  }
+
+  function write(step) {
+    if (!made) return;
+    t += step;
+    const [w, h] = [host.clientWidth, host.clientHeight];
+    const { far: away } = made.eye;
+    const [far, close] = [away > FAR, away < CLOSE];
+    const pointed = named ?? over;
+    // How high the small letters are.
+    const letter = made.pixel() * 6;
+    const items = [];
+    const hidden = { left: [], right: [] };
+    let link = null;
+    for (const place of made.places()) {
+      const { x, y, shown } = place;
+      const inside = x > 0 && x < w && y > 0 && y < h;
+      const thing = Object.fromEntries(["team", "step", "tool", "thing", "offer"].filter((key) => place[key] !== undefined).map((key) => [key, place[key]]));
+      const lit = same(pointed, thing);
+      const team = place.team && teamBy(place.team);
+      if (place.offer !== undefined) {
+        if (close && offers[place.offer]) items.push({ key: `!${place.offer}`, kind: "offer", text: offers[place.offer].text, colour: "#dfe9ff", thing, x, y: y + 10, must: true, rank: 0, lit });
+      } else if (place.thing) {
+        const one = things.find(({ id }) => id === place.thing);
+        if (!close && shown && inside && one?.label) items.push({ key: `:${one.id}`, kind: "thing", text: one.label, colour: one.tone ? "#ffb13d" : "#9fc4ff", tone: one.tone ?? "", thing, x, y, lit, must: far, rank: one.tone ? 1 : 3 });
+      } else if (place.tool) {
+        const word = wordFor(place.tool, team);
+        if (!close && shown && inside && place.team === at.camp && word) items.push({ key: `${place.team}:${place.tool}`, kind: "tool", text: word, colour: "#9fc4ff", thing, x, y, lit, rank: 2 });
+      } else if (place.step) {
+        if (place.held && panel) link = linkTo(team.colour, x, y);
+        else if (shown && inside && !close && (lit || (!far && place.team === at.camp))) items.push(nameOfPerson(team, place, lit));
+      } else if (!close) {
+        if (far && (!shown || !inside)) hidden[made.side(place.team) < 0 || x < w / 2 ? "left" : "right"].push(team);
+        else items.push(nameOfTeam(team, x, y, { far, shown, ring: place.ring, lit: pointed?.team === place.team }));
+      }
+    }
+    // Whoever lives behind the ship has a name at the side, and a press on it goes there.
+    for (const [side, list] of Object.entries(hidden)) {
+      const apart = letter * 2.2 + 30;
+      list.forEach((team, i) => items.push({ key: team.id, kind: "team", text: side === "left" ? `‹ ${team.name}` : `${team.name} ›`, sub: team.sub, colour: team.colour, tone: `${team.tone} aside ${side}`, thing: { team: team.id }, x: 0, y: 0, pinned: [side === "left" ? 24 : w - 24, h - 20 - (i + 1) * apart] }));
+    }
+    if (!far && !close) items.push({ key: "back", kind: "tool", text: "‹ The whole Moon", colour: "#9fc4ff", thing: { back: true }, x: 0, y: 0, pinned: [28, 24 + made.pixel() * 10 + letter * 1.1 + 34], lit: named?.back });
+    floating.draw(items.filter(Boolean), { w, h, t, step, link });
+  }
+
+  /** The line from somebody up to the panel that is about them. */
+  function linkTo(colour, x, y) {
+    const top = panel.top - 1;
+    const side = panel.left > x ? 1 : -1;
+    const bend = Math.min(Math.abs(panel.left - x), Math.max(0, y - top) * 0.75);
+    return { colour, points: [[x, y], [x + bend * side, top], [side > 0 ? panel.right - 18 : panel.left + 18, top]] };
+  }
+
+  // ---- the page that floats over it
+
+  function settlePanel() {
+    const shownOne = [card, ...page.querySelectorAll(PANELS)].find((one) => one.getClientRects().length > 0);
+    const box = shownOne?.getBoundingClientRect();
+    panel = box && box.width > 0 ? box : null;
+    shut.hidden = !panel;
+    if (panel) Object.assign(shut.style, { left: `${panel.right - 44}px`, top: `${panel.top + 12}px` });
+  }
+  const watcher = new window.ResizeObserver(settlePanel);
+  watcher.observe(document.body);
+
+  /** The buttons of the one on the screen, which stand beside them as things. */
+  function offered() {
+    const answers = [...page.querySelectorAll('.attention button[data-do="answer"]')].map((button, i) => ({ button, what: i === 0 ? "yes" : "no", text: button.querySelector("span")?.textContent || button.dataset.choice }));
+    const others = [...page.querySelectorAll(".commands button:not(:disabled)")].filter(({ dataset }) => dataset.do in OFFERS).map((button) => ({ button, what: OFFERS[button.dataset.do][0], text: OFFERS[button.dataset.do][1] }));
+    return [...answers.slice(0, 3), ...others].slice(0, 4);
+  }
+
+  function build() {
+    const eye = made?.eye;
+    made?.end();
+    made = world(host, { teams, things, eye, calm: still.matches, pressed: press, pointed: (thing) => (over = thing), drawing: write });
+  }
+
+  /** The newest state of everything. */
+  function show(next, { show: which }) {
+    home = next.home;
+    view = next.run ?? null;
+    things = thingsOf(home);
+    teams = teamsOf(home, view, { show: which, kept: teams.map(({ session }) => session).filter(Boolean) });
+    if (!made || !made.fits(teams)) {
+      build();
+      at.key = null;
+    } else made.settle(teams);
+    const camp = campOf(location.pathname, teams);
+    const step = camp && view?.step && camp.steps.some(({ id }) => id === view.step.id) ? view.step.id : null;
+    const key = [location.pathname, camp?.id, step].join(" ");
+    const first = at.key === null;
+    if (key !== at.key) {
+      if (!first && part) open("");
+      at = { camp: camp?.id ?? null, step, key };
+      if (!step) {
+        made.leave();
+        made.aim(camp ? made.camp(camp.id) : made.whole());
+      }
+    }
+    offers = step ? offered() : [];
+    if (step) made.visit(camp.id, step, offers.map(({ what }) => what));
+    floating.forget((name) => name.startsWith("!") || name.startsWith(":") || name === "back" || teams.some(({ id }) => name === id || name.startsWith(`${id}/`) || name.startsWith(`${id}:`)));
+    settlePanel();
+  }
+
+  return {
+    show, back,
+    /** The one before or after the one that is looked at. */
+    walk(by) {
+      const team = teamBy(at.camp);
+      if (!team?.path) return;
+      const now = team.steps.findIndex(({ id }) => id === at.step);
+      go(`${team.path}/${team.steps[(now + by + team.steps.length) % team.steps.length].id}`);
+    },
+    end() {
+      watcher.disconnect();
+      made?.end();
+      floating.end();
+      for (const one of [host, card, shut]) one.remove();
+      document.body.classList.remove("moon");
+      delete document.body.dataset.open;
+    },
+  };
+}

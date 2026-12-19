@@ -266,7 +266,7 @@ function time({ run, history, endedAt, at, step, playing }) {
 
 export function room(view) {
   const { run, step, size: space } = view;
-  return html`<div class="room ${view.past && "past"}">${stage(run, step?.id ?? null, view.lens, space)}${run.watched ? watchedHead(view) : head(view)}${inspector(view)}${time(view)}</div>`;
+  return html`<div class="room ${view.past && "past"}">${!view.bare && stage(run, step?.id ?? null, view.lens, space)}${run.watched ? watchedHead(view) : head(view)}${inspector(view)}${time(view)}</div>`;
 }
 
 export const neverRan = (workflow, next, name) => html`<div class="sheet"><h1>${workflow.name}</h1><p class="lead">${workflow.about}</p><p>It hasn't run yet. ${nextLine({ ...workflow, next }, name)}.</p>
