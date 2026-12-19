@@ -73,12 +73,28 @@ async function startInBackground(): Promise<void> {
 }
 
 /** Closes a Coppicer that has no terminal. Its open runs go on at the next start. */
+/** Says something to the Coppicer that runs on this computer, through the same door as its page. */
+async function tell(path: string, body: unknown): Promise<Response> {
+  const post = (to: string, what: unknown, cookie = "") => fetch(`${address}/api/${to}`, { method: "POST", headers: { "content-type": "application/json", origin: address, cookie }, body: JSON.stringify(what) });
+  const entered = await post("session", { code: makeCode(home) });
+  return post(path, body, entered.headers.get("set-cookie")?.split(";")[0]);
+}
+
 async function stop(): Promise<boolean> {
   if (!(await isCoppicer())) return true;
-  const post = (path: string, body: unknown, cookie = "") => fetch(`${address}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", origin: address, cookie }, body: JSON.stringify(body) });
-  const entered = await post("session", { code: makeCode(home) });
-  const answer = await post("quit", {}, entered.headers.get("set-cookie")?.split(";")[0]);
-  return answer.ok && (await until(false));
+  return (await tell("quit", {})).ok && (await until(false));
+}
+
+/** `start <workflow>`, `again <run> <step> [note]` and `end <run>`: what the buttons on the page do, from the command line. */
+async function order(what: string, [first = "", second = "", note]: string[]): Promise<string> {
+  if (!(await isCoppicer())) return "Coppicer isn't running.";
+  const answer =
+    what === "start"
+      ? await tell("runs", { workflow: first })
+      : await tell(`runs/${first}/control`, what === "again" ? { action: "redo", step: second, ...(note && { note }) } : { action: "stop" });
+  const said = (await answer.json().catch(() => ({}))) as { run?: string; message?: string };
+  if (!answer.ok) return `Coppicer said no: ${said.message ?? answer.status}`;
+  return what === "start" ? `Started ${said.run ?? ""}`.trim() : what === "again" ? `${second} of ${first} starts again.` : `${first} is stopped.`;
 }
 
 async function makeApp(): Promise<void> {
@@ -106,6 +122,7 @@ async function makeApp(): Promise<void> {
 
 if (process.argv[2] === "app") await makeApp();
 else if (process.argv[2] === "stop") console.log((await stop()) ? "Coppicer is closed." : "Coppicer didn't close. If it has a terminal window, close that.");
+else if (["start", "again", "end"].includes(process.argv[2] ?? "")) console.log(await order(process.argv[2] ?? "", process.argv.slice(3)));
 else if (has("--background")) await startInBackground();
 else {
   try {

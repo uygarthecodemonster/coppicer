@@ -25,6 +25,15 @@ This puts Coppicer on your desktop and in the start menu, and starts it when you
 
 Closing the window doesn't stop the workflows. To stop everything, press `Ctrl K` and choose **Close Coppicer**. `pnpm app remove` takes the icons and the start at login away again.
 
+The buttons on the page also work from a terminal, for scripts and for agents that look after your workflows:
+
+```
+node dist/main.js start <workflow>        starts it now, and says the name of the run
+node dist/main.js again <run> <step>      lets a step start again, with a note for it as a last word if you like
+node dist/main.js end <run>               stops a run
+node dist/main.js stop                    closes Coppicer
+```
+
 What it says without a terminal is in `~/.coppicer/coppicer.log`.
 
 Your own files are in `~/.coppicer`: the workflows in `workflows/`, what runs made in `runs/`, and the record in `runs.db`. `COPPICER_HOME` and `COPPICER_PORT` change the folder and the port.
