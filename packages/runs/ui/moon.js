@@ -1,6 +1,7 @@
 // Coppicer as a place: a camp on the Moon for every workflow, with everybody who works there. The page stays the same one as
 // with the flat map. Here it is only shown differently: its panels float in space, and things on the Moon press its buttons.
 import { html, put } from "./html.js";
+import { shelf, shelfBroken, shelfWaits } from "./shelf.js";
 import { hub } from "./moon/hub.js";
 import { names } from "./moon/names.js";
 import { goodNews, teamsOf, thingsOf } from "./moon/teams.js";
@@ -10,8 +11,10 @@ import { still } from "./stage.js";
 
 /** What stands beside somebody for each button that their panel has, and what is written on it. */
 const OFFERS = { message: ["mailbox", "Send a message"], change: ["wrench", "Change something"], redo: ["again", "Do it again"], "ask-redo": ["again", "Do it again"], skip: ["no", "Skip it"] };
-const TOOLS = { start: "Start", pause: "Pause", stop: "Stop", telescope: "History", workshop: "Settings" };
+const TOOLS = { start: "Start", pause: "Pause", stop: "Stop", telescope: "History", workshop: "Settings", shelf: "Shelf" };
 /** The parts of the first page that can be opened over the Moon. */
+/** The panels of a colony that are so wide that it moves aside for them. */
+const WIDE = ["hub", "shelf"];
 const PARTS = { needs: ".rail", teams: ".teams", next: ".day" };
 const PANELS = ".side:not(.everyone), .sheet, .rail, .teams, .day, .time, .everyone";
 const TONES = { ask: "#ffb13d", wrong: "#ff7a5c" };
@@ -66,19 +69,33 @@ export function moon(page, { act, go, tell, flat }) {
     return put(card, hub(team, lineOf(team), (id) => home.workflows.find((one) => one.id === id)?.name ?? id));
   }
 
+  /** Reads the shelf once when it is opened: a film that plays must not be written again under the viewer. */
+  async function tellShelf() {
+    const team = teamBy(at.camp);
+    if (!team?.workflow) return open("");
+    put(card, shelfWaits(team.name));
+    settlePanel();
+    const answer = await fetch(`/api/workflows/${encodeURIComponent(team.workflow)}/shelf`).catch(() => null);
+    const list = answer?.ok ? await answer.json().catch(() => null) : null;
+    if (part !== "shelf" || teamBy(at.camp)?.id !== team.id) return undefined;
+    put(card, list ? shelf(team.name, team.workflow, list.items) : shelfBroken(team.name));
+    return settlePanel();
+  }
+
   function open(next) {
     const last = part;
     part = next === part ? "" : next;
     document.body.dataset.open = part;
     if (part !== last) card.replaceChildren();
     if (part === "hub") tellHub();
+    if (part === "shelf") tellShelf();
     if (part === "level") {
       const { level, part: done, lines } = goodNews(home);
       put(card, html`<h2>Level ${level}</h2><progress value="${done}" max="1"></progress>${lines.map((line) => html`<p>${line}</p>`)}`);
     }
     settlePanel();
     // The colony moves aside for its panel, and back again.
-    if ((part === "hub" || last === "hub") && at.camp && !at.step) made.aim(made.camp(at.camp, part === "hub" ? taken() : 0));
+    if ([part, last].some((one) => WIDE.includes(one)) && at.camp && !at.step) made.aim(made.camp(at.camp, WIDE.includes(part) ? taken() : 0));
   }
 
   /** One step back: out of a panel, then away from somebody, then out of the camp. */
@@ -101,6 +118,10 @@ export function moon(page, { act, go, tell, flat }) {
     stop: ({ name, run }) => (run && isOpen(run) ? sure(`Stop ${name}? What it made so far stays.`, "Stop it", "stop", { run: run.id }) : tell(`${name} isn't at work now.`)),
     telescope: ({ path, name }) => (path ? open("history") : tell(`${name} hasn't run yet.`)),
     workshop: ({ workflow }) => go(`/w/${workflow}/settings`),
+    async shelf(team) {
+      if (team.id !== at.camp || at.step) await go(team.home);
+      return part === "shelf" ? undefined : open("shelf");
+    },
   };
 
   const pressThing = {

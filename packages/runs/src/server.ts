@@ -1,4 +1,4 @@
-import { createReadStream, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { historyOf } from "./history.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
 import { refuseAtWork, removeWorkflow } from "./remove.js";
 import { hide, HOLD, isHidden, nextStart } from "./schedule.js";
+import { fileOf, readShelf } from "./shelf.js";
 import type { Store } from "./store.js";
 import { WorkflowError, type Workflow, type WorkflowProblem } from "./workflow.js";
 
@@ -226,6 +227,28 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     });
   }
 
+  /** A picture or a film from a workflow's shelf. A film is sent in parts, so that the player can jump in it. */
+  async function sendKept(request: IncomingMessage, response: ServerResponse, [, id = "", , item = "", kind = ""]: string[]): Promise<void> {
+    const file = kind === "picture" || kind === "film" ? await fileOf(effective(id), item, kind) : null;
+    if (!file) throw new HttpError(404, "This file doesn't exist.");
+    const { size } = statSync(file);
+    const asked = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "");
+    const part = Boolean(asked && (asked[1] || asked[2]));
+    let [from, to] = [0, size - 1];
+    if (part && asked?.[1]) [from, to] = [Number(asked[1]), asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1];
+    else if (part) from = Math.max(0, size - Number(asked?.[2]));
+    if (from > to) {
+      response.writeHead(416, { "content-range": `bytes */${size}` });
+      response.end();
+      return;
+    }
+    response.writeHead(part ? 206 : 200, {
+      "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream", "content-length": to - from + 1, "accept-ranges": "bytes",
+      "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, max-age=60", ...(part && { "content-range": `bytes ${from}-${to}/${size}` }),
+    });
+    createReadStream(file, { start: from, end: to }).on("error", () => response.destroy()).pipe(response);
+  }
+
   function live(request: IncomingMessage, response: ServerResponse): void {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.write("retry: 1000\n\ndata: changed\n\n");
@@ -268,6 +291,8 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     if (request.method === "POST") return send(response, 200, write(path, body));
     if (path[0] === "live") return live(request, response);
     if (path[0] === "runs" && path[2] === "files" && path.length === 6) return sendFile(response, path);
+    if (path[0] === "workflows" && path[2] === "shelf" && path.length === 3) return send(response, 200, await readShelf(effective(path[1] ?? "")));
+    if (path[0] === "workflows" && path[2] === "shelf" && path.length === 5) return await sendKept(request, response, path);
     send(response, 200, read(path, url.searchParams));
   }
 

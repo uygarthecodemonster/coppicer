@@ -27,8 +27,8 @@ const soft = (value, from, to) => {
   return t * t * (3 - 2 * t);
 };
 const seedOf = (text) => [...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % 9973;
-/** Which tools of a camp stand where: how far aside (in parts of its size), and how they are turned. */
-const TOOLS = { console: [-0.6, 0.12], telescope: [0.02, 0.6], workshop: [0.6, -0.2] };
+/** Which tools of a camp stand where: how far aside (in parts of its size), how they are turned, and how much further out. */
+const TOOLS = { console: [-0.6, 0.12], telescope: [0.02, 0.6], workshop: [0.6, -0.2], shelf: [0.32, -0.12, 2.5] };
 /** The three buttons of a console. */
 const CAPS = ["start", "pause", "stop"];
 
@@ -104,9 +104,9 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   }
 
   function put(one, what, tools, places) {
-    const [u, by] = TOOLS[what];
+    const [u, by, out = 0] = TOOLS[what];
     const thing = PLACES[what].build();
-    const [x, z] = one.at(u * one.r, one.r * (1.12 - u * u * 0.35) + 0.9);
+    const [x, z] = one.at(u * one.r, one.r * (1.12 - u * u * 0.35) + 0.9 + out);
     const a = one.turn + by;
     thing.group.position.set(x, 0, z);
     thing.group.rotation.y = a;

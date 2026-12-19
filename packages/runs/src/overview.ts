@@ -58,6 +58,8 @@ export interface WorkflowLine {
   after: string | null;
   next: string | null;
   choices: Workflow["choices"];
+  /** It keeps finished work ready, and can list it. */
+  shelf: boolean;
   /** Of the newest run, or of the file if it never ran. */
   nodes: Node[];
   run: (RunLine & { handoffs: number; tokens: number; now: { step: string; text: string | null } | null }) | null;
@@ -136,6 +138,7 @@ function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine
   const { id, name, about, on, at, after, choices } = workflow;
   return {
     id, name, about, on, at, after, choices,
+    shelf: workflow.shelf.length > 0,
     next: nextStart(store, workflow, now)?.toISOString() ?? null,
     nodes: nodesOf(workflow, run),
     run: run ? { ...lineOf(run), handoffs: run.handoffs, tokens: tokensOf(run), now: busy ? { step: busy.title, text: busy.now } : null } : null,

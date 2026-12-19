@@ -41,7 +41,7 @@ export function hub(team, line, name = (id) => id) {
     ${line.about && html`<p>${line.about}</p>`}
     ${need ? html`<a class="button main ${tone}" href="${path}/${need.id}">${icon("hand")}<span>${sub}</span></a>` : html`<p class="now ${tone}"><i></i>${sub}</p>`}
     <div class="row">${!busy && tool("start", "Start", "play", "main")}${rests && tool("start", "Go on", "play", "main")}${busy && !rests && run.state !== "stuck" && tool("pause", "Pause", "pause")}${busy && tool("stop", "Stop", "power", "danger")}
-      ${path && tool("telescope", "History", "clock")}${tool("workshop", "Settings", "sliders")}</div>
+      ${path && tool("telescope", "History", "clock")}${line.shelf && tool("shelf", "Shelf", "box")}${tool("workshop", "Settings", "sliders")}</div>
     <dl class="meters">${meter("Steps", done, { of: steps.length, part: steps.length > 0 ? done / steps.length : 0 })}${run?.startedAt && meter(busy ? "Time" : "Took", running(run.startedAt, run.endedAt))}${run?.tokens > 0 && meter("Tokens", short(run.tokens))}${meter("Runs", line.runs)}</dl>
     ${arrangements(line, name)}
     ${line.history.length > 0 && html`<section><h3>Latest runs</h3><ul class="crew">${line.history.slice(0, 5).map(past)}</ul></section>`}

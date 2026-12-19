@@ -355,6 +355,35 @@ export const PLACES = {
         return (t) => (gear.rotation.z = t * 0.5);
       }),
   },
+  /** What the team keeps ready: its finished films, in cans on a rack. */
+  shelf: {
+    size: [1.5, 2.4],
+    sign: 2.7,
+    build: () =>
+      built(({ box, rod }, kit, all) => {
+        for (const x of [-0.86, 0.86]) for (const z of [-0.3, 0.3]) box(0.1, 2.3, 0.1, MID, x, 1.15, z);
+        for (const y of [0.22, 0.95, 1.68]) box(1.9, 0.08, 0.74, LIGHT, 0, y, 0);
+        box(1.98, 0.12, 0.82, ORANGE, 0, 2.34, 0);
+        // The cans stand on their edge and show their round side, as in a film store.
+        for (const [x, y, colour] of [
+          [-0.58, 0.58, RED],
+          [-0.2, 0.58, GOLD],
+          [0.2, 0.58, BLUE],
+          [0.58, 0.58, GREEN],
+          [-0.5, 1.31, ICE],
+          [-0.1, 1.31, ORANGE],
+          [0.52, 1.31, RED],
+        ]) {
+          rod(0.3, 0.3, 0.16, colour, x, y, 0.08, { turned: [flat, 0, 0] });
+          rod(0.11, 0.11, 0.18, WHITE, x, y, 0.08, { turned: [flat, 0, 0] });
+        }
+        rod(0.3, 0.3, 0.12, GOLD, -0.42, 1.78, 0);
+        rod(0.3, 0.3, 0.12, BLUE, -0.4, 1.9, 0.03);
+        box(0.5, 0.36, 0.3, DARK, 0.42, 1.9, 0);
+        const screen = loose(all, [0.42, 1.9, 0.16], ({ box }) => box(0.38, 0.24, 0.03, ICE, 0, 0, 0, { lit: 1.3 }));
+        return (t) => (screen.visible = Math.sin(t * 1.3) > -0.85);
+      }),
+  },
   /** How long everything went well without the operator, like the boards in factories. */
   board: {
     size: [1.7, 3],

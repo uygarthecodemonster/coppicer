@@ -56,6 +56,8 @@ export interface Workflow {
   saves: string[];
   /** Variants the operator can pick when starting by hand. */
   choices: Choice[];
+  /** The program that lists what the workflow keeps ready, such as finished films, run from its own folder. Empty when it has no shelf. */
+  shelf: string[];
 }
 
 export interface WorkflowProblem {
@@ -205,7 +207,7 @@ function checkLinks(steps: StepSpec[]): void {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices"], "The workflow");
+  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -234,6 +236,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     saves: texts(raw, "saves", "the workflow", []).map((path) => resolve(folder, fromHome(path))),
     steps,
     choices: parsed,
+    shelf: texts(raw, "shelf", "the workflow", []),
   };
 }
 

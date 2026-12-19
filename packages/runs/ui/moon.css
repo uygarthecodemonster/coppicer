@@ -90,6 +90,25 @@ body.moon :is(.side > header h2, .card h2, .sheet h1, .sheet h2, .teams h1, .tea
 body.moon :is(.side > header h2, .card h2, .sheet h1, .teams h1) { font-size: calc(var(--p) * 10); line-height: 1; }
 body.moon[data-open="hub"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 26px; width: min(var(--wide), 900px); max-height: calc(100vh - 56px); padding: 20px 22px 18px; overflow-y: auto; scrollbar-width: thin; }
 .half { display: grid; align-content: start; gap: 14px; min-width: 0; }
+body.moon[data-open="shelf"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; align-content: start; gap: 12px; width: min(var(--wide), 980px); max-height: calc(100vh - 56px); padding: 20px 22px 22px; overflow-y: auto; scrollbar-width: thin; }
+.kept { display: grid; grid-template-columns: repeat(auto-fill, minmax(410px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.kept > li { display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: start; padding: 10px; border: 1px solid var(--line); border-left: 3px solid var(--text-3); border-radius: 6px; background: rgb(255 255 255 / 3%); }
+.kept > li.next { border-left-color: var(--live); }
+.kept > li.ready { border-left-color: var(--done); }
+.kept > li.held { border-left-color: var(--red); }
+.kept > li:is(.out, .away) { opacity: 0.78; }
+.kept :is(video, img, .blank) { display: block; width: 132px; aspect-ratio: 9 / 16; border-radius: 4px; background: #05060a; object-fit: cover; }
+.kept li > div { display: grid; gap: 6px; min-width: 0; }
+.kept b { font-weight: 600; line-height: 1.25; }
+.kept .state { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.kept li.next .state { color: var(--live); }
+.kept li.held .state { color: var(--red); }
+.kept p { margin: 0; color: var(--text-3); font-size: 13px; line-height: 1.4; }
+.kept dl { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.kept dl > div { display: flex; gap: 5px; align-items: baseline; }
+.kept dt { color: var(--text-3); font-size: 12px; text-transform: capitalize; }
+.kept dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.kept .foot { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .half .row { gap: 6px; }
 .card > section.half { padding-top: 0; border: 0; gap: 8px; }
 .card h2 { padding-right: 34px; }
