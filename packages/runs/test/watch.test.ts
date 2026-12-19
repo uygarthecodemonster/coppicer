@@ -1,3 +1,4 @@
+import { utimesSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppList } from "../src/claude/app.js";
@@ -95,6 +96,17 @@ describe("the list of sessions", () => {
     watch.remove(ONE, null);
     fake.add(ONE, user(minute(9), "Now the tulips"));
     expect(home()).toMatchObject({ removed: 0, sessions: [{ id: ONE }] });
+  });
+
+  it("notices two changes at the same moment of the disk's clock", () => {
+    const together = () => utimesSync(join(fake.project, `${ONE}.jsonl`), now, now);
+    fake.log(ONE, [user(minute(0), "Plant the roses")]);
+    fake.open(ONE, "busy");
+    together();
+    const before = home().sessions[0]?.lastAt;
+    fake.add(ONE, says(minute(1), "Done"));
+    together();
+    expect(Date.parse(home().sessions[0]?.lastAt ?? "") - Date.parse(before ?? "")).toBe(60_000);
   });
 
   it("tells its listeners when something happens", async () => {

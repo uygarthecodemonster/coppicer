@@ -19,7 +19,7 @@ export class FakeFolder {
   readonly home = mkdtempSync(join(tmpdir(), "coppicer-claude-"));
   readonly root = join(this.home, "claude");
   readonly app = join(this.home, "app");
-  private readonly project = join(this.root, "projects", "C--work-garden");
+  readonly project = join(this.root, "projects", "C--work-garden");
 
   constructor() {
     for (const folder of [join(this.root, "sessions"), this.project]) mkdirSync(folder, { recursive: true });

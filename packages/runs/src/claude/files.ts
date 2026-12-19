@@ -34,6 +34,12 @@ export function changedAt(file: string): number {
   return statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 }
 
+/** Two changes can be so close that the clock of the disk doesn't tell them apart, but a log gets longer with each of them. */
+function stateOf(file: string): string {
+  const stats = statSync(file, { throwIfNoEntry: false });
+  return stats ? `${stats.mtimeMs} ${stats.size}` : "";
+}
+
 export function entries(folder: string): { name: string; folder: boolean }[] {
   try {
     return readdirSync(folder, { withFileTypes: true }).map((entry) => ({ name: entry.name, folder: entry.isDirectory() }));
@@ -79,9 +85,9 @@ export function lastRecords(file: string, enough = (records: Json[]): boolean =>
 
 /** Remembers what was made of a file until the file changes. */
 export class Remembered<Value> {
-  private readonly known = new Map<string, { at: number; value: Value }>();
+  private readonly known = new Map<string, { at: number | string; value: Value }>();
 
-  get(file: string, make: () => Value, at = changedAt(file)): Value {
+  get(file: string, make: () => Value, at: number | string = stateOf(file)): Value {
     const known = this.known.get(file);
     if (known && known.at === at) return known.value;
     const value = make();
