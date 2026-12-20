@@ -23,9 +23,10 @@ const dice = (seed) => {
 
 /**
  * `people` have { step, team, seed, camp, place }; `solid` is a list of [x, z, radius] nobody walks through; `sights` are places
- * worth a visit; `land(x, z)` is how high the ground is, and `front()` where you look from.
+ * worth a visit; `kept` are places like `solid` where somebody may walk but nobody stays, because others have to do there;
+ * `land(x, z)` is how high the ground is, and `front()` where you look from.
  */
-export function days(scene, people, { solid, sights, land, front }) {
+export function days(scene, people, { solid, sights, kept = [], land, front }) {
   // Footprints stay where somebody walked, until newer ones take their place.
   const prints = new THREE.InstancedMesh(white(block(1, 0.02, 1)), SOLID, STEPS),
     mark = new THREE.Object3D(),
@@ -62,7 +63,8 @@ export function days(scene, people, { solid, sights, land, front }) {
   plates.castShadow = false;
   scene.add(plates);
 
-  const free = (x, z) => solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && Math.hypot(x - GATE[0], z - GATE[2]) > 2.6;
+  const free = (x, z) =>
+    solid.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > (r + ROOM) ** 2) && kept.every(([ox, oz, r]) => (x - ox) ** 2 + (z - oz) ** 2 > r * r) && Math.hypot(x - GATE[0], z - GATE[2]) > 2.6;
   const alone = (one, [x, z], room = 1.9) => people.every((other) => other === one || !other.goal || Math.hypot(other.goal[0] - x, other.goal[1] - z) > room);
   const near = (one, far) => {
     const { x, z, r } = one.camp;
@@ -112,7 +114,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     const [x, z, a] = one.camp.rack,
       off = (one.dice() - 0.5) * 2.4,
       p = [x + Math.cos(a) * off, z - Math.sin(a) * off];
-    return free(...p) && alone(one, p, 1.2) ? go(one, p, "look", 4 + one.dice() * 5, { face2: a }) : null;
+    return alone(one, p, 1.2) ? go(one, p, "look", 4 + one.dice() * 5, { face2: a }) : null;
   };
   /** Puts down what they carry, and waves to whoever gets it. */
   const hand = (one, goal) => go(one, goal, "put", 0.8, { carries: true, takes: "crate", then: (who) => go(who, [who.x, who.z], "wave", 1.4) });
@@ -336,6 +338,12 @@ export function days(scene, people, { solid, sights, land, front }) {
      */
     haul(one, { from, to, kind = "film", colour = one.team.colour, grab = null, drop = null, after = "cheer" }) {
       one.who.paint(colour);
+      // Whoever stands where the thing has to go makes room.
+      for (const other of people)
+        if (other !== one && !other.way && !other.job && !["live", "ask", "wrong"].includes(other.step.state) && Math.hypot(other.goal[0] - to[0], other.goal[1] - to[1]) < 1.6) {
+          go(other, near(other, 1.5), "stand", 8 + other.dice() * 6, { face2: "you" });
+          other.until = null;
+        }
       const start = from === "desk" ? [...desk(one).goal, desk(one).face] : from,
         film = kind === "film";
       const done = (who) => go(who, [who.x, who.z], after, after === "cheer" ? 2.4 : 3.5, after === "cheer" ? { face2: "you" } : { face2: who.face });

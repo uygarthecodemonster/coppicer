@@ -94,6 +94,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   const sights = [];
   /** What nobody walks through, as [x, z, radius]. */
   const solid = [];
+  /** Where nobody stays, because films are put in and taken out there: in front of every shelf and its tube. */
+  const kept = [];
 
   for (const one of things) {
     const { build, size: [r, high] } = PLACES[one.what];
@@ -150,6 +152,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     parts.set(team.id, { ...made, plan: one, tools, spots: places, near: true });
     solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...UNDER, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2]), ...(part.plan.store?.solid ?? []).map(([u, v, r]) => [...part.plan.beside([u, v]).slice(0, 2), r * BIG])]));
 
+    kept.splice(0, kept.length, ...[...parts.values()].filter((part) => part.plan.store).flatMap(({ plan }) => [[...plan.beside([0, 1.6]).slice(0, 2), 2.3], [...plan.beside(plan.store.tube).slice(0, 2), 1.3]]));
+
     const was = new Map(people.filter((person) => person.team.id === team.id).map((person) => [person.step.id, person]));
     for (const place of one.places) {
       const known = was.get(place.step.id);
@@ -172,7 +176,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   const crew = new Crew(scene, MOST);
   const eye = { ...HOME, ...start };
   const goal = { ...eye };
-  living = days(scene, people, { solid, sights, land, front: () => eye.turn });
+  living = days(scene, people, { solid, sights, kept, land, front: () => eye.turn });
   const car = PLACES.rover.build();
   car.group.scale.setScalar(1.4);
   scene.add(car.group);
@@ -252,7 +256,9 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       }
     }
     for (const film of films) {
-      if (film.state !== "out" || !store.has(film.id)) continue;
+      // Only one goes for it, however often the shelf is read meanwhile.
+      if (film.state !== "out" || !store.has(film.id) || camp.leaving?.has(film.id)) continue;
+      (camp.leaving ??= new Set()).add(film.id);
       const one = freeOf(own);
       const at = store.where(film.id);
       if (one) living.haul(one, { from: camp.beside(store.spot(at)), to: camp.beside(store.tube), colour: store.colour, after: "look", grab: () => store.lift(film.id), drop: () => store.launch(t) });
