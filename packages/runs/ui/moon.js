@@ -3,7 +3,7 @@
 import { keptOf, listen, waitingOf, watchKept } from "./kept.js";
 import { inside, planOf } from "./moon/inside.js";
 import { names } from "./moon/names.js";
-import { teamsOf, thingsOf } from "./moon/teams.js";
+import { teamsOf, thingsOf, villagesOf } from "./moon/teams.js";
 import { world } from "./moon/world.js";
 import { isOpen } from "./parts.js";
 import { still } from "./stage.js";
@@ -21,7 +21,7 @@ const TONES = { ask: "#ffb13d", wrong: "#ff7a5c" };
 const [CLOSE, FAR] = [24, 64];
 
 /** What says which thing is meant. */
-const KEYS = ["team", "step", "tool", "hub", "thing", "offer"];
+const KEYS = ["team", "step", "tool", "hub", "thing", "offer", "village"];
 
 const campOf = (path, teams) => {
   const [area, id] = path.split("/").filter(Boolean);
@@ -45,6 +45,7 @@ export function moon(page, { act, go, tell, flat }) {
 
   let home = null;
   let teams = [];
+  let villages = [];
   let things = [];
   let made = null;
   let rooms = null;
@@ -118,12 +119,15 @@ export function moon(page, { act, go, tell, flat }) {
     hold: () => act("hold", { on: home.hold ? "no" : "yes" }),
     map: () => flat(),
     ship: () => go("/base"),
+    needs: () => go("/base"),
+    teams: () => go("/base"),
     level: () => go("/base/numbers"),
     energy: () => go("/base/numbers"),
   };
 
   async function press(thing) {
     if (!thing) return back();
+    if (thing.village) return go(`/p/${encodeURIComponent(villages.find(({ id }) => id === thing.village).project)}`);
     if (thing.offer !== undefined) return offers[thing.offer]?.button.click();
     if (thing.back) return go("/");
     if (thing.thing) {
@@ -155,7 +159,7 @@ export function moon(page, { act, go, tell, flat }) {
   // ---- what is written where, for every picture
 
   function nameOfTeam(team, x, y, { far, lit, shown, ring }) {
-    const item = { key: team.id, kind: "team", text: team.name, sub: team.sub, colour: team.colour, tone: team.tone || (team.awake ? "" : "idle"), live: team.tone === "live", awake: team.awake, thing: { team: team.id }, x, y, lit, ring };
+    const item = { key: team.id, kind: "team", text: far && team.project ? team.project : team.name, sub: team.sub, colour: team.colour, tone: team.tone || (team.awake ? "" : "idle"), live: team.tone === "live", awake: team.awake, thing: { team: team.id }, x, y, lit, ring };
     if (!far) return team.id === at.camp ? { ...item, pinned: [28, 24] } : lit && shown ? { ...item, pinned: [x + 14, y - 60] } : null;
     return item;
   }
@@ -195,7 +199,13 @@ export function moon(page, { act, go, tell, flat }) {
       const thing = Object.fromEntries(KEYS.filter((key) => place[key] !== undefined).map((key) => [key, place[key]]));
       const lit = same(pointed, thing);
       const team = place.team && teamBy(place.team);
-      if (place.offer !== undefined) {
+      if (place.village) {
+        const village = villages.find(({ id }) => id === place.village);
+        if (!far || !village) continue;
+        const one = { id: `v:${village.id}`, name: village.name, sub: village.sub, colour: village.colour, tone: village.tone, thing };
+        if (!shown || !inside) hidden[place.side < 0 || (place.side === 0 && x < w / 2) ? "left" : "right"].push(one);
+        else items.push({ key: one.id, kind: "team", text: village.name, sub: village.sub, colour: village.colour, tone: village.tone || (village.awake ? "" : "idle"), live: village.tone === "live", awake: village.awake, thing, x, y, lit: pointed?.village === village.id, ring: place.ring });
+      } else if (place.offer !== undefined) {
         if (close && offers[place.offer]) items.push({ key: `!${place.offer}`, kind: "offer", text: offers[place.offer].text, colour: "#dfe9ff", thing, x, y: y + 10, must: true, rank: 0, lit });
       } else if (place.thing) {
         const one = place.thing === SHIP.id ? SHIP : things.find(({ id }) => id === place.thing);
@@ -209,6 +219,8 @@ export function moon(page, { act, go, tell, flat }) {
         if (place.held && panel) link = linkTo(team.colour, x, y);
         else if (shown && inside && !close && (lit || (!far && place.team === at.camp))) items.push(nameOfPerson(team, place, lit));
       } else if (!close) {
+        // From far away a village has one name for all of its camps.
+        if (far && villages.some(({ project, workflows }) => project && project === team.project && workflows.length > 1)) continue;
         if (far && (!shown || !inside)) hidden[made.side(place.team) < 0 || x < w / 2 ? "left" : "right"].push(team);
         else items.push(nameOfTeam(team, x, y, { far, shown, ring: place.ring, lit: pointed?.team === place.team }));
       }
@@ -216,7 +228,7 @@ export function moon(page, { act, go, tell, flat }) {
     // Whoever lives behind the ship has a name at the side, and a press on it goes there.
     for (const [side, list] of Object.entries(hidden)) {
       const apart = letter * 2.2 + 30;
-      list.forEach((team, i) => items.push({ key: team.id, kind: "team", text: side === "left" ? `‹ ${team.name}` : `${team.name} ›`, sub: team.sub, colour: team.colour, tone: `${team.tone} aside ${side}`, thing: { team: team.id }, x: 0, y: 0, pinned: [side === "left" ? 24 : w - 24, h - 20 - (i + 1) * apart] }));
+      list.forEach((team, i) => items.push({ key: team.id, kind: "team", text: side === "left" ? `‹ ${team.name}` : `${team.name} ›`, sub: team.sub, colour: team.colour, tone: `${team.tone} aside ${side}`, thing: team.thing ?? { team: team.id }, x: 0, y: 0, pinned: [side === "left" ? 24 : w - 24, h - 20 - (i + 1) * apart] }));
     }
     if (!far && !close) items.push({ key: "back", kind: "tool", text: "‹ The whole Moon", colour: "#9fc4ff", thing: { back: true }, x: 0, y: 0, pinned: [28, 24 + made.pixel() * 10 + letter * 1.1 + 34], lit: named?.back });
     const flows = made.flows().map(({ team, points }) => ({ points, colour: teamBy(team).colour }));
@@ -268,6 +280,7 @@ export function moon(page, { act, go, tell, flat }) {
     home = next.home;
     view = next.run ?? null;
     things = thingsOf(home);
+    villages = villagesOf(home);
     teams = teamsOf(home, view, { show: which, kept: teams.map(({ session }) => session).filter(Boolean) });
     if (!made || !made.fits(teams)) {
       build();
@@ -290,7 +303,7 @@ export function moon(page, { act, go, tell, flat }) {
     offers = step ? offered() : [];
     settlePanel();
     if (step) made.visit(camp.id, step, offers.map(({ what }) => what), taken());
-    floating.forget((name) => name.startsWith("!") || name.startsWith(":") || name === "back" || teams.some(({ id }) => name === id || name.startsWith(`${id}/`) || name.startsWith(`${id}:`)));
+    floating.forget((name) => name.startsWith("!") || name.startsWith(":") || name === "back" || villages.some(({ id }) => name === `v:${id}`) || teams.some(({ id }) => name === id || name.startsWith(`${id}/`) || name.startsWith(`${id}:`)));
   }
 
   return {

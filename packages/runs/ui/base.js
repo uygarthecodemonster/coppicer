@@ -2,37 +2,38 @@
 // things are. Each room is a page like any other. On the Moon the furniture is drawn behind it: a part says with `data-fur`
 // what stands there, and with `data-bit` which of its pieces have a place of their own.
 import { html } from "./html.js";
-import { keptOf, waitingOf } from "./kept.js";
-import { coloursOf, nextOf, stateOf } from "./moon/teams.js";
+import { keptOf } from "./kept.js";
+import { coloursOf, nextOf, stateOf, villagesOf } from "./moon/teams.js";
 import { button, isOpen, running } from "./parts.js";
 import { file, item } from "./shelf.js";
-import { ago, clock, count, runState, short, when } from "./words.js";
+import { ago, clock, count, needPath, runState, short, when } from "./words.js";
 
 /** The decks of the ship and the floors of a dome: the part of the address, the name, and what the deck looks like. */
-const BASE = [["control", html`Mission <br>control`], ["shelves", "Shelves"], ["numbers", "Numbers"], ["history", "History"], ["workshop", "Workshop"], ["crew", "Crew"]];
+const BASE = [["control", "Overview"], ["numbers", "Numbers"], ["history", "History"], ["workshop", "Workshop"]];
 const DOME = [["now", "Now"], ["history", "History"], ["shelf", "Shelf", "shelves"], ["numbers", "Numbers"], ["dials", "Dials", "workshop"]];
-const TITLES = { control: "Mission control", shelves: "Shelves", numbers: "Numbers", history: "History", workshop: "Workshop", crew: "Crew", now: "Now", shelf: "Shelf", dials: "Dials" };
+export const TITLES = { control: "Overview", numbers: "Numbers", history: "History", workshop: "Workshop", now: "Now", shelf: "Shelf", dials: "Dials" };
 export const isBaseRoom = (id) => BASE.some(([room]) => room === id);
 export const isDomeRoom = (id) => DOME.some(([room]) => room === id);
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
-/** A moment that comes: "Today 21:00", "Mon 09:00". */
-function soon(value, now = new Date()) {
+const dateOf = (date) => `${date.getDate()} ${date.toLocaleString("en-GB", { month: "short" })}`;
+/** A moment in words, whether it was or comes: "today 21:00", "yesterday 23:10", "Mon 09:00", "3 Jan 09:00". */
+function dayAnd(value, now = new Date()) {
   const date = new Date(value);
-  const day = sameDay(date, now) ? "Today" : sameDay(date, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)) ? "Tomorrow" : DAYS[date.getDay()];
-  return `${day} ${clock(date)}`;
+  const away = [["yesterday", -1], ["today", 0], ["tomorrow", 1]].find(([, days]) => sameDay(date, new Date(now.getFullYear(), now.getMonth(), now.getDate() + days)));
+  return `${away ? away[0] : Math.abs(date - now) < 6 * 86_400_000 ? DAYS[date.getDay()] : dateOf(date)} ${clock(date)}`;
 }
+const first = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A moment that was: the time if it was today, the day if it was this week, and the date before that. */
 function past(value, now = new Date()) {
   const date = new Date(value);
   if (sameDay(date, now)) return clock(date);
-  return now - date < 6 * 86_400_000 ? `${DAYS[date.getDay()]} ${clock(date)}` : `${date.getDate()} ${date.toLocaleString("en-GB", { month: "short" })}`;
+  return now - date < 6 * 86_400_000 ? `${DAYS[date.getDay()]} ${clock(date)}` : dateOf(date);
 }
 const took = (seconds) => (seconds === null || seconds === undefined ? "" : seconds < 90 ? `${Math.round(seconds)} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`);
 const share = (good, over) => (over > 0 ? `${Math.round((good / over) * 100)}%` : "");
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
-const viewsOf = (items) => (items ?? []).reduce((sum, { points }) => sum + (points.find(({ name }) => name === "views")?.value ?? 0), 0);
 const dot = (colour) => html`<svg class="q" width="14" height="14" aria-hidden="true"><rect width="14" height="14" fill="${colour}"></rect></svg>`;
 const plate = (action, label, data = {}, kind = "d") => button(action, label, { kind: `plate ${kind}`, ...data });
 /** The people of the floor: each one is a colour, what they do, whether it is a program, and what they carry. */
@@ -53,57 +54,109 @@ function bars(days, parts, high = 60) {
 const RUNS = [[({ good }) => good, "g"], [({ runs, good }) => runs - good, "o"]];
 const TOKENS = [[({ tokens }) => tokens, "i"]];
 
-function nowOf({ run, nodes, on, at, after }) {
-  if (run && isOpen(run)) {
-    if (run.state === "asking") return html`<span class="y">asks you</span>`;
-    if (run.state === "stuck") return html`<span class="o">stuck</span>`;
-    if (["paused", "pausing"].includes(run.state)) return html`<span class="y">paused</span>`;
-    const busy = nodes.find(({ state }) => state === "working");
-    return html`<span class="g">works${busy && `: ${busy.title}`}</span>`;
-  }
-  if (!on) return html`<span class="m">switched off</span>`;
-  return at || after ? "rests" : html`<span class="m">by hand</span>`;
-}
-
 /** The room with its bar, its menu and what is in it. */
 function frame({ home, tone, crumbs, decks, here, root, back, lift = "" }, content) {
   const next = nextOf(home);
-  const shelves = home.workflows.filter(({ shelf }) => shelf);
-  const ready = shelves.reduce((sum, { id }) => sum + (waitingOf(id) ?? 0), 0);
   const needs = home.needs.length;
   return html`<div class="inside" data-tone="${tone}">
   <header class="strip" data-fur="strip"><a class="plate d" href="${back}" title="Esc">‹ Moon</a>
     <b>${crumbs.map(([label, href], i) => html`${i > 0 && html`<i>›</i>`}${href ? html`<a href="${href}">${label}</a>` : label}`)}</b>
-    <a class="chip" href="/base/numbers">Tokens today <u>${short(home.tokensToday)}</u></a>
     ${home.hold ? html`<a class="chip" href="/base/workshop">Everything <u>waits</u></a>` : next && html`<a class="chip" href="/w/${next.id}/now">Next start <u>${clock(next.next)}</u> ${next.name}</a>`}
-    ${shelves.length > 0 && html`<a class="chip" href="/base/shelves">Ready <u>${ready}</u></a>`}
     ${needs > 0 ? html`<button type="button" class="chip alarm" data-do="next-need">Needs you <u>${needs}</u></button>` : html`<span class="chip ok">Needs you <u>nothing</u></span>`}</header>
-  <nav class="decks" data-fur="decks" aria-label="Rooms">${decks.map(([id, label, look]) => html`<a href="${root}/${id}" data-bit data-deck="${look ?? id}" data-on="${id === here ? "yes" : "no"}" data-lift="${lift}" ${id === here && html`aria-current="page"`}>${label}</a>`)}</nav>
-  <main class="hall ${here} ${root === "/base" ? "ship" : "dome"}">${content}</main></div>`;
+  <nav class="decks" data-fur="decks" aria-label="Rooms">${decks.map(([id, label, look, href]) => html`<a href="${href ?? `${root}/${id}`}" data-bit data-deck="${look ?? id}" data-on="${id === here ? "yes" : "no"}" data-lift="${lift}" ${id === here && html`aria-current="page"`}>${label}</a>`)}</nav>
+  <main class="hall ${here} ${root.startsWith("/w/") ? "dome" : "ship"}">${content}</main></div>`;
 }
 
 // ---- the base
 
-function control({ home, numbers, colours }) {
-  const by = new Map(numbers.workflows.map((one) => [one.id, one]));
-  const rows = home.workflows.map((line) => ({ line, n: by.get(line.id), ready: line.shelf ? waitingOf(line.id) : undefined, views: line.shelf ? viewsOf(keptOf(line.id)) : 0 }));
-  const seen = rows.some(({ views }) => views > 0);
-  const kept = rows.some(({ line }) => line.shelf);
-  const sum = (pick) => rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
-  const going = home.workflows.filter(({ shelf }) => shelf).flatMap(({ id }) => (keptOf(id) ?? []).filter(({ state }) => state === "next").map((one) => ({ ...one, workflow: id })))
-    .sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9")).slice(0, 4);
-  const most = Math.max(1, ...numbers.days.map(({ tokens }) => tokens));
-  const people = home.workflows.slice(0, 6).map(({ id, run }) => [colours.get(id), run && isOpen(run) ? "work" : "stand", 0, 0]);
-  return html`<section class="screen table" data-fur="screen"><table><thead><tr><th>Workflow</th><th class="l">Now</th><th>Next</th><th>Runs</th><th>Good</th><th>Time</th><th>Tokens</th>${kept && html`<th>Ready</th>`}${seen && html`<th>Views</th>`}</tr></thead>
-    <tbody>${rows.map(({ line, n, ready, views }) => html`<tr data-key="${line.id}"><td><a href="/w/${line.id}/now">${dot(colours.get(line.id))}<span class="w">${line.name}</span></a></td><td class="l">${nowOf(line)}</td><td>${line.on && line.next && clock(line.next)}</td>
-      <td>${n?.runs}</td><td>${n && share(n.good, n.over)}</td><td>${took(n?.seconds)}</td><td>${n && short(n.tokens)}</td>${kept && html`<td>${ready}</td>`}${seen && html`<td class="y">${views > 0 && views.toLocaleString("en-GB")}</td>`}</tr>`)}
-    <tr class="all"><td class="y">All of them</td><td class="l"></td><td></td><td>${sum(({ n }) => n?.runs)}</td><td>${share(sum(({ n }) => n?.good), sum(({ n }) => n?.over))}</td><td></td><td>${short(sum(({ n }) => n?.tokens))}</td>${kept && html`<td>${sum(({ ready }) => ready)}</td>`}${seen && html`<td class="y">${sum(({ views }) => views).toLocaleString("en-GB")}</td>`}</tr></tbody></table></section>
-  <aside class="fuel"><i data-fur="tank" data-level="${home.tokensToday / most}"></i><p class="plate d">Today <span class="y">${short(home.tokensToday)}</span> tokens<br>most in a day ${short(most)}</p></aside>
-  <section class="screen" data-fur="screen" data-lamp="foil"><h2>Goes out next</h2>${going.length === 0 && html`<p class="m">Nothing has its time yet.</p>`}
-    ${going.map(({ workflow, id, title, due, note }) => html`<button type="button" class="line" data-key="${id}" data-do="film" data-workflow="${workflow}" data-item="${id}"><span class="w">${due ? soon(due) : "Soon"}</span> ${title || note}</button>`)}</section>
-  <section class="screen" data-fur="screen"><h2>What went wrong lately</h2>${numbers.troubles.length === 0 && html`<p class="g">Nothing went wrong lately.</p>`}
-    ${numbers.troubles.slice(0, 4).map(({ at, run, step, name, title, text, fixed }) => html`<a class="line" data-key="${run} ${step}" href="/r/${run}${step && `/${step}`}"><span class="m">${past(at)}</span> ${name}${title && `, ${title}`}${text && `: ${cut(text, 70)}`} <span class="${fixed ? "g" : "o"}">${fixed ? "fixed" : "open"}</span></a>`)}</section>
+/** How the last runs ended, the newest at the right: a small square for each. */
+const RAN = { done: "g", failed: "o", stuck: "o", stopped: "m", asking: "y", working: "i", pausing: "i", paused: "y" };
+const squares = (runs) => html`<span class="ran" title="How its last runs ended, the newest at the right">${runs.toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).slice(-10).map(({ id, state }) => html`<i class="${RAN[state] ?? "m"}" data-key="${id}"></i>`)}</span>`;
+/** What a workflow counts for itself, in words: "3 films ready", "the site is up", "next one today 21:00". */
+const valueOf = ({ value, at }) => (at ? dayAnd(at) : value);
+const figure = (one) => html`<span class="own ${one.yours && "y"}">${one.at || !/^\d/.test(one.value) ? html`${one.name} <u>${valueOf(one)}</u>` : html`<u>${one.value}</u> ${one.name}`}</span>`;
+const TONES = { ask: "y", wrong: "o", live: "g" };
+
+/** One thing that waits for the operator: what it is in plain words, and the one thing to do about it. */
+function needCard(need) {
+  const key = [need.kind, need.run, need.step, need.folder, need.path, need.workflow].filter(Boolean).join(" ");
+  const card = (title, text, action) => html`<div class="call" data-key="${key}" data-fur="board"><h1>${title}</h1><p>${text}</p>${action}</div>`;
+  const open = (label) => needPath(need) && html`<a class="plate y" href="${needPath(need)}">${label}</a>`;
+  switch (need.kind) {
+    case "question": return card(`${need.name} asks you`, need.ask?.question ?? `${need.title} has a question.`, open("Answer"));
+    case "claude": return card(`${need.name} asks you`, need.question ?? "Claude Code waits for your answer.", open("Answer"));
+    case "stuck": return card(`${need.name} is stuck`, need.reason ?? `${need.title} can't go on by itself.`, open("Look at it"));
+    case "unsaved": return card(`${need.name} couldn't save its work`, `The files are on this computer, but they didn't get into git: ${need.reason}`, open("Look at it"));
+    case "late": return card(`${need.name} is late`, `Today's result should have been here at ${need.doneBy}.`, need.run ? open("Look at it") : plate("start", "Start it now", { workflow: need.workflow }, "y"));
+    default: return card(`"${need.folder}" can't start`, `Its file has a mistake: ${need.message}`, html`<p class="rest">Everything else works. It comes back by itself when the file is right.</p>${plate("copy-text", "Copy this for Claude", { text: `Coppicer can't read workflows/${need.folder}/workflow.json: ${need.message} Please fix that file.` }, "y")}`);
+  }
+}
+
+/** What a day usually takes: the one in the middle of those before today on which something was used. */
+function usualOf(days) {
+  const used = days.slice(0, -1).map(({ tokens }) => tokens).filter((tokens) => tokens > 0).sort((a, b) => a - b);
+  return used[used.length >> 1] ?? 0;
+}
+
+/** The one sentence that says how everything is, and what comes next. */
+function headline(home, villages, usual, more) {
+  const needs = home.needs.length;
+  const live = villages.filter(({ awake }) => awake).length;
+  const next = nextOf(home);
+  return html`<header class="saying">${needs > 0 ? html`<h1 class="y">${needs === 1 ? "One thing needs you." : `${needs} things need you.`}</h1>` : home.hold ? html`<h1 class="o">Everything waits.</h1>` : html`<h1 class="g">All is well.</h1>`}
+    <p>${more > 0 && html`<span class="y">${count(more, "more waits", "more wait")} behind these, press "Needs you" for all</span> · `}${live > 0 ? html`<span class="g">${live} of ${villages.length} projects ${live === 1 ? "is" : "are"} at work</span>` : "Nothing is at work"}${next && !home.hold && html` · next start <span class="w">${clock(next.next)}</span> ${next.name}`} · <span class="w">${short(home.tokensToday)}</span> tokens today${usual > 0 && html`, a usual day has ${short(usual)}`}</p></header>`;
+}
+
+/** A line for a project or a workflow: what it is, what it does now, how its last runs went, and its own number. */
+const row = ({ key, href, colour, name, tone, sub, runs, own }) => html`<a class="row" data-key="${key}" href="${href}">${dot(colour)}<b>${name}</b><span class="${TONES[tone] ?? "m"}">${sub}</span>${squares(runs)}${own}</a>`;
+const figuresOf = (workflows) => workflows.flatMap(({ figures }) => figures ?? []);
+/** Of all numbers of a project, the one for its line: what waits for the operator, or else the first. */
+const firstFigure = (workflows) => figuresOf(workflows).find(({ yours }) => yours) ?? figuresOf(workflows)[0];
+
+function control({ home, numbers }) {
+  // Whoever needs the operator is on top, then whoever works, then the rest by their next start.
+  const rank = ({ tone }) => ({ ask: 0, wrong: 0, live: 1 })[tone] ?? 2;
+  const soonest = ({ workflows }) => workflows.filter(({ next, on }) => next && on).map(({ next }) => next).sort()[0] ?? "9";
+  const villages = villagesOf(home).toSorted((a, b) => rank(a) - rank(b) || soonest(a).localeCompare(soonest(b)));
+  const people = villages.slice(0, 6).map(({ colour, awake }) => [colour, awake ? "work" : "stand", 0, 0]);
+  const most = window.innerWidth < 1400 ? 2 : 3;
+  const more = home.needs.length - most;
+  return html`${headline(home, villages, usualOf(numbers.days), more)}
+  ${home.needs.length > 0 && html`<div class="calls">${home.needs.slice(0, most).map(needCard)}</div>`}
+  <section class="screen rows long" data-fur="screen"><h2>Your projects <span class="m">press one to go there</span></h2>
+    <p class="row caps"><i></i><span>Project</span><span>Now</span><span class="ran">Its last runs</span><span class="own">Its own number</span></p>
+    ${villages.map(({ id, name, project, colour, workflows, tone, sub }) => row({ key: id, href: project ? `/p/${encodeURIComponent(project)}` : `/w/${workflows[0].id}/now`, colour, name, tone, sub, runs: workflows.flatMap(({ history }) => history),
+      own: firstFigure(workflows) ? figure(firstFigure(workflows)) : html`<span class="own m">${count(workflows.length, "workflow")}</span>` }))}</section>
   ${crowd(people, true)}`;
+}
+
+/** What one workflow does now, in a few words. */
+function inWords(line) {
+  const { run, nodes, on, next, at, after } = line;
+  if (run && isOpen(run)) {
+    if (run.state === "asking") return ["ask", "asks you"];
+    if (run.state === "stuck") return ["wrong", "is stuck"];
+    if (["paused", "pausing"].includes(run.state)) return ["ask", "is paused"];
+    const busy = nodes.filter(({ state }) => state === "working");
+    return ["live", busy.length === 1 ? `at work: ${busy[0].title}` : "at work"];
+  }
+  if (!on) return ["", "switched off"];
+  return ["", next ? `rests until ${dayAnd(next)}` : at || after ? "rests" : "starts by hand"];
+}
+
+/** The page of a project: its own numbers, its workflows, and what it keeps ready. */
+function village({ home, colours, look, project }) {
+  const one = villagesOf(home).find((each) => each.project === project);
+  const all = figuresOf(one.workflows);
+  const tiles = [...all.filter(({ yours }) => yours), ...all.filter(({ yours }) => !yours)].slice(0, 4);
+  const holder = one.workflows.find(({ shelf }) => shelf);
+  return html`<header class="saying"><h1 data-c="${one.colour}">${one.name}</h1><p>${count(one.workflows.length, "workflow")} · <span class="${TONES[one.tone] ?? ""}">${one.sub}</span></p></header>
+  ${tiles.length > 0 && html`<div class="tiles">${tiles.map((each, i) => html`<div class="tile" data-key="${i} ${each.name}" data-fur="board"><u class="${each.yours ? "y" : "w"}">${valueOf(each)}</u><em>${each.name}</em></div>`)}</div>`}
+  <section class="screen rows long" data-fur="screen"><h2>Its workflows <span class="m">press one to go inside</span></h2>
+    <p class="row caps"><i></i><span>Workflow</span><span>Now</span><span class="ran">Its last runs</span><span class="own">What it is for</span></p>
+    ${one.workflows.map((line) => row({ key: line.id, href: `/w/${line.id}/now`, colour: colours.get(line.id), name: line.name, tone: inWords(line)[0], sub: inWords(line)[1], runs: line.history, own: html`<span class="own m">${cut(line.about, 64)}</span>` }))}</section>
+  ${holder && html`<div class="racks one">${rack(holder, colours.get(holder.id), look.rack?.[holder.id] ?? 0)}</div>`}
+  ${crowd(one.workflows.slice(0, 5).map(({ id, run }) => [colours.get(id), run && isOpen(run) ? "work" : "stand", 0, 0]), true)}`;
 }
 
 /** The newest films that are out, then what has its time, what waits and what is held, and the rest at the end. */
@@ -117,8 +170,8 @@ function caption({ title, state, due, points }) {
   const views = points.find(({ name }) => name === "views")?.value;
   const marks = points.filter(({ name }) => name !== "views").slice(0, 2).map(({ name, value }) => `${name} ${Math.round(value)}`).join(" · ");
   if (state === "out") return html`<span class="w">${cut(title, 26)}</span><span class="y">${views > 0 ? `${views.toLocaleString("en-GB")} views` : "is out"}</span>`;
-  const first = { next: html`<span class="y">${due ? soon(due) : "Goes out next"}</span>`, ready: html`<span class="g">Ready</span>`, held: html`<span class="o">Held back</span>`, away: html`<span class="m">Put aside</span>` }[state];
-  return html`${first}<span>${marks || cut(title, 26)}</span>`;
+  const says = { next: html`<span class="y">${due ? first(dayAnd(due)) : "Goes out next"}</span>`, ready: html`<span class="g">Ready</span>`, held: html`<span class="o">Held back</span>`, away: html`<span class="m">Put aside</span>` }[state];
+  return html`${says}<span>${marks || cut(title, 26)}</span>`;
 }
 
 function rack(line, colour, from) {
@@ -137,29 +190,19 @@ function rack(line, colour, from) {
 function gate(lines, colours) {
   const [next] = lines.flatMap(({ id }) => (keptOf(id) ?? []).filter(({ state }) => state === "next").map((one) => ({ ...one, workflow: id }))).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
   return html`<aside class="gate"><i class="pane" data-fur="window"></i>
-    <p class="plate y">${next?.due ? html`Goes out<br>${soon(next.due)}` : next ? "Goes out next" : "No time is set"}</p>
+    <p class="plate y">${next?.due ? html`Goes out<br>${dayAnd(next.due)}` : next ? "Goes out next" : "No time is set"}</p>
     <div class="door" data-fur="hatch" data-colour="${next ? colours.get(next.workflow) : ""}">${next ? html`<span class="w">${cut(next.title, 40)}</span>` : html`<span class="m">Nothing waits at the hatch.</span>`}</div></aside>`;
 }
 
-function shelves({ home, colours, look }) {
-  const lines = home.workflows.filter(({ shelf }) => shelf);
-  const makers = home.workflows.filter(({ fills, shelf }) => fills && !shelf).slice(0, 4).map(({ id }, i) => [colours.get(id), "walk", i % 2, 2]);
-  if (lines.length === 0) return html`<section class="screen" data-fur="screen"><h2>Shelves</h2><p>No workflow keeps anything on a shelf yet.</p></section>`;
-  return html`<div class="racks ${lines.length === 1 && "one"}">${lines.map((line) => rack(line, colours.get(line.id), look.rack?.[line.id] ?? 0))}</div>${gate(lines, colours)}${crowd(makers)}`;
-}
-
 function numbersRoom({ home, numbers, colours }) {
-  const films = home.workflows.filter(({ shelf }) => shelf).flatMap(({ id, name }) => (keptOf(id) ?? []).filter(({ state }) => state === "out").map((one) => ({ ...one, workflow: id, name, views: viewsOf([one]) })))
-    .filter(({ views }) => views > 0).sort((a, b) => b.views - a.views);
-  const film = ({ workflow, id, title, views }) => html`<button type="button" class="line" data-key="${id}" data-do="film" data-workflow="${workflow}" data-item="${id}">${dot(colours.get(workflow))}<span class="y">${views.toLocaleString("en-GB")}</span> ${title}</button>`;
-  const few = films.length < 5;
+  const all = (pick) => numbers.days.reduce((sum, day) => sum + pick(day), 0);
   return html`<section class="screen chart" data-fur="screen"><h2>Runs a day <span class="m">the last two weeks, today at the right</span></h2>${bars(numbers.days, RUNS)}
-      <p><span class="g">${numbers.days.reduce((sum, { good }) => sum + good, 0)} ended well</span> · <span class="o">${numbers.days.reduce((sum, { runs, good }) => sum + runs - good, 0)} did not, or still go</span></p>
-      <h2>Tokens a day</h2>${bars(numbers.days, TOKENS)}<p>${short(numbers.days.reduce((sum, { tokens }) => sum + tokens, 0))} in two weeks · <span class="y">${short(home.tokensToday)}</span> today</p></section>
-    <section class="screen table" data-fur="screen" data-lamp="ice"><table><thead><tr><th>Workflow</th><th>Runs</th><th>Good</th><th>Time</th><th>Tokens</th><th class="l">Two weeks</th></tr></thead>
+      <p><span class="g">${all(({ good }) => good)} ended well</span> · <span class="o">${all(({ runs, good }) => runs - good)} did not, or still go</span></p>
+      <h2>Tokens a day</h2>${bars(numbers.days, TOKENS)}<p>${short(all(({ tokens }) => tokens))} in two weeks · <span class="y">${short(home.tokensToday)}</span> today</p></section>
+    <section class="screen table long" data-fur="screen" data-lamp="ice"><table><thead><tr><th>Workflow</th><th>Runs</th><th>Good</th><th>Time</th><th>Tokens</th><th class="l">Two weeks</th></tr></thead>
       <tbody>${numbers.workflows.map(({ id, name, runs, good, over, seconds, tokens, days }) => html`<tr data-key="${id}"><td><a href="/w/${id}/numbers">${dot(colours.get(id))}<span class="w">${name}</span></a></td><td>${runs}</td><td>${share(good, over)}</td><td>${took(seconds)}</td><td>${short(tokens)}</td><td class="l">${bars(days, RUNS, 24)}</td></tr>`)}</tbody></table></section>
-    <section class="screen" data-fur="screen" data-lamp="foil"><h2>Seen most</h2>${films.length === 0 && html`<p class="m">Nothing that is out says how often it was seen.</p>`}${films.slice(0, 4).map(film)}</section>
-    <section class="screen" data-fur="screen" data-lamp="red"><h2>Seen least</h2>${few && html`<p class="m">Too few are out to say.</p>`}${!few && films.slice(-Math.min(4, films.length - 4)).reverse().map(film)}</section>
+    <section class="screen wide" data-fur="screen" data-lamp="red"><h2>What went wrong lately</h2>${numbers.troubles.length === 0 && html`<p class="g">Nothing went wrong lately.</p>`}
+      ${numbers.troubles.map(({ at, run, step, name, title, text, fixed }) => html`<a class="line" data-key="${at} ${run} ${step}" href="/r/${run}${step && `/${step}`}"><span class="m">${past(at)}</span> <span class="${fixed ? "g" : "o"}">${fixed ? "fixed" : "open"}</span> <span class="w">${name}${title && `, ${title}`}</span>${text && `: ${text}`}</a>`)}</section>
     ${crowd([["#5aa9ff", "look", 0, 0], ["#ffd977", "work", 1, 0]])}`;
 }
 
@@ -184,17 +227,6 @@ function workshop({ home, rules }) {
     <section class="screen" data-fur="screen" data-lamp="foil"><h2>Put away</h2>${home.away.length === 0 && html`<p class="m">No workflow is hidden.</p>`}
       ${home.away.map(({ id, name, runs, gone }) => html`<p class="rule" data-key="${id}"><span class="w">${name}</span> <span class="m">${count(runs, "run")}${gone && ", its folder is gone"}</span>${!gone && plate("hide", "Bring it back", { workflow: id, on: "no" }, "y")}${plate("ask-delete", "Delete", { workflow: id })}</p>`)}</section>
     ${crowd([["#f0825a", "work", 0, 0], ["#5cc46a", "walk", 1, 1]])}`;
-}
-
-function crew({ home, colours }) {
-  const sessions = home.claude?.sessions ?? [];
-  const beds = home.workflows.slice(0, 4).map(({ id, run }) => html`<i class="bed" data-key="${id}" data-fur="bunks" data-asleep="${run && isOpen(run) ? "no" : "yes"}" data-colour="${colours.get(id)}"></i>`);
-  return html`<section class="screen table" data-fur="screen"><table><thead><tr><th>Colony</th><th>Astronauts</th><th>Programs</th><th class="l">Now</th><th class="l">Then</th></tr></thead>
-      <tbody>${home.workflows.map((line) => html`<tr data-key="${line.id}"><td><a href="/w/${line.id}/now">${dot(colours.get(line.id))}<span class="w">${line.name}</span></a></td><td>${line.nodes.filter(({ by }) => by !== "code").length}</td><td>${line.nodes.filter(({ by }) => by === "code").length}</td>
-        <td class="l">${nowOf(line)}</td><td class="l m">${line.on && line.next ? `starts ${when(line.next)}` : ""}</td></tr>`)}</tbody></table></section>
-    <section class="screen" data-fur="screen" data-lamp="ice"><h2>Claude Code <span class="m">what you do there is a colony too</span></h2>${sessions.length === 0 && html`<p class="m">No session is open.</p>`}
-      ${sessions.slice(0, 8).map(({ id, name, project, path, state, lastAt }) => html`<a class="line" data-key="${id}" href="${path}"><span class="${STATE_TONES[state] ?? "m"}">${runState(state)}</span> <span class="w">${cut(name, 44)}</span> <span class="m">${project}, ${ago(lastAt)}</span></a>`)}</section>
-    <div class="beds">${beds}</div>${crowd([["#2fc9b4", "dance", 0, 0], ["#d98ae8", "wave", 0, 0]])}`;
 }
 
 // ---- a colony
@@ -246,8 +278,12 @@ function figures({ line, numbers, colours }) {
   const mine = numbers.workflows.find(({ id }) => id === line.id);
   if (!mine) return html`<section class="screen" data-fur="screen"><h2>Numbers</h2><p class="m">Nothing is counted yet.</p></section>`;
   const big = (label, value, tone = "w") => html`<div class="big"><span class="${tone}">${value || "0"}</span><em>${label}</em></div>`;
-  return html`<section class="screen figures" data-fur="screen">${big("runs", mine.runs)}${big("ended well", share(mine.good, mine.over), "g")}${big("a good run takes", took(mine.seconds))}${big("tokens", short(mine.tokens), "y")}</section>
+  // A shelf may say how often its things were seen.
+  const seen = (line.shelf ? (keptOf(line.id) ?? []) : []).filter(({ state }) => state === "out").map((one) => ({ ...one, views: one.points.find(({ name }) => name === "views")?.value ?? 0 })).filter(({ views }) => views > 0).sort((a, b) => b.views - a.views);
+  const film = ({ id, title, views }) => html`<button type="button" class="line" data-key="${id}" data-do="film" data-workflow="${line.id}" data-item="${id}"><span class="y">${views.toLocaleString("en-GB")}</span> ${title}</button>`;
+  return html`<section class="screen figures" data-fur="screen">${(line.figures ?? []).map((one) => big(one.name, valueOf(one), one.yours ? "y" : "w"))}${big("runs", mine.runs)}${mine.over > 0 && big("ended well", share(mine.good, mine.over), "g")}${mine.seconds !== null && big("a good run takes", took(mine.seconds))}${big("tokens", short(mine.tokens), "y")}</section>
     <section class="screen chart" data-fur="screen" data-lamp="ice"><h2>Runs a day <span class="m">the last two weeks, today at the right</span></h2>${bars(mine.days, RUNS)}<h2>Tokens a day</h2>${bars(mine.days, TOKENS)}</section>
+    ${seen.length > 0 && html`<section class="screen" data-fur="screen" data-lamp="foil"><h2>Seen most</h2>${seen.slice(0, 4).map(film)}${seen.length > 4 && html`<h2>Seen least</h2>${seen.slice(4).slice(-4).reverse().map(film)}`}</section>`}
     ${crowd([[colours.get(line.id), "look", 0, 0]])}`;
 }
 
@@ -321,7 +357,7 @@ function dials({ line, detail, colours, look, flat }) {
 
 // ---- which room an address means
 
-const ROOMS = { control, shelves, numbers: numbersRoom, history: historyRoom, workshop, crew };
+const ROOMS = { control, numbers: numbersRoom, history: historyRoom, workshop };
 const FLOORS = { now, history: runsRoom, shelf: shelfRoom, numbers: figures, dials };
 
 /** A room of the base. `data` has the first page, the numbers, and for the workshop the rules. */
@@ -330,11 +366,22 @@ export function baseRoom(id, data) {
   return frame({ home: data.home, tone: id, crumbs: [["THE BASE", id === "control" ? null : "/base"], ...(id === "control" ? [] : [[TITLES[id].toUpperCase()]])], decks: BASE, here: id, root: "/base", back: "/" }, ROOMS[id]({ ...data, colours }));
 }
 
+/** Whether this is the name of a project. */
+export const isProject = (home, name) => home.workflows.some(({ project }) => project && project === name);
+
+/** The page of a project. Its menu has its workflows. */
+export function projectRoom(project, data) {
+  const colours = coloursOf(data.home.workflows);
+  const lines = data.home.workflows.filter((one) => one.project === project);
+  const decks = [["village", "Overview", "control", `/p/${encodeURIComponent(project)}`], ...lines.slice(0, 5).map(({ id, name }) => [id, name, "now", `/w/${id}/now`])];
+  return frame({ home: data.home, tone: "control", crumbs: [["THE BASE", "/base"], [project.toUpperCase()]], decks, here: "village", root: "/p", back: "/", lift: colours.get(lines[0].id) }, village({ ...data, colours, project }));
+}
+
 /** A floor of a colony's dome. */
 export function domeRoom(id, workflow, data) {
   const colours = coloursOf(data.home.workflows);
   const line = data.home.workflows.find((one) => one.id === workflow);
-  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[TITLES[id].toUpperCase()]])], decks: DOME, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow) },
+  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], ...(line.project ? [[line.project.toUpperCase(), `/p/${encodeURIComponent(line.project)}`]] : []), [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[TITLES[id].toUpperCase()]])], decks: DOME, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow) },
     FLOORS[id]({ ...data, line, colours, colour: colours.get(workflow) }));
 }
 

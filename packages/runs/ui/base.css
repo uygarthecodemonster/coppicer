@@ -73,11 +73,48 @@
 .inside .levers { display: flex; gap: 8px; }
 
 /* ---- the base */
-.hall.control { grid-template: "table table fuel" minmax(0, 1.5fr) "next wrong fuel" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr) 168px; padding-bottom: 198px; }
-.hall.control > .table { grid-area: table; }
-.inside .fuel { grid-area: fuel; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 16px; font-size: 0.8em; }
-.inside .fuel > i { display: block; }
-.hall:is(.shelves, .shelf) { grid-template-columns: minmax(0, 1fr) 250px; }
+/* The overview says one thing first, then what needs the operator, then every project in one line. */
+.hall:is(.control, .village) { display: flex; flex-direction: column; gap: 24px; padding: 60px 60px 172px; }
+.inside .saying { flex: none; }
+.inside .saying h1 { font-size: 2.7em; line-height: 1; color: var(--c, #fff); }
+.inside .saying h1.g { color: var(--g); }
+.inside .saying h1.y { color: var(--y); }
+.inside .saying h1.o { color: var(--o); }
+.inside .saying p { margin-top: 10px; color: #c2cee8; }
+.inside .calls { display: flex; flex: none; gap: 30px; }
+.inside .call { display: flex; flex: 1 1 0; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; max-width: 620px; padding: 20px 26px 22px; }
+.inside .call h1 { font-size: 1.15em; line-height: 1.05; color: var(--y); }
+.inside .call p { display: -webkit-box; overflow: hidden; color: #dbe6ff; font-size: 0.85em; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.inside .call .plate { margin-top: 6px; padding: 4px 10px 3px; border-radius: 0; box-shadow: none; }
+.inside .rows { flex: 0 1 auto; gap: 0; padding: 16px 22px 10px; }
+.inside .rows > h2 { padding-bottom: 6px; }
+.inside .row { display: grid; flex: none; grid-template-columns: 14px minmax(150px, 1fr) minmax(0, 1.5fr) 172px minmax(0, 1.25fr); gap: 0 16px; align-items: center; padding: 9px 6px 8px; border-top: 2px solid #ffffff14; white-space: nowrap; }
+.inside .row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inside .row .q { margin: 0; }
+.inside .row b { color: #fff; font-weight: 400; font-size: 1.12em; }
+.inside a.row:hover { background: #ffffff12; }
+.inside .row.caps { padding: 2px 6px 6px; border-top: 0; color: var(--m); font-size: 0.8em; }
+.inside .row.caps .own { color: var(--m); }
+.inside .ran { display: flex; gap: 4px; justify-content: flex-end; }
+.inside .ran i { flex: none; width: 12px; height: 12px; background: currentColor; }
+.inside .own { color: #c2cee8; text-align: right; }
+.inside .own u { color: #fff; }
+.inside .own.y, .inside .own.y u { color: var(--y); }
+.inside .tiles { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 30px; }
+.inside .tile { display: grid; gap: 6px; align-content: center; justify-items: center; min-height: 128px; padding: 16px; text-align: center; }
+.inside .tile u { font-size: 2.3em; line-height: 1; }
+.inside .tile em { color: #c2cee8; }
+.hall.village { display: grid; grid-template: "head head" auto "tiles tiles" auto "rows rack" minmax(0, 1fr) / minmax(0, 1.2fr) minmax(0, 1fr); align-content: start; gap: 28px 34px; }
+.hall.village > .saying { grid-area: head; }
+.hall.village > .tiles { grid-area: tiles; }
+.hall.village > .rows { grid-area: rows; align-self: start; }
+.hall.village > .racks { grid-area: rack; align-self: start; }
+.hall.village:not(:has(.racks)) > .rows { grid-column: 1 / -1; }
+.hall.village .row { grid-template-columns: 14px minmax(120px, 0.9fr) minmax(0, 1.3fr) 172px; }
+.hall.village .row .own { display: none; }
+.hall.village:not(:has(.racks)) .row { grid-template-columns: 14px minmax(150px, 1fr) minmax(0, 1.5fr) 172px minmax(0, 1.6fr); }
+.hall.village:not(:has(.racks)) .row .own { display: block; }
+.hall.shelf { grid-template-columns: minmax(0, 1fr) 250px; }
 .inside .racks { display: grid; gap: 22px; align-content: start; min-width: 0; min-height: 0; overflow: hidden; }
 .inside .rack { display: grid; gap: 10px; min-width: 0; }
 .inside .sign { justify-self: start; padding: 6px 12px 5px; border-left: 6px solid var(--c, #d9982f); background: #171a26; color: #fff; }
@@ -94,8 +131,9 @@
 .inside .gate .pane { display: block; width: 190px; height: 100px; }
 .inside .gate .door { align-self: end; width: 180px; height: min(230px, 100%); padding: 40px 20px 0; text-align: center; }
 .hall.numbers.ship { grid-template: minmax(0, 1.5fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr); }
-.hall.numbers.dome { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-.inside .figures { flex-direction: row; align-items: center; justify-content: space-around; padding: 22px; }
+.hall.numbers.dome { grid-template: auto minmax(0, 1fr) / minmax(0, 1.3fr) minmax(0, 1fr); }
+.hall.numbers :is(.wide, .figures), .hall.numbers.dome > .chart:nth-last-of-type(1) { grid-column: 1 / -1; }
+.inside .figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; padding: 22px; }
 .inside .big { display: grid; gap: 6px; justify-items: center; }
 .inside .big > span { font-size: 2.5em; line-height: 1; }
 .inside .big em { color: var(--m); }
@@ -106,10 +144,6 @@
 .inside .add { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin-top: auto; padding-top: 10px; }
 .inside .add textarea { display: block; grid-column: 1 / -1; min-height: 62px; padding: 8px 10px; border: 2px solid #3a4a78; background: #060a18; color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
 .inside select { padding: 3px 8px; border: 2px solid #3a4a78; background: #060a18; color: #fff; font: inherit; }
-.hall.crew { grid-template: "table code" minmax(0, 1fr) "beds code" 176px / minmax(0, 1.2fr) minmax(0, 1fr); }
-.hall.crew > .screen:nth-of-type(2) { grid-area: code; }
-.inside .beds { display: flex; gap: 56px; align-items: end; justify-content: center; margin-bottom: -26px; }
-.inside .bed { display: block; width: 180px; height: 140px; }
 
 /* ---- a colony */
 .hall.now { grid-template: "bench says" minmax(0, 1fr) "made says" auto / minmax(0, 1fr) 370px; }
@@ -152,17 +186,29 @@
 body.moon.indoors #moon { visibility: hidden; }
 body.moon .inside { position: absolute; inset: 0; overflow: hidden; pointer-events: auto; color: #dbe6ff; font: 400 20px/1.2 var(--pixel); }
 body.moon .inside .screen::after { position: absolute; inset: 0; background: repeating-linear-gradient(#0000 0 3px, #00000030 3px 4px); content: ""; pointer-events: none; }
-body.moon .inside .hall:is(.shelves, .shelf) .door { color: #dbe6ff; }
+body.moon .inside .hall.shelf .door { color: #dbe6ff; }
 dialog .kept.one { grid-template-columns: 1fr; }
 @media (max-height: 840px) {
   body.moon .inside { font-size: 16px; }
   .inside .hall { gap: 40px; padding-top: 72px; }
-  .hall.shelves { grid-template-columns: minmax(0, 1fr); --cover: 112px; }
-  .hall.shelves .racks:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hall.shelves .gate { display: none; }
-  .hall.control { padding-bottom: 176px; }
+  /* Here the words need all the room that there is, so nobody stands in front of them. */
+  .hall:is(.control, .village) { gap: 14px 26px; padding: 46px 40px 98px; }
+  .hall:is(.control, .village) .crowd { display: none; }
+  .inside .tile { min-height: 84px; padding: 10px; }
+  .inside .saying h1 { font-size: 2.2em; }
+  .inside .saying p { margin-top: 6px; }
+  .inside .call { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 14px 22px 16px; }
+  .inside .call > :is(h1, p) { grid-column: 1; }
+  .inside .call .plate { grid-area: 1 / 2 / span 2; margin: 0; }
+  .inside .call p { -webkit-line-clamp: 2; }
+  .inside .call .rest { display: none; }
+  .hall.village:has(.racks) .row { grid-template-columns: 14px 96px minmax(0, 1fr) 128px; }
+  .hall.village:has(.racks) .ran { gap: 3px; }
+  .hall.village:has(.racks) .ran i { width: 10px; height: 10px; }
+  .inside .row { padding: 7px 6px 6px; }
 }
 @media (max-width: 1340px) {
+  .strip > b { font-size: 22px; gap: 9px; }
   .strip .chip:nth-of-type(n + 5) { display: none; }
   .hall.now { grid-template-columns: minmax(0, 1fr) 300px; }
 }
@@ -179,7 +225,7 @@ body:not(.moon) .inside .decks a { padding: 9px 12px; border-radius: 8px; text-s
 body:not(.moon) .inside .decks a br { display: none; }
 body:not(.moon) .inside .decks a[aria-current] { background: var(--soft); }
 body:not(.moon) .inside .hall { gap: 14px; padding: 0; --cover: 150px; }
-body:not(.moon) .inside :is(.screen, .board, .rack, .fuel, .gate) { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--solid); }
+body:not(.moon) .inside :is(.screen, .board, .rack, .gate) { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--solid); }
 body:not(.moon) .inside .plate { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); box-shadow: none; color: var(--text); }
 body:not(.moon) .inside .plate.y { background: var(--live); color: #111; }
 body:not(.moon) .inside .film > i { margin-bottom: 8px; border-radius: 6px; background: #05060a; overflow: hidden; }
@@ -193,4 +239,5 @@ body:not(.moon) .inside .seat { width: 150px; height: auto; padding: 10px; borde
 body:not(.moon) .inside .flaps { height: 44px; border: 1px solid var(--line); border-radius: 8px; }
 body:not(.moon) .inside .lever { width: auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 body:not(.moon) .inside .gate .door { width: auto; height: auto; padding: 0; }
-body:not(.moon) .inside .hall.control { padding-bottom: 0; }
+body:not(.moon) .inside .hall:is(.control, .village) { padding: 0; }
+body:not(.moon) .inside :is(.call, .tile) { border: 1px solid var(--line); border-radius: 10px; background: var(--solid); }

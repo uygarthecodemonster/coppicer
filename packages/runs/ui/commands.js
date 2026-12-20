@@ -1,5 +1,6 @@
 // The command bar: everything the operator can do or go to, found by typing.
 // It only makes lists. What a command does is named in `data`, like on a button.
+import { villagesOf } from "./moon/teams.js";
 import { isOpen } from "./parts.js";
 import { needPath, nextLine, runState } from "./words.js";
 
@@ -24,6 +25,7 @@ export function everywhere(home) {
       { group: "Workflows", label: `Hide or delete ${workflow.name}`, hint: "", sign: "trash", data: { do: "put-away", workflow: workflow.id } },
     ];
   });
+  const projects = villagesOf(home).filter(({ project }) => project).map(({ project, sub }) => ({ group: "Projects", label: project, hint: sub, sign: "network", data: go(`/p/${encodeURIComponent(project)}`) }));
   const away = home.away.flatMap(({ id, name: label, gone }) => [
     !gone && { group: "Hidden", label: `Bring back ${label}`, hint: "", sign: "eye", data: { do: "hide", workflow: id, on: "no" } },
     { group: "Hidden", label: `Delete ${label}`, hint: gone ? "Only its old runs are left" : "", sign: "trash", data: { do: "ask-delete", workflow: id } },
@@ -31,8 +33,9 @@ export function everywhere(home) {
   const agents = home.workflows.filter(({ run }) => run).flatMap(({ name: team, run, nodes }) => nodes.map((node) => ({ group: "Agents", label: node.title, hint: [node.role, team].filter(Boolean).join(", "), sign: "bot", data: go(`/r/${run.id}/${node.id}`) })));
   const sessions = (home.claude?.sessions ?? []).map(({ name: label, project, path, state }) => ({ group: "Claude Code", label, hint: [project, state !== "closed" && runState(state)].filter(Boolean).join(", "), sign: "bot", data: go(path) }));
   return [
-    ...needs, ...workflows, ...agents, ...sessions, ...away,
+    ...needs, ...projects, ...workflows, ...agents, ...sessions, ...away,
     { group: "Coppicer", label: "All workflows", hint: "The first page", sign: "network", data: go("/") },
+    { group: "Coppicer", label: "The base", hint: "Every project in one line", sign: "workflow", data: go("/base") },
     { group: "Coppicer", label: "Rules", hint: "What agents follow in every run", sign: "book-open", hot: "u", data: go("/rules") },
     { group: "Coppicer", label: home.hold ? "Continue all" : "Hold all", hint: home.hold ? "Everything goes on" : "Every workflow waits", sign: home.hold ? "play" : "pause", hot: "h", data: { do: "hold", on: home.hold ? "no" : "yes" } },
     { group: "Coppicer", label: "The Moon or the flat map", hint: "The other way to look at everything", sign: "globe", hot: "g", data: { do: "world" } },

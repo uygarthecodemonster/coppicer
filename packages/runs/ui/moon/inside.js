@@ -16,11 +16,9 @@ const STEEL = { wall: ["#50566c", "#4d5369", "#535970", "#4b5167"], seam: "#2834
 /** The walls of every room. A colony's dome is made of steel. */
 const WALLS = {
   control: { wall: ["#33518a", "#2f4b80", "#375793", "#2c4676"], seam: "#1c2c50", trim: C.GOLD },
-  shelves: { wall: ["#a06a34", "#9a6530", "#a66e38", "#94602c"], seam: "#5a3312", trim: C.ORANGE },
   numbers: { wall: ["#2c6b5b", "#296455", "#2f7161", "#275f51"], seam: "#163a31", trim: C.GOLD },
   history: { wall: ["#54468a", "#4f4182", "#594a92", "#4a3d7a"], seam: "#2a2150", trim: C.GOLD },
   workshop: { wall: ["#7c4438", "#753f34", "#83483c", "#6e3b30"], seam: "#3f1f18", trim: C.FOIL },
-  crew: { wall: ["#39747a", "#356d73", "#3d7b82", "#31666c"], seam: "#1a3d41", trim: C.GOLD },
 };
 const LAMPS = { green: C.GREEN, foil: C.FOIL, ice: C.ICE, red: C.RED };
 /** What a film on a rack says with its lamp, and somebody at a desk with theirs. */
@@ -63,13 +61,6 @@ const DECKS = {
       box(x + 33 + i * 32, foot - 70, 12, 10, [C.RED, C.GREEN, C.FOIL][i], 3.3, 0.3, { lit: 0.8 });
     }
   }],
-  crew: ["#3f7f86", ({ box, x, foot }) => {
-    for (const r of [0, 1]) {
-      box(x + 16, foot - 16 - r * 38, 96, 8, C.GREY, 3, 0.6);
-      box(x + 18, foot - 28 - r * 38, 92, 12, C.WHITE, 2.9, 0.6);
-      box(x + 44, foot - 32 - r * 38, 66, 16, r ? C.BLUE : C.ORANGE, 3, 0.6);
-    }
-  }],
   now: ["#b5642c", ({ box, x, foot }) => {
     for (let i = 0; i < 3; i += 1) {
       box(x + 16 + i * 40, foot - 26, 30, 26, C.LIGHT, 3, 0.6);
@@ -79,7 +70,7 @@ const DECKS = {
 };
 for (const [like, name] of [["history", "runs"], ["shelves", "shelf"], ["numbers", "figures"], ["workshop", "dials"]]) DECKS[name] = DECKS[like];
 
-const SAID = ["fur", "deck", "on", "lift", "lamp", "level", "mark", "state", "picture", "tone", "colour", "code", "people", "desks", "asleep", "of", "full", "count"];
+const SAID = ["fur", "deck", "on", "lift", "lamp", "level", "state", "picture", "tone", "colour", "code", "people", "desks", "of", "count"];
 
 /** Whether all of it is seen: what its room cuts off isn't there for the furniture either. */
 function fits(one, root) {
@@ -254,30 +245,13 @@ export function inside(host, { calm = false } = {}) {
       box(x, y + h - 8, w, 8, C.GREY, 0.9, 0.6);
       for (const [a, b] of [[x + 10, y + 16], [x + w - 18, y + 16], [x + 10, y + h - 24], [x + w - 18, y + h - 24]]) box(a, b, 8, 8, C.GOLD, 0.9, 0.3);
     },
-    /** A tank that stands: `level` is how full it is, and `mark` where it must stop, both from 0 to 1. */
-    tank({ x, y, w, h, level = "0", mark }) {
-      const [cx, cy, glass] = [x + w / 2, y + h / 2, h - 142];
-      box(x, y, w, h, "#8a94ab", 0.6, 0.8);
-      box(x + 8, y + 8, w - 16, h - 16, "#a3b4d2", 0.7, 0.4);
-      rod(cx, cy, 2.2, 1.55, (h - 108) / UNIT, C.GREY);
-      for (const s of [-1, 1]) rod(cx, cy + (s * (h - 100)) / 2, 2.3, 1.62, 0.5, C.GOLD);
-      box(cx - 39, cy - glass / 2, 78, glass, C.GLASS, 4, 0.3);
-      const full = Math.max(8, Math.min(1, Number(level)) * (glass - 8));
-      box(cx - 35, cy + glass / 2 - 4 - full, 70, full, C.FOIL, 4.1, 0.3, { lit: 1.3 });
-      for (let i = 1; i < 10; i += 1) box(cx + 39, cy - glass / 2 + (i * glass) / 10, 14, 4, C.WHITE, 4.1, 0.2, { lit: 0.3 });
-      if (mark) box(cx + 39, cy + glass / 2 - Number(mark) * glass - 2, 34, 4, C.RED, 4.2, 0.2, { lit: 1.6 });
-    },
-    /** The same lying down, for a dial. */
-    gauge({ x, y, w, h, level = "0", mark }) {
+    /** A tank that lies, for a dial: `level` is how full it is, from 0 to 1. */
+    gauge({ x, y, w, h, level = "0" }) {
       const [cx, cy, glass] = [x + w / 2, y + h / 2, w - 40];
       rod(cx, cy, 2.2, Math.min(1.5, h / UNIT / 2.2), w / UNIT, C.GREY, { lies: true });
       for (const s of [-1, 1]) rod(cx + (s * w) / 2, cy, 2.3, Math.min(1.6, h / UNIT / 2), 0.5, C.GOLD, { lies: true });
       box(cx - glass / 2, cy - 30, glass, 60, C.GLASS, 3.9, 0.3);
       box(cx - glass / 2 + 4, cy - 26, Math.max(8, Math.min(1, Number(level)) * (glass - 8)), 52, C.FOIL, 4, 0.3, { lit: 1.4 });
-      if (!mark) return;
-      const at = cx - glass / 2 + Number(mark) * glass;
-      box(at - 4, cy - 54, 8, 106, C.RED, 4.2, 0.4, { lit: 1.6 });
-      box(at - 16, cy - 66, 32, 18, C.RED, 4.4, 0.5, { lit: 0.7 });
     },
     /** A rack with a film in every place. Whoever has its time has a yellow lamp, and a free place only its hooks. */
     rack({ x, w, bits }) {
@@ -360,8 +334,8 @@ export function inside(host, { calm = false } = {}) {
       dot(cx - 14, yes ? y + 10 : y + h - 8, 3.4, 0.62, yes ? C.GREEN : C.RED, { lit: 0.5 });
       box(cx + 16, y + 12, 18, 18, yes ? C.GREEN : "#5e1f22", 1.75, 0.3, { lit: yes ? 2.2 : 0.2 });
     },
-    /** Crates that say a number: `value` of them are there, and `of` have a place. `full` are filled. */
-    stock({ x, y, w, h, count: value = "0", of = "10", full = "0" }) {
+    /** Crates that say a number: `value` of them are there, and `of` have a place. */
+    stock({ x, y, w, h, count: value = "0", of = "10" }) {
       const [n, places, cols] = [Number(value), Math.max(Number(of), Number(value)), Math.ceil(Math.max(Number(of), Number(value)) / 2)];
       const [side, gap] = [Math.min(60, (w - (cols - 1) * 10) / cols, (h - 10) / 2), 10];
       for (let i = 0; i < places; i += 1) {
@@ -369,7 +343,7 @@ export function inside(host, { calm = false } = {}) {
         if (i < n) {
           box(a, b, side, side, C.GOLD, 2.4, 1.6);
           box(a + side * 0.1, b + side * 0.13, side * 0.8, side * 0.13, C.FOIL, 2.6, 0.3);
-          box(a + side / 3, b + side * 0.45, side / 3, side * 0.3, i < Number(full) ? C.GREEN : C.INK, 2.6, 0.3, { lit: i < Number(full) ? 1 : 0 });
+          box(a + side / 3, b + side * 0.45, side / 3, side * 0.3, C.INK, 2.6, 0.3);
         } else for (const [c, d] of [[0, 0], [side - 16, 0], [0, side - 6], [side - 16, side - 6]]) box(a + c, b + d, 16, 6, C.GREY, 1, 0.2);
       }
     },
@@ -390,17 +364,6 @@ export function inside(host, { calm = false } = {}) {
           box(x + 5 + (c * (w - 6)) / cols, y + 5 + (r * (h - 6)) / rows, (w - 6) / cols - 5, (h - 6) / rows - 5, C.LIGHT, 1.4, 0.5);
           box(x + (c + 0.5) * ((w - 6) / cols) - 6, y + (r + 0.5) * ((h - 6) / rows), 18, 5, C.INK, 1.7, 0.2);
         }
-    },
-    /** A bunk bed, with somebody asleep in it if `asleep` says so. */
-    bunks({ x, y, w, h, asleep, colour }) {
-      for (const r of [0, 1]) {
-        const foot = y + h - r * (h / 2);
-        box(x, foot - 14, w, 12, C.GREY, 2.4, 3);
-        box(x + 4, foot - 30, w - 8, 16, C.WHITE, 2.3, 2.8);
-        box(x + w * 0.3, foot - 36, w * 0.66, 22, r ? C.BLUE : C.ORANGE, 2.5, 2.8);
-      }
-      for (const a of [x - 4, x + w - 6]) box(a, y, 10, h, C.MID, 2.6, 0.4);
-      if (asleep === "yes") person(x + w * 0.2, y + h - 30, 2.6, colour || "#5aa9ff", "sleep", { face: half, size: 1.2 });
     },
     /** The people of the floor: `people` is a list of [colour, what they do, whether it's a program, whether they carry]. With `desks` each one has a console. */
     crowd({ x, w, people: list = "[]", desks }) {

@@ -1,4 +1,4 @@
-import { baseRoom, domeRoom, dress, filmDialog, isBaseRoom, isDomeRoom } from "./base.js";
+import { baseRoom, domeRoom, dress, filmDialog, isBaseRoom, isDomeRoom, isProject, projectRoom, TITLES } from "./base.js";
 import { everywhere, found, sayings } from "./commands.js";
 import { put } from "./html.js";
 import { keptOf, listen, watchKept } from "./kept.js";
@@ -116,17 +116,17 @@ async function watchedPage([id, ...more]) {
 
 /** The numbers of the base. They are counted again a few seconds after somebody asked for them. */
 let counted = { at: 0, numbers: null };
-const ROOM_NAMES = { control: "Mission control", shelves: "Shelves", numbers: "Numbers", history: "History", workshop: "Workshop", crew: "Crew", now: "Now", shelf: "Shelf", dials: "Dials" };
 
-/** A room of the base in the ship, or of the dome of a workflow. */
-async function roomPage(home, id, workflow) {
+/** A room of the base in the ship, of the dome of a workflow, or the page of a project. */
+async function roomPage(home, id, { workflow = null, project = null } = {}) {
   watchKept(home);
   if (Date.now() - counted.at > 5000) counted = { at: Date.now(), numbers: await call("numbers") };
   const data = { home, look, flat: moonView === null, numbers: counted.numbers, rules: id === "workshop" ? await call("rules") : null, detail: id === "dials" ? await call(`workflows/${workflow}`) : null };
+  if (project) return { title: project, crumbs: [{ href: "/base", label: "The base" }, { label: project }], content: projectRoom(project, data), inside: true };
   const name = workflow ? home.workflows.find((one) => one.id === workflow).name : "The base";
   const first = id === (workflow ? "now" : "control");
-  const crumbs = first ? [{ label: name }] : [{ href: workflow ? `/w/${workflow}/now` : "/base", label: name }, { label: ROOM_NAMES[id] }];
-  return { title: first ? name : `${name}, ${ROOM_NAMES[id].toLowerCase()}`, crumbs, content: workflow ? domeRoom(id, workflow, data) : baseRoom(id, data), inside: true };
+  const crumbs = first ? [{ label: name }] : [{ href: workflow ? `/w/${workflow}/now` : "/base", label: name }, { label: TITLES[id] }];
+  return { title: first ? name : `${name}, ${TITLES[id].toLowerCase()}`, crumbs, content: workflow ? domeRoom(id, workflow, data) : baseRoom(id, data), inside: true };
 }
 
 async function load() {
@@ -135,8 +135,9 @@ async function load() {
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
     if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show) };
-    if (area === "base" && !more && isBaseRoom(id ?? "control")) return roomPage(home, id ?? "control", null);
-    if (area === "w" && isDomeRoom(more) && home.workflows.some((one) => one.id === id)) return roomPage(home, more, id);
+    if (area === "base" && !more && isBaseRoom(id ?? "control")) return roomPage(home, id ?? "control");
+    if (area === "w" && isDomeRoom(more) && home.workflows.some((one) => one.id === id)) return roomPage(home, more, { workflow: id });
+    if (area === "p" && id && !more && isProject(home, decodeURIComponent(id))) return roomPage(home, "village", { project: decodeURIComponent(id) });
     if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
@@ -421,6 +422,10 @@ const actions = {
   undo: ({ change }) => call(`changes/${change}/undo`, {}),
   set: ({ workflow, field, value }) => call("changes", { workflow, field, value: JSON.parse(value) }),
   change: async (data) => openDialog(sheets.changeDialog(await stepOf(data))),
+  async "copy-text"({ text }) {
+    await navigator.clipboard.writeText(text);
+    tell("Copied. Paste it to Claude.");
+  },
   async copy(data) {
     const { run, step } = await stepOf(data);
     await navigator.clipboard.writeText(repairNote(run, step));

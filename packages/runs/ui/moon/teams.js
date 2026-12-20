@@ -76,8 +76,40 @@ function lineOf(steps, run, rest) {
   return { tone: "live", sub: live.length > 1 ? `${live.length} at work` : cut([live[0].title, live[0].says].filter(Boolean).join(": ")) };
 }
 
-/** The colour of every workflow's colony, by its id. */
-export const coloursOf = (workflows) => new Map(neighbours(workflows).map(({ id }, nth) => [id, COLOURS[nth % COLOURS.length]]));
+/** What a workflow belongs to: its project, or only itself. */
+export const keyOf = ({ project, id }) => (project ? `p:${project}` : id);
+/** Workflows of one project next to each other, the projects in the order of their first workflow. */
+export function together(workflows) {
+  const sorted = neighbours(workflows);
+  const keys = [...new Set(sorted.map(keyOf))];
+  return keys.flatMap((key) => sorted.filter((workflow) => keyOf(workflow) === key));
+}
+
+/** The colour of every workflow's colony, by its id. A project has one colour for all of its colonies. */
+export function coloursOf(workflows) {
+  const keys = [...new Set(together(workflows).map(keyOf))];
+  return new Map(workflows.map((workflow) => [workflow.id, COLOURS[keys.indexOf(keyOf(workflow)) % COLOURS.length]]));
+}
+
+/**
+ * The villages: every project with its workflows, its colour, and one line about what happens there. A workflow without
+ * a project is a village of its own.
+ */
+export function villagesOf(home, name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id) {
+  const colours = coloursOf(home.workflows);
+  const lines = together(home.workflows);
+  return [...new Set(lines.map(keyOf))].map((key) => {
+    const workflows = lines.filter((line) => keyOf(line) === key);
+    const open = workflows.filter(({ run }) => run && isOpen(run));
+    const asks = open.find(({ run }) => run.state === "asking");
+    const stuck = open.find(({ run }) => run.state === "stuck");
+    const live = open.filter(({ run }) => awake(run));
+    const next = workflows.filter((line) => line.next && line.on).toSorted((a, b) => a.next.localeCompare(b.next))[0];
+    const [tone, sub] = asks ? ["ask", `${asks.name} needs you`] : stuck ? ["wrong", `${stuck.name} is stuck`]
+      : live.length > 0 ? ["live", live.length > 1 ? `${live.length} at work` : `${live[0].name} is at work`] : ["", next ? nextLine(next, name) : workflows.length > 1 ? "Rests" : nextLine(workflows[0], name)];
+    return { id: key, name: workflows[0].project || workflows[0].name, project: workflows[0].project || null, colour: colours.get(workflows[0].id), workflows, tone, sub, awake: live.length > 0 };
+  });
+}
 
 /**
  * Every camp. `view` is the run on the screen, which may be an older one or an earlier moment of it, and `kept` are the
@@ -86,13 +118,14 @@ export const coloursOf = (workflows) => new Map(neighbours(workflows).map(({ id 
 export function teamsOf(home, view, { show = "all", kept = [] } = {}) {
   const name = (id) => home.workflows.find((workflow) => workflow.id === id)?.name ?? id;
   const shown = view?.run ?? null;
-  const own = neighbours(home.workflows).map((workflow, nth) => {
+  const tint = coloursOf(home.workflows);
+  const own = together(home.workflows).map((workflow) => {
     const run = shown && !shown.watched && shown.workflow === workflow.id ? shown : null;
     const steps = (run?.steps ?? workflow.nodes).map((step) => personOf(step, run ?? workflow.run));
     const path = run ? `/r/${run.id}` : workflow.run ? `/r/${workflow.run.id}` : null;
     const last = workflow.run && !isOpen(workflow.run) && workflow.run.state !== "done" ? { failed: "Ended without a result", stopped: "Stopped" }[workflow.run.state] : null;
     return {
-      id: workflow.id, name: workflow.name, colour: COLOURS[nth % COLOURS.length], steps, path, home: path ?? `/w/${workflow.id}`, workflow: workflow.id,
+      id: workflow.id, name: workflow.name, colour: tint.get(workflow.id), project: workflow.project || null, steps, path, home: path ?? `/w/${workflow.id}`, workflow: workflow.id,
       run: run ?? workflow.run, awake: awake(run ?? workflow.run), tools: ["console", "telescope", "workshop", ...(workflow.shelf ? ["shelf"] : [])], stores: workflow.fills ?? null, ...lineOf(steps, run ?? workflow.run, last ?? nextLine(workflow, name)),
     };
   });
@@ -123,7 +156,7 @@ export function thingsOf(home) {
   const next = nextOf(home);
   return [
     { id: "needs", what: "tower", at: [-0.8, 24], size: 1.5, label: needs > 0 ? `${needs} need${needs === 1 ? "s" : ""} you` : "News", tone: needs > 0 ? "warm" : "", path: needs === 1 ? needPath(home.needs[0]) : null },
-    { id: "teams", what: "lander", at: [1.13, 25], size: 1.4, label: "All teams" },
+    { id: "teams", what: "lander", at: [1.13, 25], size: 1.4, label: "All projects" },
     { id: "find", what: "dish", at: [-1.52, 27], size: 1.7, label: "Search" },
     { id: "next", what: "rocket", at: [1.56, 26], size: 1.6, label: home.hold ? "Everything waits" : next ? `Next start ${clock(next.next)}` : "Today" },
     { id: "rules", what: "stone", at: [0.02, 34], size: 1.2, label: "Workshop" },

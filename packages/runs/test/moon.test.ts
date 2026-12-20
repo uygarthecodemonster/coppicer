@@ -10,7 +10,7 @@ import { SLOTS, rack } from "../ui/moon/rack.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { FEET, GATE, TOP, UNDER, WIDTH, aboard, wayTo } from "../ui/moon/ship.js";
 // @ts-expect-error The page's own files are plain JavaScript.
-import { coloursOf, deskOf, neighbours, teamsOf, thingsOf } from "../ui/moon/teams.js";
+import { coloursOf, deskOf, neighbours, teamsOf, thingsOf, together, villagesOf } from "../ui/moon/teams.js";
 
 const step = (id: string, more: object = {}) => ({ id, title: id, role: "", by: "agent", needs: [], state: "todo", asking: false, now: null, ...more });
 const line = (id: string, more: object = {}) => ({ id, name: `Team ${id}`, on: true, after: null, next: null, choices: [], nodes: [step("a"), step("b", { by: "code" })], run: null, history: [], runs: 0, ...more });
@@ -76,6 +76,29 @@ describe("the camps on the Moon", () => {
     const teams = Array.from({ length: 10 }, (_, i) => ({ id: String(i), steps: Array.from({ length: 6 + (i % 4) * 3 }, (_, k) => ({ id: String(k) })) }));
     const camps = plan(teams) as { x: number; z: number; r: number }[];
     for (const [i, a] of camps.entries()) for (const b of camps.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(a.r + b.r);
+  });
+
+  it("puts the camps of one project together, closer to each other than to anybody else, and nobody in anybody's way", () => {
+    const sizes = [["a", "x", 10], ["b", "x", 8], ["c", "y", 5], ["d", "y", 4], ["e", "y", 10], ["f", null, 12], ["g", null, 3]] as const;
+    const teams = sizes.map(([id, project, size]) => ({ id, project, steps: Array.from({ length: size }, (_, k) => ({ id: String(k) })) }));
+    const camps = plan(teams) as { team: { id: string; project: string | null }; x: number; z: number; r: number; far: number; village: { key: string; alone: boolean } }[];
+    expect(camps.map(({ team }) => team.id).sort()).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+    const apart = (a: (typeof camps)[number], b: (typeof camps)[number]) => Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r;
+    for (const [i, a] of camps.entries()) for (const b of camps.slice(i + 1)) expect(apart(a, b), `${a.team.id} and ${b.team.id}`).toBeGreaterThan(a.team.project && a.team.project === b.team.project ? 0 : 3);
+    for (const { far, r } of camps) expect(far - r).toBeGreaterThan(24);
+    expect(camps.filter(({ village }) => village.alone).map(({ team }) => team.id)).toEqual(["f", "g"]);
+  });
+
+  it("gives a project one name, one colour and one line about what happens there", () => {
+    const workflows = [line("cut", { project: "Films", next: "2026-01-05T20:00:00Z" }), line("news"), line("post", { project: "Films", run: { id: "r1", state: "working" } })];
+    expect(together(workflows).map(({ id }: { id: string }) => id)).toEqual(["cut", "post", "news"]);
+    const colours = coloursOf(workflows) as Map<string, string>;
+    expect(colours.get("cut")).toBe(colours.get("post"));
+    expect(colours.get("cut")).not.toBe(colours.get("news"));
+    const said = (more: object[]) => (villagesOf(home({ workflows: more })) as { name: string; project: string | null; tone: string; sub: string; awake: boolean }[]).map(({ name, project, tone, sub, awake }) => [name, project, tone, sub, awake]);
+    expect(said(workflows)).toEqual([["Films", "Films", "live", "Team post is at work", true], ["Team news", null, "", "Starts by hand", false]]);
+    expect(said([workflows[0]!, line("post", { project: "Films", run: { id: "r1", state: "asking" } })])[0]).toEqual(["Films", "Films", "ask", "Team post needs you", true]);
+    expect(said([line("a", { project: "P" }), line("b", { project: "P" })])[0]).toEqual(["P", "P", "", "Rests", false]);
   });
 
   it("leaves everybody where they are when somebody joins or goes", () => {

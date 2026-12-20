@@ -351,7 +351,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   function look() {
     const { turn, down, far, aside, up } = eye;
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
-    const high = 0.36 - 0.12 * soft(far, 45, 100);
+    // From very far away, where many villages lie, the camera looks more from above: so those behind the ship show too.
+    const high = 0.36 - 0.12 * soft(far, 45, 100) + 0.36 * soft(far, 135, 215);
     wrapped(s * down + c * aside, up, c * down - s * aside, middle);
     camera.position.set(middle.x + s * Math.cos(high) * far, middle.y + Math.sin(high) * far, middle.z + c * Math.cos(high) * far);
     camera.lookAt(middle);
@@ -376,7 +377,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   function aim(to, seconds = 1.1) {
     Object.assign(goal, { up: seconds ? 1.2 : eye.up }, visited ? {} : { aside: 0 }, to);
     goal.down = limit(goal.down, 0, 60);
-    goal.far = limit(goal.far, 13, 145);
+    goal.far = limit(goal.far, 13, 215);
     if (to.turn !== undefined && seconds) goal.turn = eye.turn + within(goal.turn, eye.turn);
     gliding = calm || !seconds ? null : { from: { ...eye }, t: 0, seconds };
     if (!gliding) Object.assign(eye, goal);
@@ -440,7 +441,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   canvas.addEventListener("pointerleave", () => pointed(null));
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const far = limit(goal.far * Math.exp(event.deltaY * 0.0011), 13, 130);
+    const far = limit(goal.far * Math.exp(event.deltaY * 0.0011), 13, 215);
     aim({ ...goal, far, up: 1.2 + 7.8 * soft(far, 60, 110) }, 0.25);
   }, { passive: false });
 
@@ -564,7 +565,10 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     /** Everything. With many camps the front ones lie farther out, so it's seen from farther away. */
     whole() {
       const edge = Math.max(0, ...[...parts.values()].map(({ plan: { turn, far, r } }) => Math.cos(turn) * far + r));
-      return { ...HOME, far: HOME.far + Math.max(0, edge - 43) * 2.5 };
+      // With villages all around the ship, the farthest one says how far away the camera has to be.
+      const out = Math.max(0, ...[...parts.values()].map(({ plan: { far, r } }) => far + r));
+      const more = Math.max(0, out - 52);
+      return { ...HOME, far: HOME.far + Math.max(Math.max(0, edge - 43) * 2.5, more * 3.1), down: HOME.down + Math.min(12, more * 0.5) };
     },
     /** Where a camp is, to look at it. */
     /** `room` is how many pixels of the window are needed for something else, on the right. */
@@ -576,6 +580,9 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     },
     /** Where everything that has a name is on the screen. */
     places() {
+      // One ring and one name for every village of more than one camp.
+      const hearts = new Map([...parts.values()].filter(({ plan: { village } }) => !village.alone).map(({ plan: { village } }) => [village.key, village]));
+      const homes = [...hearts.values()].map(({ key, x, z, r, turn }) => ({ village: key, side: Math.abs(turn) > 1.15 ? Math.sign(turn) : 0, ...around({ x, z, r: r - 2 }) }));
       const [c, s] = [Math.cos(eye.turn), Math.sin(eye.turn)];
       const camps = [...parts].flatMap(([team, part]) => [
         { team, ...around(part.plan) },
@@ -587,7 +594,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       const crowd = people.map((one) => ({ team: one.team.id, step: one.step.id, state: one.step.state, held: one.held, ...sign(one.x, one.y + (one.act === "ask" ? handUp : one.act === "jump" ? jumping : standing), one.z) }));
       const near = things.map(({ id, what, x, z, size }) => ({ thing: id, ...sign(x, (PLACES[what].sign || 2.2) * size, z) }));
       const offered = offers.map((one, i) => ({ offer: i, ...sign(one.x + s * 1.3, 0.1, one.z + c * 1.3), shown: true }));
-      return [...camps, ...crowd, ...near, ...offered, { thing: "ship", ...sign(WIDTH * 0.95 * c, TOP * 0.72, -WIDTH * 0.95 * s) }];
+      return [...homes, ...camps, ...crowd, ...near, ...offered, { thing: "ship", ...sign(WIDTH * 0.95 * c, TOP * 0.72, -WIDTH * 0.95 * s) }];
     },
     /** The way that work takes now, through the air: from whoever is done, or from the hub, to whoever goes on with it. */
     flows() {

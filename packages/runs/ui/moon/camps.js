@@ -3,6 +3,7 @@
 import { Kit, ROUND, THREE, ball, block, bowl, hoop, lamp, tint, white } from "./kit.js";
 import { DARK, DESKS, FOIL, GREY, LIGHT, MID, ORANGE, WARM, WHITE, flat, loose, tools } from "./desks.js";
 import { hash } from "./land.js";
+import { keyOf } from "./teams.js";
 
 export const MIDDLE = 37;
 const MOTES = 12;
@@ -14,26 +15,60 @@ export const within = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 /** How much room a team gets. A team that still grows says how many it should have room for. */
 export const roomFor = ({ steps, room = steps.length }) => 2.4 * Math.sqrt(Math.max(room, steps.length, 2) + 2.4);
 
-/** Where the camps are. The first two are in front of the ship, the next ones go around it, left and right in turns. */
+/** The camps that stand together: those of one project, or one camp alone. Each camp has its place around the middle. */
+function villages(teams) {
+  const all = [];
+  for (const [nth, team] of teams.entries()) {
+    const key = keyOf(team);
+    const one = all.find((village) => village.key === key) ?? all[all.push({ key, camps: [] }) - 1];
+    one.camps.push({ team, nth, r: roomFor(team) });
+  }
+  for (const one of all) {
+    const n = one.camps.length,
+      big = Math.max(...one.camps.map(({ r }) => r)),
+      // Two stand side by side, more stand around a square, as close as their rings allow.
+      out = n === 1 ? 0 : n === 2 ? (one.camps[0].r + one.camps[1].r) / 2 + 0.6 : (big + 0.6) / Math.sin(Math.PI / n);
+    one.spots = one.camps.map((_, i) => {
+      const a = n === 2 ? Math.PI / 2 + i * Math.PI : (i / n) * 2 * Math.PI + Math.PI;
+      return [Math.sin(a) * out, Math.cos(a) * out];
+    });
+    one.r = out + big;
+  }
+  return all;
+}
+
+/**
+ * Where the camps are. The camps of one project are a village. The first two villages are in front of the ship, the next
+ * ones go around it, left and right in turns.
+ */
 export function plan(teams) {
+  const all = villages(teams);
   let ring = MIDDLE,
     left = -0.06,
     right = 0.06;
-  const wide = (far) => teams.reduce((sum, team) => sum + (2 * (roomFor(team) + 3.3)) / round(far), 0.12);
-  while (wide(ring - 3) > 6.1) ring += 2;
-  return teams.map((team, nth) => {
-    const r = roomFor(team),
-      far = ring + [0, 1.5, -3, -2][nth % 4] + (r - 8) * 0.4,
-      half = (r + 3.3) / round(far),
+  // A big village lies farther out, so that it doesn't reach the things around the ship.
+  const farOf = (r, nth) => Math.max(ring + [0, 1.5, -3, -2][nth % 4] + (r - 8) * 0.4, r + 31);
+  const wide = () => all.reduce((sum, { r }, nth) => sum + (2 * (r + 3.3)) / round(farOf(r, nth)), 0.12);
+  while (wide() > 6.1) ring += 2;
+  return all.flatMap((village, nth) => {
+    const far = farOf(village.r, nth),
+      half = (village.r + 3.3) / round(far),
       turn = nth % 2 ? right + half : left - half;
     if (nth % 2) right += half * 2;
     else left -= half * 2;
-    const [x, z] = polar(turn, far),
-      c = Math.cos(turn),
-      s = Math.sin(turn);
-    /** From the camp's own view (aside, towards the front) to the map. */
-    const at = (u, v) => [x + u * c + v * s, z - u * s + v * c];
-    return { team, nth, turn, far, x, z, r, at, seats: new Map(), places: [] };
+    const [hx, hz] = polar(turn, far),
+      hc = Math.cos(turn),
+      hs = Math.sin(turn);
+    return village.camps.map(({ team, nth: own, r }, i) => {
+      const [u, v] = village.spots[i],
+        [x, z] = [hx + u * hc + v * hs, hz - u * hs + v * hc],
+        around = Math.atan2(x, z),
+        c = Math.cos(around),
+        s = Math.sin(around);
+      /** From the camp's own view (aside, towards the front) to the map. */
+      const at = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+      return { team, nth: own, turn: around, far: Math.hypot(x, z), x, z, r, at, seats: new Map(), places: [], village: { key: village.key, x: hx, z: hz, r: village.r, turn, alone: village.camps.length === 1 } };
+    });
   });
 }
 
