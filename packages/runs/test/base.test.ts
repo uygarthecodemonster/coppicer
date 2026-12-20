@@ -258,5 +258,15 @@ describe("a thing from a shelf", () => {
     expect(card).toContain("A &lt;film&gt;");
     expect(card).toContain('<video src="/api/workflows/post/shelf/f1/film"');
     expect(card).toContain('poster="/api/workflows/post/shelf/f1/picture"');
+    expect(card).not.toContain("Change the time");
+  });
+
+  it("offers another time, in the time of this computer, when it has one that can be changed", () => {
+    const due = new Date(2026, 11, 20, 21, 5).toISOString();
+    const one = { id: "f1", title: "A film", state: "next", note: "", at: null, due, moves: true, points: [], picture: false, film: false, links: [] };
+    const card = text(filmDialog("post", one));
+    expect(card).toContain('data-do="move" data-workflow="post" data-item="f1"');
+    expect(card).toContain('value="2026-12-20T21:05"');
+    expect(text(filmDialog("post", { ...one, moves: false }))).not.toContain("Change the time");
   });
 });

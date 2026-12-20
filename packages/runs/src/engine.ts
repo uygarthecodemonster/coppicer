@@ -64,7 +64,7 @@ export class Engine {
     this.now = options.now ?? (() => new Date());
   }
 
-  start(workflowId: string, request: { trigger: Trigger; choice?: string | null; due?: string | null; source?: Source | null }): string {
+  start(workflowId: string, request: { trigger: Trigger; choice?: string | null; due?: string | null; source?: Source | null; why?: string | null }): string {
     const workflow = this.workflow(workflowId);
     if (!workflow) throw new EngineError("This workflow doesn't exist.");
     const choice = request.choice ?? null;
@@ -82,6 +82,7 @@ export class Engine {
       choice,
       due: request.due ?? null,
       source,
+      why: request.why ?? null,
       steps: workflow.steps.map(({ id: step, title, role, by, model, needs, under, once }) => ({ id: step, title, role, by, model, needs, under, once })),
     });
     this.go(id);

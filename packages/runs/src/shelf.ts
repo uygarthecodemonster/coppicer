@@ -4,7 +4,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { ask, cut, moment } from "./ask.js";
-import type { Workflow } from "./workflow.js";
+import { WorkflowError, type Workflow } from "./workflow.js";
 
 /** How the page colours an item. "next" goes out next, "out" is out, "held" has a fault, "away" was put aside. */
 const STATES = ["ready", "next", "out", "held", "away"] as const;
@@ -19,6 +19,8 @@ export interface ShelfItem {
   at: string | null;
   /** When it goes out, if it has its time. */
   due: string | null;
+  /** Its time can be changed from the page. */
+  moves: boolean;
   points: { name: string; value: number }[];
   picture: boolean;
   film: boolean;
@@ -72,6 +74,7 @@ export async function readShelf(workflow: Workflow): Promise<{ items: ShelfItem[
       note: cut(one.note, 400),
       at: moment(one.at),
       due: moment(one.due),
+      moves: one.moves === true && workflow.move.length > 0,
       points: points.slice(0, 8).map(([name, value]) => ({ name: name.slice(0, 30), value })),
       picture: own.picture !== null,
       film: own.film !== null,
@@ -80,6 +83,18 @@ export async function readShelf(workflow: Workflow): Promise<{ items: ShelfItem[
   }
   kept.set(workflow.id, files);
   return { items };
+}
+
+/** Other programs have to hear of the new time, and they may be slow. */
+const MOVE_MS = 90_000;
+
+/** Gives one item another time. It answers with what happened, in a sentence, and fails with the reason when it can't. */
+export async function moveItem(workflow: Workflow, item: string, at: string): Promise<string> {
+  if (workflow.move.length === 0 || !/^[\w.-]+$/.test(item) || item.startsWith("-")) throw new WorkflowError("Its time can't be changed.");
+  const answer = (await ask(workflow, [...workflow.move, item, at], MOVE_MS).catch(() => null)) as { said?: unknown; problem?: unknown } | null;
+  const said = cut(answer?.said, 400);
+  if (!said) throw new WorkflowError(cut(answer?.problem, 400) || "The program that changes the time didn't answer. Look at the shelf in a minute before you try again.");
+  return said;
 }
 
 /** The picture or the film of one item, or null when it has none that may be shown. */

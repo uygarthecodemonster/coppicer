@@ -114,7 +114,7 @@ export const speaker = (event) => (event.type === "helper.started" ? null : (eve
 export function eventLine(event, name = (id) => id) {
   switch (event.type) {
     case "run.started":
-      return `Started ${{ hand: "by you", schedule: "on schedule", workflow: `with the result of ${name(event.source?.workflow)}` }[event.trigger]}`;
+      return `Started ${{ hand: "by you", schedule: "on schedule", workflow: `with the result of ${name(event.source?.workflow)}`, lookout: `by itself. ${event.why ?? ""}` }[event.trigger]}`;
     case "run.ended":
       return { done: "Everything is done", failed: "Ended without a result", stopped: "Stopped by you" }[event.outcome];
     case "run.saved":

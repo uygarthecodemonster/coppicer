@@ -1,4 +1,4 @@
-// Asks one of a workflow's own programs for something to show. It runs in the workflow's folder and prints one JSON thing.
+// Asks one of a workflow's own programs for something. It runs in the workflow's folder and prints one JSON thing.
 import { spawn } from "node:child_process";
 import type { Workflow } from "./workflow.js";
 
@@ -6,12 +6,12 @@ const LIMIT_MS = 20_000;
 const MOST_BYTES = 4_000_000;
 
 /** What the program says. It fails when the program can't be started, takes too long or says something that isn't JSON. */
-export function ask(workflow: Workflow, [command = "", ...rest]: string[]): Promise<unknown> {
+export function ask(workflow: Workflow, [command = "", ...rest]: string[], limitMs = LIMIT_MS): Promise<unknown> {
   return new Promise((done, fail) => {
     const child = spawn(command === "node" ? process.execPath : command, rest, { cwd: workflow.folder, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     const parts: Buffer[] = [];
     let size = 0;
-    const late = setTimeout(() => child.kill(), LIMIT_MS);
+    const late = setTimeout(() => child.kill(), limitMs);
     child.stdout.on("data", (part: Buffer) => {
       size += part.length;
       if (size < MOST_BYTES) parts.push(part);

@@ -3,11 +3,18 @@
 import { html } from "./html.js";
 import { when } from "./words.js";
 
+const two = (number) => String(number).padStart(2, "0");
+/** A moment the way a field for a day and a time wants it: in local time, "2026-12-20T21:00". */
+const inField = (moment) => {
+  const at = new Date(moment);
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+};
+
 const STATES = { next: "Goes out next", ready: "Waits", held: "Held back", out: "Is out", away: "Put aside" };
 export const ORDER = Object.keys(STATES);
 export const file = (workflow, id, kind) => `/api/workflows/${encodeURIComponent(workflow)}/shelf/${encodeURIComponent(id)}/${kind}`;
 
-export function item(workflow, { id, title, state, note, at, points, picture, film, links }) {
+export function item(workflow, { id, title, state, note, at, due, moves, points, picture, film, links }) {
   const poster = picture ? file(workflow, id, "picture") : null;
   const look = film
     ? html`<video src="${file(workflow, id, "film")}" poster="${poster}" preload="none" controls playsinline></video>`
@@ -16,6 +23,7 @@ export function item(workflow, { id, title, state, note, at, points, picture, fi
       : html`<i class="blank"></i>`;
   return html`<li class="${state}" data-key="${id}">${look}
     <div><span class="state">${STATES[state]}</span><b>${title}</b>${note && html`<p>${note}</p>`}
+      ${moves && due && html`<form class="move" data-do="move" data-workflow="${workflow}" data-item="${id}"><label>Goes out at<input type="datetime-local" name="at" value="${inField(due)}" required></label><button class="main">Change the time</button><output></output></form>`}
       ${points.length > 0 && html`<dl>${points.map(({ name, value }) => html`<div><dt>${name}</dt><dd>${Math.round(value)}</dd></div>`)}</dl>`}
       <p class="foot">${at && html`<span>Made ${when(at)}</span>`}${links.map(({ name, url }) => html`<a href="${url}" target="_blank" rel="noreferrer">${name}</a>`)}</p></div></li>`;
 }

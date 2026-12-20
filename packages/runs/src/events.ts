@@ -1,7 +1,8 @@
 import type { Saved } from "./saves.js";
 import type { StepSpec } from "./workflow.js";
 
-export type Trigger = "hand" | "schedule" | "workflow";
+/** "lookout": its own program saw that there was something to do. */
+export type Trigger = "hand" | "schedule" | "workflow" | "lookout";
 export type Outcome = "done" | "failed" | "stopped";
 export type FileKind = "picture" | "video" | "sound" | "text";
 export type ControlAction = "pause" | "resume" | "stop" | "redo" | "skip";
@@ -28,7 +29,7 @@ export interface Source {
  * work can be shown apart from the work of the step itself.
  */
 export type EventBody =
-  | { type: "run.started"; workflow: string; name: string; trigger: Trigger; choice: string | null; due: string | null; source: Source | null; steps: StepTitle[] }
+  | { type: "run.started"; workflow: string; name: string; trigger: Trigger; choice: string | null; due: string | null; source: Source | null; why?: string | null; steps: StepTitle[] }
   | { type: "run.paused" }
   | { type: "run.ended"; outcome: Outcome; reason: string | null }
   | ({ type: "run.saved" } & Saved)
@@ -142,6 +143,8 @@ export interface RunView {
   choice: string | null;
   due: string | null;
   source: Source | null;
+  /** What its lookout saw, in one sentence. */
+  why: string | null;
   state: RunState;
   reason: string | null;
   startedAt: string;
@@ -212,9 +215,9 @@ function stateOf(run: RunView): RunState {
 /** Adds one event to a view. Returns the new view, or null for events before the start. */
 export function apply(run: RunView | null, event: RunEvent): RunView | null {
   if (event.type === "run.started") {
-    const { workflow, name, trigger, choice, due, source, steps, run: id, at } = event;
+    const { workflow, name, trigger, choice, due, source, why = null, steps, run: id, at } = event;
     return {
-      id, workflow, name, trigger, choice, due, source,
+      id, workflow, name, trigger, choice, due, source, why,
       state: "working", reason: null, startedAt: at, endedAt: null, lastSignAt: at, hold: null,
       steps: steps.map(blank), answers: {}, backs: [], rounds: {}, handoffs: 0, saved: [],
     };

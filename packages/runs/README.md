@@ -168,6 +168,8 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | `saves` | Folders where it puts finished work, whole or seen from the workflow's own folder. See below. | none |
 | `shelf` | A program that lists what the workflow keeps ready, such as finished films: `["node", "list.mjs"]`. It prints `{ "items": [{ "id", "title", "state", "note", "picture", "film" }] }`, where `state` is `ready`, `next` (it has its time), `out`, `held` or `away`. | no shelf |
 | `figures` | A program that tells the workflow's own numbers. See below. | none |
+| `move` | A program that gives a thing on the shelf another time. See below. | none |
+| `lookout` | A program that sees whether there is something to do before the next start. See below. | none |
 | `slots` | How many steps may work at the same time. | 4 |
 | `needs` | The steps whose results it gets. It starts when all of them are done. | the step before it |
 | `under` | The step that leads it. When it can't go on, its lead is asked before you. | you |
@@ -199,6 +201,14 @@ Coppicer knows how often a workflow ran and how it ended, but not what matters f
 ```
 
 `at` is a moment, which the page says as "today 21:00". `yours` marks a number that waits for you. It turns yellow, and it is the one that stands in the line of the project. The program runs in the workflow's folder when somebody looks at Coppicer and the numbers are older than five minutes, or a run ended since.
+
+### A shelf whose things can be moved
+
+A thing on the shelf that has its time may say `"due"` (a moment) and `"moves": true`. With `"move": ["node", "move.mjs"]` its window then gets a field for another time. The program gets the thing's id and the new moment behind its own words, and prints `{ "said": "It goes out tomorrow at 09:00" }`, or `{ "problem": "…" }` when it can't. It has 90 seconds, and it isn't called while the workflow works.
+
+### Work that doesn't wait for a time of day
+
+Some work begins somewhere else: you moved a post by hand, somebody opened an issue. `"lookout": ["node", "look.mjs"]` names a program that is asked every five minutes. It only looks, and prints `{}`, or `{ "start": "You moved a film" }` when there is something to do. Then a run begins, with that sentence as its reason. The same sentence twice in a row starts one run only, so a thing that a run can't settle doesn't start it again and again. It isn't asked while the workflow works, is paused, hidden or switched off.
 
 ### What you can adjust
 

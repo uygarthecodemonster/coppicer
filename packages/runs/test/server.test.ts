@@ -251,6 +251,27 @@ describe("the practice studio, through the page's own requests", () => {
     await until(run, "done");
   });
 
+  it("gives a thing on the shelf another time, but not while the workflow works", async () => {
+    const folder = join(home, "workflows", "quick");
+    const file = join(folder, "workflow.json");
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), shelf: ["node", "list.mjs"], move: ["node", "move.mjs"] }));
+    writeFileSync(join(folder, "list.mjs"), 'console.log(JSON.stringify({ items: [{ id: "one", state: "next", due: "2026-12-20T20:00:00Z", moves: true }] }));');
+    writeFileSync(join(folder, "move.mjs"), 'const [, , id, at] = process.argv; console.log(JSON.stringify(id === "one" ? { said: `${id} to ${at}` } : { problem: "It is out already." }));');
+    expect(await get("/api/workflows/quick/shelf")).toMatchObject({ items: [{ id: "one", moves: true }] });
+    const move = (id: string, body: unknown, headers: Headers = {}) => post(`/api/workflows/quick/shelf/${id}/move`, body, headers);
+    const at = "2026-12-21T10:30:00Z";
+    expect(JSON.parse((await move("one", { at })).body)).toEqual({ said: "one to 2026-12-21T10:30:00.000Z" });
+    expect(await move("two", { at })).toMatchObject({ status: 400, body: JSON.stringify({ message: "It is out already." }) });
+    expect((await move("one", { at: "soon" })).status).toBe(400);
+    expect((await move("one", { at }, { cookie: "" })).status).toBe(401);
+    expect((await move("one", { at }, { origin: "https://example.org" })).status).toBe(403);
+    const run = await begin("ask");
+    expect(await move("one", { at })).toMatchObject({ status: 409, body: expect.stringContaining("is at work just now") });
+    await until(run, "asking");
+    expect((await post(`/api/runs/${run}/control`, { action: "stop" })).status).toBe(200);
+    await until(run, "stopped");
+  });
+
   it("is hidden, comes back when somebody starts it, and is deleted with everything it made", async () => {
     const away = async () => (await get<{ away: { id: string; runs: number; gone: boolean }[] }>("/api/home")).away;
     expect((await post("/api/workflows/quick/hide", { on: true })).status).toBe(200);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { shelfFor } from "../src/overview.js";
-import { fileOf, readShelf } from "../src/shelf.js";
+import { fileOf, moveItem, readShelf } from "../src/shelf.js";
 import { parseWorkflow } from "../src/workflow.js";
 
 const step = { id: "write", title: "Write", by: "agent", program: ["node", "write.mjs"] };
@@ -45,8 +45,8 @@ describe("a workflow's shelf", () => {
     });
     const { items } = await readShelf(workflow);
     expect(items).toEqual([
-      { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00.000Z", due: "2026-12-20T20:00:00.000Z", points: [{ name: "hook", value: 74 }], picture: true, film: true, links: [{ name: "YouTube", url: "https://example.org/a" }] },
-      { id: "three", title: "three", state: "ready", note: "", at: null, due: null, points: [], picture: false, film: false, links: [] },
+      { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00.000Z", due: "2026-12-20T20:00:00.000Z", moves: false, points: [{ name: "hook", value: 74 }], picture: true, film: true, links: [{ name: "YouTube", url: "https://example.org/a" }] },
+      { id: "three", title: "three", state: "ready", note: "", at: null, due: null, moves: false, points: [], picture: false, film: false, links: [] },
     ]);
     expect(await fileOf(workflow, "one", "film")).toMatch(/film\.mp4$/);
     expect(home.length).toBeGreaterThan(0);
@@ -58,6 +58,22 @@ describe("a workflow's shelf", () => {
     expect(await fileOf(workflow, "a", "picture")).toBeNull();
     expect(await fileOf(workflow, "nobody", "film")).toBeNull();
     expect(home.length).toBeGreaterThan(0);
+  });
+
+  it("gives a thing another time through the workflow's own program, which says what happened", async () => {
+    const { home, workflow: still } = made({ items: [{ id: "one", moves: true }, { id: "two" }] });
+    expect((await readShelf(still)).items.map(({ moves }) => moves)).toEqual([false, false]);
+    await expect(moveItem(still, "one", "2026-12-20T20:00:00.000Z")).rejects.toThrow("can't be changed");
+    const workflow = { ...still, move: ["node", "move.mjs", "--mine"] };
+    expect((await readShelf(workflow)).items.map(({ moves }) => moves)).toEqual([true, false]);
+    const says = (code: string) => writeFileSync(join(home, "flow", "move.mjs"), code);
+    says("console.log(JSON.stringify({ said: process.argv.slice(2).join(' ') }));");
+    expect(await moveItem(workflow, "one", "2026-12-20T20:00:00.000Z")).toBe("--mine one 2026-12-20T20:00:00.000Z");
+    for (const bad of ["../one", "--all", "a b", ""]) await expect(moveItem(workflow, bad, "2026-12-20T20:00:00.000Z")).rejects.toThrow("can't be changed");
+    says("console.log(JSON.stringify({ problem: 'It is out already.' }));");
+    await expect(moveItem(workflow, "one", "2026-12-20T20:00:00.000Z")).rejects.toThrow("It is out already.");
+    says("process.exit(1);");
+    await expect(moveItem(workflow, "one", "2026-12-20T20:00:00.000Z")).rejects.toThrow("didn't answer");
   });
 
   it("says so when the program answers with something else", async () => {

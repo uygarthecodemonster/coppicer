@@ -7,6 +7,7 @@ import { Facts } from "./claude/facts.js";
 import { ClaudeWatch } from "./claude/watch.js";
 import { Door } from "./door.js";
 import { Engine } from "./engine.js";
+import { Lookout } from "./lookout.js";
 import { startDue } from "./schedule.js";
 import { makeListener } from "./server.js";
 import { Store } from "./store.js";
@@ -71,7 +72,11 @@ export async function startApp(home: string, port: number, folders: ClaudeFolder
   let closed = false;
   const tick = () => startDue(store, engine, files().workflows, new Date());
   tick();
-  const clock = setInterval(tick, TICK_MS);
+  const lookout = new Lookout(store, engine);
+  const clock = setInterval(() => {
+    tick();
+    lookout.look(files().workflows).catch((error: unknown) => closed || console.error(error));
+  }, TICK_MS);
   // Another workflow may be waiting for this one's result.
   store.listen((event) => event?.type === "run.ended" && setImmediate(() => !closed && tick()));
 

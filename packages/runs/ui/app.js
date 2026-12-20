@@ -1,7 +1,7 @@
 import { baseRoom, domeRoom, dress, filmDialog, isBaseRoom, isDomeRoom, isProject, projectRoom, TITLES } from "./base.js";
 import { everywhere, found, sayings } from "./commands.js";
 import { put } from "./html.js";
-import { keptOf, listen, watchKept } from "./kept.js";
+import { keptOf, listen, readKept, watchKept } from "./kept.js";
 import { operations } from "./operations.js";
 import { top } from "./parts.js";
 import { fileUrl, neverRan, room } from "./room.js";
@@ -435,6 +435,28 @@ const actions = {
 };
 
 const forms = {
+  /** Another time for a thing on a shelf. The answer stands in the window, because the notice would be behind it. */
+  async move({ workflow, item }, values, { form }) {
+    const [button, answer] = [form.querySelector("button"), form.querySelector("output")];
+    const at = new Date(values.get("at"));
+    if (Number.isNaN(at.getTime())) return;
+    button.disabled = true;
+    answer.textContent = "Changes it everywhere. This takes a few seconds.";
+    try {
+      const { said } = await call(`workflows/${workflow}/shelf/${item}/move`, { at: at.toISOString() });
+      await readKept(workflow);
+      const one = keptOf(workflow)?.find(({ id }) => id === item);
+      // The window says the new time too, unless it was closed or shows something else by now.
+      if (one && dialog.open && dialog.contains(form)) openDialog(filmDialog(workflow, one));
+      const place = dialog.querySelector(`form.move[data-item="${item}"] output`);
+      if (place) place.textContent = said;
+      else tell(said);
+      return;
+    } catch (error) {
+      answer.textContent = error instanceof Refused ? error.message : "That didn't work. Is Coppicer still open?";
+    }
+    button.disabled = false;
+  },
   async message({ run, step }, values, { form }) {
     if (!values.get("text").trim()) return;
     await control(run, "message", { step, text: values.get("text") });

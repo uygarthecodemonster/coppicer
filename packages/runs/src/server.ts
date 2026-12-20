@@ -2,18 +2,19 @@ import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { moment } from "./ask.js";
 import type { ClaudeWatch } from "./claude/watch.js";
 import { checkChange, rulesFor, withChanges, type NewChange } from "./changes.js";
 import { cookieFor, type Door } from "./door.js";
 import { EngineError, type Engine } from "./engine.js";
-import { viewOf, type FileView, type OutputView, type RunView } from "./events.js";
+import { isOver, viewOf, type FileView, type OutputView, type RunView } from "./events.js";
 import { Figures } from "./figures.js";
 import { historyOf } from "./history.js";
 import { numbers } from "./numbers.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
 import { refuseAtWork, removeWorkflow } from "./remove.js";
 import { hide, HOLD, isHidden, nextStart } from "./schedule.js";
-import { fileOf, readShelf } from "./shelf.js";
+import { fileOf, moveItem, readShelf } from "./shelf.js";
 import type { Store } from "./store.js";
 import { WorkflowError, type Workflow, type WorkflowProblem } from "./workflow.js";
 
@@ -260,6 +261,17 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     createReadStream(file, { start: from, end: to }).on("error", () => response.destroy()).pipe(response);
   }
 
+  /** Gives a thing on a shelf another time. Not while its workflow works, because that may be about the same thing. */
+  async function moveKept([, id = "", , item = ""]: string[], body: Body): Promise<unknown> {
+    const workflow = effective(id);
+    const at = moment(body.at);
+    if (!at) throw new HttpError(400, "This isn't a time.");
+    if (store.runs(id).some((run) => !isOver(run))) throw new HttpError(409, `${workflow.name} is at work just now. Try it again in a few minutes.`);
+    const said = await moveItem(workflow, item, at);
+    figures.forget();
+    return { said };
+  }
+
   function live(request: IncomingMessage, response: ServerResponse): void {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.write("retry: 1000\n\ndata: changed\n\n");
@@ -299,6 +311,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
       return send(response, 200, {});
     }
     if (!door.knows(request, now())) throw new HttpError(401, "This browser isn't connected to Coppicer yet.");
+    if (request.method === "POST" && path[0] === "workflows" && path[2] === "shelf" && path[4] === "move" && path.length === 5) return send(response, 200, await moveKept(path, body));
     if (request.method === "POST") return send(response, 200, write(path, body));
     if (path[0] === "live") return live(request, response);
     if (path[0] === "runs" && path[2] === "files" && path.length === 6) return sendFile(response, path);

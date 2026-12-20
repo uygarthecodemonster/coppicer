@@ -103,6 +103,10 @@ body.moon :is(.side > header h2, .sheet h1, .teams h1) { font-size: calc(var(--p
 .kept dl > div { display: flex; gap: 5px; align-items: baseline; }
 .kept dt { color: var(--text-3); font-size: 12px; text-transform: capitalize; }
 .kept dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.kept .move { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 8px 0; }
+.kept .move label { display: grid; gap: 4px; color: var(--text-3); font-size: 12px; }
+.kept .move input { font: inherit; font-size: 14px; color-scheme: dark; }
+.kept .move output { flex-basis: 100%; font-size: 13px; line-height: 1.4; }
 .kept .foot { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .shut { position: fixed; z-index: 3; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--text-2); font-size: 20px; }
 .shut[hidden] { display: none; }

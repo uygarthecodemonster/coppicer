@@ -79,6 +79,10 @@ export interface Workflow {
   shelf: string[];
   /** The program that says the numbers that matter for this kind of work, run from its own folder. Empty when it has none. */
   figures: string[];
+  /** The program that gives a thing on the shelf another time. It gets the thing's id and the moment. Empty when nothing can be moved. */
+  move: string[];
+  /** The program that only looks, every few minutes, whether there is something to do before the next start. Empty when it has none. */
+  lookout: string[];
   settings: Setting[];
 }
 
@@ -261,7 +265,7 @@ function parseSetting(value: unknown, index: number): Setting {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "figures", "settings"], "The workflow");
+  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "figures", "move", "lookout", "settings"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -288,6 +292,8 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     choices: parseChoices(raw.choices ?? [], "choice"),
     shelf: texts(raw, "shelf", "the workflow", []),
     figures: texts(raw, "figures", "the workflow", []),
+    move: texts(raw, "move", "the workflow", []),
+    lookout: texts(raw, "lookout", "the workflow", []),
     settings: dials,
   };
 }
