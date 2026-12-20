@@ -52,7 +52,8 @@ Every workflow is a colony on the ground around the ship, and so is every Claude
 
 - Astronauts are AIs and the small robots are programs. They walk around freely and go to a tool that fits their work when it's their turn. They carry results to whoever needs them next. Whoever waits for you has a yellow exclamation mark.
 - You see from far away which colonies are at work. Light flows around their ring and in arches from whoever is done to whoever goes on, their domes are lit, and everybody is quick. In a colony that rests the lights are out, its ring is faint, and people sit around the lamp, nap or stroll.
-- The space shuttle in the middle is home. Nobody works there, but whoever is free may take the lift up to its platform and spend some time in the rooms of its open hold.
+- The space shuttle in the middle is home. Nobody works there, but whoever is free may walk up the ramp to its platform and spend some time in the rooms of its open hold.
+- A workflow with a shelf has a rack in its colony, with one can for everything that waits there, in the colour of the colony that made it. Whoever finishes something new carries it over and puts it in, also from another workflow that saves into the same folder. A lamp blinks under what has its time already. When it is out, somebody puts it into the tube next to the rack and it flies to the Earth.
 - Click a dome of a colony, or its name, to get closer and open its hub: what the workflow is for, how it goes, its buttons, when it starts, who works there and its latest runs. `Esc` closes it, and a click on the dome brings it back.
 - Click somebody in a colony to see their work. What you can do for them stands on the ground next to them. `Esc` goes back.
 - Everything else is a thing on the ground, too: the radio tower for what needs you, the small rocket for the next start, the button that holds everything, and the stone with your rules. Each colony has buttons to start and stop it, a telescope to look back, and a workbench with its settings.
@@ -145,6 +146,7 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | `doneBy` | When today's first run isn't finished by then, the page says so. | no alarm |
 | `after` | The workflow whose result starts this one. Its first steps get that result. | |
 | `saves` | Folders where it puts finished work, whole or seen from the workflow's own folder. See below. | none |
+| `shelf` | A program that lists what the workflow keeps ready, such as finished films: `["node", "list.mjs"]`. It prints `{ "items": [{ "id", "title", "state", "note", "picture", "film" }] }`, where `state` is `ready`, `next` (it has its time), `out`, `held` or `away`. | no shelf |
 | `slots` | How many steps may work at the same time. | 4 |
 | `needs` | The steps whose results it gets. It starts when all of them are done. | the step before it |
 | `under` | The step that leads it. When it can't go on, its lead is asked before you. | you |
