@@ -1,10 +1,10 @@
 // What everybody does all day. Who works stands at their tool, in the colony. Who waits naps somewhere. Who is done is free:
-// a walk, a chat, a jump, a look at the Earth, or up the lift and home to the ship for a while, and back to the colony.
+// a walk, a chat, a jump, a look at the Earth, or up the ramp and home to the ship for a while, and back to the colony.
 // While a team is at work, everybody in it is quick and the free ones carry crates. A team that rests sits around its lamp,
 // naps, and strolls.
 import { Kit, SOLID, THREE, block, tube, white } from "./kit.js";
 import { polar, within } from "./camps.js";
-import { BASE, DOWN, FLOORS, GATE, HIGH, LIFT, SIDE, aboard } from "./ship.js";
+import { FLOORS, GATE, SIDE, wayTo } from "./ship.js";
 
 const SPEED = 2.6,
   RIDE = 3.4,
@@ -49,8 +49,8 @@ export function days(scene, people, { solid, sights, land, front }) {
   // Everybody in the lift stands on a plate of their own.
   const plates = new THREE.InstancedMesh(
     new Kit()
-      .add(tube(1.25, 1.25, 0.16, 18), "#f0b945", [0, -0.08, 0])
-      .add(tube(1.05, 1.05, 0.06, 18), "#ffd98a", [0, 0.02, 0], { lit: 0.25 })
+      .add(tube(0.95, 0.95, 0.16, 16), "#f0b945", [0, -0.08, 0])
+      .add(tube(0.78, 0.78, 0.06, 16), "#ffd98a", [0, 0.02, 0], { lit: 0.25 })
       .shape(),
     SOLID,
     12,
@@ -92,31 +92,22 @@ export function days(scene, people, { solid, sights, land, front }) {
       }
     return best;
   };
-  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, errand: null, face2: undefined, way: null, ...more });
+  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, film: false, errand: null, face2: undefined, way: null, ...more });
 
-  /** Up to the platform, along it, up in front of the rooms and into one: places in the air as [x, y, z]. */
+  /** Up the ramp, over the platform, up in front of the rooms and into one. `out` is the way back. */
   const trip = (one) => {
     const taken = people.filter((other) => other.way).map((other) => other.bed),
       all = [...Array(FLOORS * 4)].map((_, i) => i).filter((i) => !taken.includes(i));
     if (!all.length) return null;
     const bed = all[Math.floor(one.dice() * all.length)],
       floor = Math.floor(bed / 4),
-      s = bed % 2 ? 1 : -1,
-      y = BASE + floor * HIGH,
-      aside = (one.dice() - 0.5) * 0.9;
-    return {
-      bed,
-      way: [
-        [DOWN[0] + aside, 0, 12.4],
-        [DOWN[0], 0, DOWN[1]],
-        [DOWN[0], BASE, DOWN[1]],
-        [DOWN[0] - 0.4, BASE, 5],
-        [LIFT[0], BASE, LIFT[1]],
-        [LIFT[0], y, LIFT[1]],
-        [s * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), y, 0.5 + one.dice() * 0.5],
-      ].map(aboard),
-    };
+      at = [(bed % 2 ? 1 : -1) * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), 0.5 + one.dice() * 0.5];
+    return { bed, way: wayTo(floor, at, false), out: wayTo(floor, at, true) };
   };
+  /** Brings a film to the shelf of the colony and has a look at it there. */
+  const store = (one) => go(one, one.camp.rack.slice(0, 2), "look", 2.5, { carries: true, film: true, face2: one.camp.rack[2] });
+  /** First the film has to be picked up, at the dome. */
+  const fetchFilm = (one) => go(one, one.camp.door, "stand", 0.6, { errand: "film" });
   const moodOf = ({ step, team }) => `${step.state} ${team.awake}`;
   /** To the ship and back, with something to do there. */
   const visitShip = (one, acts) => {
@@ -127,7 +118,9 @@ export function days(scene, people, { solid, sights, land, front }) {
   function rest(one) {
     const roll = one.dice(),
       { x, z } = one.camp;
+    if (one.errand === "film") return store(one);
     if (roll < 0.13 && visitShip(one, ["sleep", "sit", "sleep", "stand"])) return one;
+    if (one.camp.rack && one.dice() < 0.06) return fetchFilm(one);
     for (let i = 0; i < 10 && roll < 0.55; i += 1) {
       const a = one.dice() * 6.283,
         d = 2 + one.dice() * 1.6,
@@ -149,13 +142,15 @@ export function days(scene, people, { solid, sights, land, front }) {
     }
     if (state === "wrong") return go(one, desk(one).goal, "wrong", 1e9, { face2: "you" });
     if (state === "ask") return go(one, (one.asks ??= open(one)), "ask", 1e9, { face2: "you" });
-    if (errand?.step.state === "live") {
+    if (errand?.step?.state === "live") {
       const { goal } = desk(errand);
       return go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 1.6, { carries: true });
     }
+    if (errand === "film") return store(one);
     if (roll < (state === "todo" ? 0.06 : first ? 0.2 : 0.07) && visitShip(one, ["stand", "dance", "sit", "wave"])) return one;
     // Whoever's turn is still to come is ready for it.
     if (state === "todo") return go(one, near(one, -0.5), ["stand", "look", "jump", "stand", "sit"][Math.floor(one.dice() * 5)], 6 + one.dice() * 12, { face2: "you" });
+    if (one.camp.rack && one.dice() < 0.08 && !first) return fetchFilm(one);
     if (one.dice() < 0.45 && !first) {
       const busy = people.filter((other) => other.camp === one.camp && other.step.state === "live");
       if (busy.length) return go(one, one.camp.door, "stand", 0.6, { errand: busy[Math.floor(one.dice() * busy.length)] });
@@ -246,6 +241,15 @@ export function days(scene, people, { solid, sights, land, front }) {
     }
     return one.slow > 1.5;
   }
+  /** Whether somebody who goes the same way is right in front. Then there is no room yet, neither in the lane nor in the lift. */
+  function queues(one) {
+    const left = ({ way, leg, x, y, z }) => Math.hypot(way[leg][0] - x, way[leg][1] - y, way[leg][2] - z);
+    return people.some((other) => {
+      if (other === one || !other.way || other.leg < 1 || other.leg >= other.way.length || other.until != null || other.back !== one.back) return false;
+      const ahead = (other.leg - one.leg) * (one.back ? -1 : 1) || left(one) - left(other) || one.seed - other.seed;
+      return ahead > 0 && Math.hypot(other.x - one.x, other.y - one.y, other.z - one.z) < (other.rides || one.rides ? 2.8 : 1.7);
+    });
+  }
   /** One step of the way in the ship, or back out. */
   function climb(one, step) {
     const [x, y, z] = one.way[one.leg],
@@ -256,6 +260,8 @@ export function days(scene, people, { solid, sights, land, front }) {
       rides = Math.hypot(dx, dz) < 0.05,
       far = Math.min(long, (rides ? RIDE : SPEED) * step);
     one.rides = rides && long > 0.05;
+    one.waits = long >= 0.06 && queues(one);
+    if (one.waits) return false;
     if (long < 0.06) {
       one.leg += one.back ? -1 : 1;
       return one.leg < 0 || one.leg >= one.way.length;
@@ -270,6 +276,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     one.back = true;
     one.until = null;
     one.leg = Math.min(one.leg, one.way.length - 1);
+    one.way = one.out;
   };
 
   return {
@@ -289,6 +296,13 @@ export function days(scene, people, { solid, sights, land, front }) {
       if (one.way && one.leg > 0) [one.x, one.y, one.z] = GATE;
       const { goal } = desk(other);
       go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 2.5, { carries: true });
+      one.mood = moodOf(one);
+      one.until = null;
+    },
+    /** Somebody finished the last piece of work, and takes what was made to the shelf. */
+    store(one) {
+      if (!one.camp.rack || (one.way && one.leg > 0)) return;
+      store(one);
       one.mood = moodOf(one);
       one.until = null;
     },
@@ -325,7 +339,7 @@ export function days(scene, people, { solid, sights, land, front }) {
         one.pace = one.team.awake ? 1.2 : 0.55;
         if (!held && one.until == null) {
           const there = inside ? climb(one, step) : walk(one, step);
-          act = one.rides ? "stand" : "walk";
+          act = one.rides || (inside && one.waits) ? "stand" : "walk";
           face = one.rides ? front() : (one.heading ?? face);
           if (there && one.way && !inside) {
             one.leg = 1;

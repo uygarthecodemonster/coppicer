@@ -1,8 +1,8 @@
 // The ship that brought everybody here: a space shuttle, landed upright on four legs, without its tanks. Nobody works in it:
-// it's home. The doors of its hold are open, so you see who sleeps, eats and plays there. A platform with a lift leads down
-// to the ground, where the colonies are.
-import { Kit, THREE, UPRIGHT, hoop, tube, turned } from "./kit.js";
-import { BLUE, DARK, FOIL, GOLD, GREEN, HOMES, ICE, INK, LIGHT, MID, ORANGE, PAPER, RED, WARM, WHITE, flat, tools } from "./desks.js";
+// it's home. The doors of its hold are open, so you see who sleeps, eats and plays there. A ramp leads down to
+// the ground, where the colonies are.
+import { Kit, ROUND, THREE, UPRIGHT, hoop, tube, turned } from "./kit.js";
+import { BLUE, DARK, FOIL, GOLD, GREEN, GREY, HOMES, ICE, INK, LIGHT, MID, ORANGE, PAPER, RED, WARM, WHITE, flat, tools } from "./desks.js";
 
 const { abs, cos, hypot, max, min, sign, sin, PI } = Math;
 
@@ -12,18 +12,18 @@ const TURN = -0.34,
 /** A place in the ship, as a place on the map. */
 export const aboard = ([x, y, z]) => [(x * cos(TURN) + z * sin(TURN)) * SIZE, y * SIZE, (z * cos(TURN) - x * sin(TURN)) * SIZE];
 
-/** The rooms are in the hold, one above the other. `LIFT` is where you ride up in front of them, `GATE` where you step off the ground. */
+/** The rooms are in the hold, one above the other. `SIDE` is how far aside of the middle they are. */
 export const FLOORS = 5,
-  HIGH = 3.7,
-  BASE = 11,
-  LIFT = [0, 2.75],
   SIDE = 1.75,
-  DOWN = [2.7, 8.3],
   TOP = 41.4 * SIZE,
   WIDTH = 9.4 * SIZE;
-const ROOF = BASE + FLOORS * HIGH,
+const HIGH = 3.7,
+  BASE = 11,
+  ROOF = BASE + FLOORS * HIGH,
   TAIL = 4.2;
-export const GATE = aboard([DOWN[0], 0, 12.4]);
+/** The ramp to the ground, as [x, z]. And the two lifts in front of the rooms: how far aside they are, and how far in front. */
+const RAMP = { top: [3.75, 5.2], foot: [17.6, 8.6], wide: 3.2 },
+  LIFT = [1.12, 2.75];
 /** Where its feet stand, as [x, z]. */
 const LEGS = [
   [8.4, 8],
@@ -34,6 +34,38 @@ const LEGS = [
 export const FEET = LEGS.map(([x, z]) => aboard([x, 0, z])).map(([x, , z]) => [x, z, 1.7]);
 /** How far the ground has gone down there, because the Moon is round. */
 const sink = (x, z) => (-(x * x + z * z) * SIZE) / 300;
+/** A place on the ramp: how far down it is (0 to 1), and how far aside of its middle. */
+const onRamp = (far, aside = 0) => {
+  const [dx, dz] = [RAMP.foot[0] - RAMP.top[0], RAMP.foot[1] - RAMP.top[1]],
+    long = hypot(dx, dz);
+  return [RAMP.top[0] + dx * far - (dz / long) * aside, BASE + (sink(...RAMP.foot) - BASE) * far, RAMP.top[1] + dz * far + (dx / long) * aside];
+};
+/** The same as `aboard`, for somebody: people are placed on the flat map and bent around the Moon, and the ship isn't. */
+const upon = (at) => {
+  const [x, y, z] = aboard(at),
+    off = hypot(x, z),
+    far = ROUND * Math.atan2(off, ROUND + y);
+  return [(x * far) / (off || 1), hypot(off, ROUND + y) - ROUND, (z * far) / (off || 1)];
+};
+/**
+ * The way into the ship, as places [x, y, z]: up the ramp, over the platform, up a lift and to a `bed`. The first place is on the
+ * ground. The way `out` has a lane and a lift of its own, and is gone from its end to its beginning.
+ */
+export function wayTo(floor, bed, out) {
+  const s = out ? 1 : -1,
+    lane = (s * RAMP.wide) / 4,
+    y = BASE + floor * HIGH,
+    [side, front] = LIFT,
+    [x, , z] = aboard(onRamp(1.12, lane)),
+    ramped = [0.98, 0.75, 0.5, 0.25, 0].map((far) => onRamp(far, lane)),
+    lifted = [[2.4, BASE, out ? 5.9 : 4.2], [-s * side, BASE, out ? 5.2 : front], [-s * side, BASE, front], [-s * side, y, front]];
+  return [[x, 0, z], ...[...ramped, ...lifted, [bed[0], y, bed[1]]].map(upon)];
+}
+const [GX, , GZ] = aboard(onRamp(1.12));
+/** Where you step off the ground. */
+export const GATE = [GX, 0, GZ];
+/** Where the ramp is too low to walk under it, as [x, z, radius]. */
+export const UNDER = [0.7, 0.84, 0.95].map((far) => aboard(onRamp(far))).map(([x, , z]) => [x, z, 1.6]);
 
 // ---- surfaces
 
@@ -443,52 +475,74 @@ function legs(kit) {
   }
 }
 
-/** The platform in front of the hold, and the open lift that goes down from it. */
+/** The platform in front of the hold. The ramp to the ground begins at its right side. */
 function platform(kit) {
-  const { box, rod } = tools(kit),
-    [dx, dz] = DOWN,
-    edge = dz - 1.45;
+  const { box } = tools(kit),
+    edge = 6.85;
   box(7.4, 0.28, edge - 1.2, "#a9acb8", 0, BASE - 0.14, (edge + 1.2) / 2);
   for (let i = 0; i < 5; i += 1) box(7.2, 0.04, 0.1, "#7d808d", 0, BASE + 0.02, 2.2 + i);
   box(7.6, 0.34, 0.24, ORANGE, 0, BASE - 0.12, edge);
   for (let i = 0; i < 8; i += 1) box(0.46, 0.35, 0.25, i % 2 ? INK : FOIL, -3.4 + i * 0.95, BASE - 0.12, edge + 0.02);
   for (const s of [-1, 1]) {
     box(0.24, 0.34, edge - 1.2, ORANGE, s * 3.7, BASE - 0.12, (edge + 1.2) / 2);
-    for (let i = 0; i < 4; i += 1) box(0.1, 1, 0.1, LIGHT, s * 3.65, BASE + 0.5, 3.4 + i * 1.1);
-    box(0.12, 0.12, 3.5, LIGHT, s * 3.65, BASE + 1, 5.05);
     bar(kit, [s * 3.4, BASE - 0.2, edge - 0.6], [s * 3.6, BASE - 4.2, 2.6], 0.16, FOIL);
     bar(kit, [s * 1, BASE - 0.2, edge - 0.6], [s * 1.9, BASE - 3, 3.4], 0.13, FOIL);
+    box(0.16, 1.3, 0.16, LIGHT, s * 3.65, BASE + 0.6, edge - 0.05);
+    box(0.3, 0.3, 0.3, WARM, s * 3.65, BASE + 1.35, edge - 0.05, { lit: 2.4 });
   }
-  for (const x of [-3.65, -2.4, -1.1, 0.2, 1.15]) box(0.1, 1, 0.1, LIGHT, x, BASE + 0.5, edge - 0.05);
-  box(4.9, 0.12, 0.12, LIGHT, -1.25, BASE + 1, edge - 0.05);
-  for (const [x, z] of [
-    [-3.65, edge - 0.05],
-    [1.15, edge - 0.05],
-    [3.65, edge - 0.05],
-  ]) {
-    box(0.16, 1.3, 0.16, LIGHT, x, BASE + 0.6, z);
-    box(0.3, 0.3, 0.3, WARM, x, BASE + 1.35, z, { lit: 2.4 });
-  }
-  // The tower of the lift.
-  const low = sink(dx, dz),
-    high = BASE + 2.9,
-    rows = 6;
+  for (let i = 0; i < 4; i += 1) box(0.1, 1, 0.1, LIGHT, -3.65, BASE + 0.5, 3.4 + i * 1.1);
+  box(0.12, 0.12, 3.5, LIGHT, -3.65, BASE + 1, 5.05);
+  for (let i = 0; i < 7; i += 1) box(0.1, 1, 0.1, LIGHT, -3.65 + i * 1.2, BASE + 0.5, edge - 0.05);
+  box(7.3, 0.12, 0.12, LIGHT, 0, BASE + 1, edge - 0.05);
+}
+
+/** The ramp: a steep bridge to the ground, with a lane for each way. */
+function ramp(kit) {
+  const { box, rod } = tools(kit),
+    [top, foot] = [new THREE.Vector3(...onRamp(0)), new THREE.Vector3(...onRamp(1))],
+    along = foot.clone().sub(top),
+    long = along.length(),
+    across = new THREE.Vector3(...onRamp(0, 1)).sub(top).normalize(),
+    half = RAMP.wide / 2;
+  along.normalize();
+  // From here on, x goes down the ramp, y away from it and z across it.
+  kit.base.makeBasis(along, across.clone().cross(along), across).setPosition(top);
+  box(long, 0.2, RAMP.wide, "#a9acb8", long / 2, -0.12, 0);
+  for (let i = 0; i < Math.floor(long / 0.62); i += 1) for (const s of [-1, 1]) box(0.13, 0.08, half - 0.3, "#6f7280", 0.4 + i * 0.62, 0.02, (s * half) / 2);
+  box(long, 0.1, 0.14, FOIL, long / 2, 0.04, 0);
+  // Arrows of light say which lane goes up and which one down.
+  for (let i = 0; i < 5; i += 1)
+    for (const s of [-1, 1]) for (const k of [-1, 1]) box(0.5, 0.06, 0.14, s < 0 ? GREEN : ICE, 2 + i * 3.5, 0.06, (s * half) / 2 + k * 0.16, { turned: [0, s * k * 0.75, 0], lit: 1.3 });
   for (const s of [-1, 1]) {
-    box(0.22, high - low, 0.22, ORANGE, dx + s * 1.4, (high + low) / 2, edge + 0.1);
-    box(0.1, BASE - low, 0.14, LIGHT, dx + s * 1.4, (BASE + low) / 2, edge + 0.28);
+    box(long + 0.3, 0.42, 0.18, ORANGE, long / 2, -0.16, s * half);
+    box(long, 0.1, 0.1, LIGHT, long / 2, 1, s * half);
+    box(long, 0.06, 0.06, GREY, long / 2, 0.55, s * half);
+    for (let i = 0; i < 10; i += 1) {
+      const x = 0.2 + ((long - 0.4) * i) / 9;
+      box(0.1, 1, 0.1, LIGHT, x, 0.5, s * half);
+      if (i % 3 === 0) box(0.24, 0.24, 0.24, WARM, x, 1.16, s * half, { lit: 2.4 });
+    }
   }
-  for (let i = 0; i < rows; i += 1) {
-    const [a, b] = [low + ((BASE - 0.4 - low) * i) / rows, low + ((BASE - 0.4 - low) * (i + 1)) / rows];
-    bar(kit, [dx - 1.4, a, edge + 0.05], [dx + 1.4, b, edge + 0.05], 0.07, ORANGE);
-    bar(kit, [dx + 1.4, a, edge + 0.05], [dx - 1.4, b, edge + 0.05], 0.07, ORANGE);
-    box(2.8, 0.12, 0.12, ORANGE, dx, b, edge + 0.05);
+  for (let i = 0; i < 6; i += 1) box(0.34, 0.12, RAMP.wide / 6, i % 2 ? INK : FOIL, long - 0.2, 0.05, -half + (i + 0.5) * (RAMP.wide / 6));
+  kit.from();
+  // What holds it: two frames that stand on the ground, and two arms from the body of the ship.
+  for (const far of [0.5, 0.78]) {
+    for (const s of [-1, 1]) {
+      const [x, y, z] = onRamp(far, s * (half - 0.15)),
+        [fx, , fz] = onRamp(far, s * (half + 0.5)),
+        low = sink(fx, fz);
+      bar(kit, [x, y - 0.3, z], [fx, low, fz], 0.14, GOLD);
+      rod(0.42, 0.55, 0.16, LIGHT, fx, low + 0.1, fz);
+    }
+    const [a, b] = [-1, 1].map((s) => onRamp(far, s * half));
+    bar(kit, [a[0], a[1] - 0.6, a[2]], [b[0], b[1] - 0.6, b[2]], 0.12, ORANGE);
   }
-  box(3.1, 0.3, 1.9, ORANGE, dx, high, dz - 0.65);
-  rod(0.34, 0.34, 1.2, DARK, dx, high + 0.3, dz - 0.5, { turned: [0, 0, flat] });
-  box(0.5, 0.3, 0.12, RED, dx, high, dz + 0.34, { lit: 1.6 });
-  rod(1.9, 2.1, 0.2, "#8b8d98", dx, low + 0.08, dz);
-  rod(1.5, 1.5, 0.06, "#5b5e6b", dx, low + 0.2, dz);
-  for (let i = 0; i < 8; i += 1) box(0.22, 0.16, 0.22, WARM, dx + cos(i * 0.785 + 0.4) * 1.75, low + 0.22, dz + sin(i * 0.785 + 0.4) * 1.75, { lit: 2.2 });
+  for (const s of [-1, 1]) {
+    const [x, y, z] = onRamp(0.3, s * (half - 0.3));
+    bar(kit, [3.5, 7.2, 2.1 + s * 0.5], [x, y - 0.3, z], 0.15, FOIL);
+  }
+  const [x, , z] = onRamp(1.04);
+  rod(2.1, 2.3, 0.16, "#8b8d98", x, sink(x, z) + 0.04, z);
 }
 
 // ---- the rooms
@@ -617,6 +671,7 @@ export function shuttle(scene) {
   fin(kit);
   legs(kit);
   platform(kit);
+  ramp(kit);
   all.add(kit.mesh(UPRIGHT));
   return all;
 }

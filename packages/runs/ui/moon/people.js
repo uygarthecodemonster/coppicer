@@ -89,6 +89,12 @@ const PARTS = {
       .add(block(0.46, 0.36, 0.42), "#d98f3a", [0, 0.17, 0])
       .add(block(0.48, 0.09, 0.44), "#f5e2b8", [0, 0.17, 0])
       .add(block(0.11, 0.38, 0.44), "#b06a24", [0, 0.17, 0]),
+  /** A film in its can. */
+  film: (kit) =>
+    kit
+      .add(tube(0.36, 0.36, 0.16, 14), "own", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] })
+      .add(tube(0.3, 0.3, 0.19, 14), "#f5e2b8", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] })
+      .add(tube(0.11, 0.11, 0.22, 10), "#3a3d4a", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] }),
   signal: (kit) => kit.add(block(0.2, 0.5, 0.2), "own", [0, 0.24, 0], { lit: 1.5 }).add(block(0.2, 0.18, 0.2), "own", [0, -0.22, 0], { lit: 1.5 }),
   sleep: (kit) =>
     kit
@@ -160,14 +166,16 @@ export function settler({ code, colour, seed, size = 1.22 }) {
     look = slot(code ? "eyes" : "look", head, code ? [0, 0.2, 0.225] : [0, 0.34, 0.545]),
     [left, right] = [-1, 1].map((s) => slot(code ? "claw" : "arm", body, code ? [s * 0.4, 0.62, 0] : [s * 0.4, 0.82, 0])),
     legs = code ? [] : [-1, 1].map((s) => slot("leg", body, [s * 0.19, 0.42, 0]));
-  const carried = slot("crate", body, code ? [0, 0.5, 0.44] : [0, 0.42, 0.62]),
+  const hands = code ? [0, 0.5, 0.44] : [0, 0.42, 0.62],
+    carried = slot("crate", body, hands),
+    can = slot("film", body, hands),
     sleep = slot("sleep", group),
     signal = slot("signal", group, [0, 2.4, 0], alarm),
     sparks = [0, 1, 2].map(() => slot("spark", group));
   return {
     group,
     slots,
-    pose(act, t, { x, y, z, face, carries = false, lift = 0, pace = 1 }) {
+    pose(act, t, { x, y, z, face, carries = false, film = false, lift = 0, pace = 1 }) {
       const at = t + seed * 2.3;
       let blink = Math.sin(at * 1.1) > 0.985;
       body.position.set(0, 0, 0);
@@ -177,7 +185,8 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       left.rotation.set(0, 0, code ? -0.16 : -0.38);
       right.rotation.set(0, 0, code ? 0.16 : 0.38);
       legs.forEach((leg) => leg.rotation.set(0, 0, 0));
-      carried.visible = carries;
+      carried.visible = carries && !film;
+      can.visible = carries && film;
       sleep.visible = act === "sleep";
       signal.visible = act === "ask" || act === "wrong";
       for (const one of sparks) one.visible = act === "work";

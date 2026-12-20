@@ -7,7 +7,7 @@ import { ground, heightOf, rocks, sky } from "./land.js";
 import { Crew, settler } from "./people.js";
 import { pixels } from "./pixels.js";
 import { PLACES } from "./places.js";
-import { FEET, GATE, TOP, WIDTH, shuttle } from "./ship.js";
+import { FEET, GATE, TOP, UNDER, WIDTH, shuttle } from "./ship.js";
 
 /** How wide the camera sees, how many lines the picture has, and where the rover drives. */
 const VIEW = 30;
@@ -135,9 +135,12 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     const tools = [];
     const places = one.places.map(({ step, x, z, turn }) => ({ x: x + 0.4 * Math.cos(turn), y: 0.7, z: z - 0.4 * Math.sin(turn), r: 1.1, desk: true, thing: { team: team.id, step: step.id } }));
     made.group.add(...team.tools.map((what) => put(one, what, tools, places)));
+    // Where somebody stands who puts something on the shelf, and which way they look.
+    const rack = tools.find(({ what }) => what === "shelf");
+    one.rack = rack && [rack.x + Math.sin(rack.a) * 2, rack.z + Math.cos(rack.a) * 2, rack.a + Math.PI];
     for (const dome of made.domes) places.push({ x: dome.x, y: dome.tall * 0.5, z: dome.z, r: dome.tall * 1.15, thing: { team: team.id, hub: true } });
     parts.set(team.id, { ...made, plan: one, tools, spots: places, near: true });
-    solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
+    solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...UNDER, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
 
     const was = new Map(people.filter((person) => person.team.id === team.id).map((person) => [person.step.id, person]));
     for (const place of one.places) {
@@ -175,7 +178,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   /** Whether these teams still fit in the camps. If not, the Moon has to be made again. */
   const fits = (list) => list.length === plans.length && list.every((team, i) => team.id === plans[i].team.id && team.colour === plans[i].team.colour && roomFor(team) <= plans[i].r + 0.01 && roomFor(team) > plans[i].r - 3.5);
 
-  /** The newest state of everybody. Whoever just got ready brings a crate to the next one. */
+  /** The newest state of everybody. Whoever just got ready brings a crate to the next one, and the last one takes the film to the shelf. */
   function settle(list) {
     for (const team of list) {
       const { plan: one } = parts.get(team.id);
@@ -191,6 +194,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       if (last && last !== "done" && step.state === "done") {
         const other = people.find((person) => person.team === team && person.step.needs.includes(step.id) && person.step.state === "live");
         if (other) living.bring(one, other);
+        else if (!people.some((person) => person.team === team && person.step.needs.includes(step.id))) living.store(one);
       }
       before.set(one.who, step.state);
     }

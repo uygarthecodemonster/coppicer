@@ -129,11 +129,11 @@ export function thingsOf(home) {
   const { level } = levelOf(home);
   return [
     { id: "needs", what: "tower", at: [-0.8, 24], size: 1.5, label: needs > 0 ? `${needs} need${needs === 1 ? "s" : ""} you` : "News", tone: needs > 0 ? "warm" : "", path: needs === 1 ? needPath(home.needs[0]) : null },
-    { id: "teams", what: "lander", at: [0.82, 25], size: 1.4, label: "All teams" },
+    { id: "teams", what: "lander", at: [1.13, 25], size: 1.4, label: "All teams" },
     { id: "find", what: "dish", at: [-1.52, 27], size: 1.7, label: "Search" },
-    { id: "next", what: "rocket", at: [1.38, 26], size: 1.6, label: home.hold ? "Everything waits" : next ? `Next start ${clock(next.next)}` : "Today" },
+    { id: "next", what: "rocket", at: [1.56, 26], size: 1.6, label: home.hold ? "Everything waits" : next ? `Next start ${clock(next.next)}` : "Today" },
     { id: "rules", what: "stone", at: [0.02, 34], size: 1.2, label: "Rules" },
-    { id: "level", what: "garden", at: [0.5, 22.5], size: 1.15, label: `Level ${level}` },
+    { id: "level", what: "garden", at: [0.4, 22.5], size: 1.15, label: `Level ${level}` },
     { id: "energy", what: "power", at: [-0.27, 22.5], size: 1.05, label: `${short(home.tokensToday)} tokens today` },
     { id: "hold", what: "no", at: [-0.085, 47], size: 1.25, turn: 0.1, label: home.hold ? "Continue all" : "Hold all" },
     { id: "map", what: "board", at: [0.07, 48], size: 1, label: "Flat map" },

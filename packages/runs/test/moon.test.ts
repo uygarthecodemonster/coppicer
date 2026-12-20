@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { plan, seat } from "../ui/moon/camps.js";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { days } from "../ui/moon/days.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { hub } from "../ui/moon/hub.js";
 // @ts-expect-error The page's own files are plain JavaScript.
-import { FEET, GATE, TOP, WIDTH, aboard } from "../ui/moon/ship.js";
+import { THREE } from "../ui/moon/kit.js";
+// @ts-expect-error The page's own files are plain JavaScript.
+import { FEET, GATE, TOP, UNDER, WIDTH, aboard, wayTo } from "../ui/moon/ship.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { deskOf, levelOf, neighbours, teamsOf, thingsOf } from "../ui/moon/teams.js";
 
@@ -120,11 +124,54 @@ describe("the hub of a colony", () => {
 });
 
 describe("the ship", () => {
-  it("has its lift where somebody on the ground can get to it, between its feet", () => {
+  it("has its ramp where somebody on the ground can get to it, away from its feet", () => {
     const [x, y, z] = GATE as [number, number, number];
     expect(y).toBe(0);
     expect(Math.hypot(x, z)).toBeGreaterThan(WIDTH + 1);
     for (const [fx, fz, r] of FEET as [number, number, number][]) expect(Math.hypot(x - fx, z - fz)).toBeGreaterThan(r + 2);
+  });
+
+  it("has a lane and a lift for each way, so that nobody walks through anybody", () => {
+    const [up, down] = [wayTo(2, [1.75, 0.7], false), wayTo(2, [1.75, 0.7], true)] as number[][][];
+    expect(up).toHaveLength(down!.length);
+    up!.slice(0, -1).forEach(([x, , z], i) => expect(Math.hypot(x! - down![i]![0]!, z! - down![i]![2]!), `place ${i}`).toBeGreaterThan(1.2));
+    expect(up!.at(-1)).toEqual(down!.at(-1));
+    // It goes down all the way, and whoever walks under its end is kept out.
+    const heights = up!.slice(0, 6).map(([, y]) => y!);
+    expect(heights).toEqual([...heights].sort((a, b) => a - b));
+    for (const [x, z, r] of UNDER as [number, number, number][]) expect(Math.hypot(GATE[0]! - x, GATE[2]! - z)).toBeGreaterThan(r + 0.5);
+  });
+
+  it("is left again by everybody who goes in, however many they are, and films get to the shelf", () => {
+    const teams = [{ id: "a", room: 12, awake: false, colour: "#fff", tools: [], steps: Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, desk: "desk", state: "done", needs: [] })) }];
+    const [camp] = plan(teams) as { camp: object; places: { step: object }[]; x: number; z: number; door: number[]; rack: number[]; team: object }[];
+    seat(camp);
+    camp!.door = [camp!.x, camp!.z];
+    camp!.rack = [camp!.x + 4, camp!.z + 4, 0];
+    const people = camp!.places.map((place, seed) => ({ step: place.step, team: camp!.team, seed, camp, place, who: { pose() {} } })) as unknown as Record<string, number & number[][]>[];
+    const living = days(new THREE.Scene(), people, { solid: [[0, 0, WIDTH], ...FEET, ...UNDER], sights: [], land: () => 0, front: () => 0 });
+    const seen = { inside: new Set<unknown>(), longest: 0, films: 0, close: 0 };
+    const since = new Map<unknown, number>();
+    for (let t = 0; t < 1800; t += 0.1) {
+      living.draw(t, 0.1, { put() {} }, () => false);
+      for (const one of people) {
+        if (one.film && one.carries) seen.films += 1;
+        if (!(one.way && one.leg! > 0)) {
+          since.delete(one);
+          continue;
+        }
+        seen.inside.add(one);
+        if (!since.has(one)) since.set(one, t);
+        seen.longest = Math.max(seen.longest, t - since.get(one)!);
+        // On the ramp, nobody stands in somebody else who goes the same way.
+        for (const other of people)
+          if (other !== one && other.way && other.back === one.back && one.leg! > 1 && other.leg! > 1 && one.leg! < 5 && other.leg! < 5 && Math.hypot(one.x! - other.x!, one.y! - other.y!, one.z! - other.z!) < 1) seen.close += 1;
+      }
+    }
+    expect(seen.inside.size).toBeGreaterThan(5);
+    expect(seen.longest).toBeLessThan(150);
+    expect(seen.films).toBeGreaterThan(0);
+    expect(seen.close).toBe(0);
   });
 
   it("turns and grows with everything in it", () => {
