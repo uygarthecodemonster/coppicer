@@ -147,7 +147,14 @@ export class Crew {
 
 const AMBER = new THREE.Color("#ffc23a"),
   CORAL = new THREE.Color("#ff5b4a");
-/** Somebody of the crew. `act` is what they do: walk, work, sleep, sit, ask, wrong, stand, wave, jump, look or dance. */
+/** Seconds from one act to the next. */
+const BLEND = 0.22;
+const mix = (a, b, k) => a + (b - a) * k;
+const soft = (k) => {
+  const part = Math.max(0, Math.min(1, k));
+  return part * part * (3 - 2 * part);
+};
+/** Somebody of the crew. `act` is what they do: walk, work, sleep, sit, ask, wrong, stand, wave, jump, look, dance, take, put or cheer. */
 export function settler({ code, colour, seed, size = 1.22 }) {
   const group = new THREE.Object3D(),
     own = new THREE.Color(colour),
@@ -161,6 +168,8 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       return one;
     };
   group.scale.setScalar(size);
+  /** The colour of the film in their hands: the one of the colony that made it. */
+  const reel = new THREE.Color(colour);
   const body = slot(code ? "base" : "torso", group),
     head = slot(code ? "box" : "head", body, [0, code ? 0.85 : 0.93, 0]),
     look = slot(code ? "eyes" : "look", head, code ? [0, 0.2, 0.225] : [0, 0.34, 0.545]),
@@ -168,14 +177,28 @@ export function settler({ code, colour, seed, size = 1.22 }) {
     legs = code ? [] : [-1, 1].map((s) => slot("leg", body, [s * 0.19, 0.42, 0]));
   const hands = code ? [0, 0.5, 0.44] : [0, 0.42, 0.62],
     carried = slot("crate", body, hands),
-    can = slot("film", body, hands),
+    can = slot("film", body, hands, reel),
     sleep = slot("sleep", group),
     signal = slot("signal", group, [0, 2.4, 0], alarm),
     sparks = [0, 1, 2].map(() => slot("spark", group));
+  // Where a thing is in their hands: high over the head, down at the ground, and held out in front.
+  const HIGH = code ? [0, 1.32, 0.05] : [0, 1.86, 0.08],
+    LOW = code ? [0, 0.12, 0.62] : [0, 0.05, 0.8],
+    AHEAD = code ? [0, 1.1, 0.75] : [0, 1.45, 0.95];
+  const moving = [body, head, left, right, ...legs],
+    kept = new Float32Array(moving.length * 5),
+    before = new Float32Array(moving.length * 5);
+  let shown = null,
+    since = -9;
   return {
     group,
     slots,
-    pose(act, t, { x, y, z, face, carries = false, film = false, lift = 0, pace = 1 }) {
+    paint: (tone) => reel.set(tone),
+    /**
+     * `u` is how far the act is (0 to 1), for the ones that have a beginning and an end. `gait` is how far they walked, so that
+     * the legs move with the ground. `holds` is what is in their hands: "crate", "film" or nothing.
+     */
+    pose(act, t, { x, y, z, face, carries = false, film = false, holds = carries ? (film ? "film" : "crate") : null, takes = holds ?? (film ? "film" : "crate"), lift = 0, pace = 1, gait, u = 0 }, smooth = true) {
       const at = t + seed * 2.3;
       let blink = Math.sin(at * 1.1) > 0.985;
       body.position.set(0, 0, 0);
@@ -185,21 +208,30 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       left.rotation.set(0, 0, code ? -0.16 : -0.38);
       right.rotation.set(0, 0, code ? 0.16 : 0.38);
       legs.forEach((leg) => leg.rotation.set(0, 0, 0));
-      carried.visible = carries && !film;
-      can.visible = carries && film;
+      carried.visible = holds === "crate";
+      can.visible = holds === "film";
       sleep.visible = act === "sleep";
       signal.visible = act === "ask" || act === "wrong";
       for (const one of sparks) one.visible = act === "work";
       alarm.copy(act === "ask" ? AMBER : CORAL);
+      // A film is carried high, for everybody to see. A crate is carried in front.
+      let [hx, hy, hz] = (holds ?? takes) === "film" ? HIGH : hands;
       if (act === "walk") {
-        const beat = Math.sin(at * 8.5 * pace);
+        // On the Moon a step is a small flight: up fast, down slowly, and the body leans into it.
+        const beat = Math.sin(gait === undefined ? at * 8.5 * pace : gait * 3.3 + seed);
         if (!code) {
-          body.position.y = Math.abs(beat) * 0.2;
-          body.rotation.z = beat * 0.09;
+          body.position.y = Math.abs(beat) ** 0.7 * 0.24;
+          body.rotation.z = beat * 0.07;
+          body.rotation.x = 0.12;
+          head.rotation.x = -0.1;
+        } else {
+          body.rotation.x = 0.07;
+          body.position.y = Math.abs(Math.sin(at * 23)) * 0.02;
         }
-        legs.forEach((leg, i) => (leg.rotation.x = beat * (i ? 1 : -1) * 0.8));
-        left.rotation.x = beat * 0.7;
-        right.rotation.x = -beat * 0.7;
+        legs.forEach((leg, i) => (leg.rotation.x = beat * (i ? 1 : -1) * 0.85));
+        left.rotation.x = beat * 0.75;
+        right.rotation.x = -beat * 0.75;
+        hy += Math.abs(beat) * 0.05;
       } else if (act === "work") {
         const beat = Math.sin(at * 9);
         body.position.y = Math.abs(beat) * 0.08;
@@ -208,10 +240,10 @@ export function settler({ code, colour, seed, size = 1.22 }) {
         left.rotation.set(-1.4 + beat * 0.45, 0, 0.1);
         right.rotation.set(-1.4 - beat * 0.45, 0, -0.1);
         sparks.forEach((one, i) => {
-          const u = (at * 1.1 + i * 0.37) % 1,
+          const part = (at * 1.1 + i * 0.37) % 1,
             a = i * 2.2 + Math.floor(at * 1.1 + i * 0.37) * 1.7;
-          one.position.set(Math.cos(a) * u * 0.7, 0.8 + u * 1.3 - u * u * 0.6, 0.7 + Math.sin(a) * u * 0.5);
-          one.scale.setScalar(1.2 - u);
+          one.position.set(Math.cos(a) * part * 0.7, 0.8 + part * 1.3 - part * part * 0.6, 0.7 + Math.sin(a) * part * 0.5);
+          one.scale.setScalar(1.2 - part);
         });
       } else if (act === "sleep" || act === "sit") {
         blink = act === "sleep";
@@ -255,12 +287,90 @@ export function settler({ code, colour, seed, size = 1.22 }) {
         body.position.y = Math.abs(beat) * 0.2;
         left.rotation.z = -1.4 - beat;
         right.rotation.z = 1.4 - beat;
-      } else head.rotation.y = Math.sin(at * 0.5) * 0.5;
-      if (carries) {
-        left.rotation.set(-1.3, 0, 0);
-        right.rotation.set(-1.3, 0, 0);
+      } else if (act === "take") {
+        // Down to it, and up again with it.
+        const bend = Math.sin(u * Math.PI),
+          got = soft((u - 0.5) / 0.5),
+          arm = mix(-1.1 - bend * 0.5, takes === "film" ? -2.85 : -1.3, got),
+          wide = takes === "film" ? 0.2 * got : 0;
+        body.rotation.x = bend * (code ? 0.3 : 0.75);
+        body.position.y = -bend * (code ? 0 : 0.12);
+        if (!code) legs.forEach((leg) => (leg.rotation.x = -bend * 0.5));
+        left.rotation.set(arm, 0, wide);
+        right.rotation.set(arm, 0, -wide);
+        [hx, hy, hz] = [mix(LOW[0], hx, got), mix(LOW[1], hy, got), mix(LOW[2], hz, got)];
+      } else if (act === "put") {
+        // A film goes up and into its place. A crate goes down in front of whoever gets it.
+        const out = soft(u / 0.6),
+          back = soft((u - 0.6) / 0.4),
+          to = takes === "film" ? AHEAD : LOW;
+        [hx, hy, hz] = [mix(hx, to[0], out), mix(hy, to[1], out), mix(hz, to[2], out)];
+        if (takes === "film") {
+          const arm = mix(-2.85, -2.1, out) * (1 - back);
+          body.position.y = Math.sin(out * Math.PI) * 0.12;
+          body.rotation.x = -0.1 * out * (1 - back);
+          left.rotation.set(arm, 0, mix(0.2, -0.38, back));
+          right.rotation.set(arm, 0, mix(-0.2, 0.38, back));
+        } else {
+          const arm = mix(-1.3, -1.6, out) * (1 - back);
+          body.rotation.x = out * (1 - back) * (code ? 0.3 : 0.7);
+          if (!code) legs.forEach((leg) => (leg.rotation.x = -out * (1 - back) * 0.45));
+          left.rotation.set(arm, 0, mix(0, -0.38, back));
+          right.rotation.set(arm, 0, mix(0, 0.38, back));
+        }
+      } else if (act === "cheer") {
+        // Done: two jumps with both arms up.
+        const high = Math.abs(Math.sin(u * Math.PI * 2)) * (1 - u * 0.35);
+        body.position.y = high * 0.9;
+        body.rotation.y = Math.sin(u * Math.PI * 2) * 0.35;
+        left.rotation.z = -2.7 + Math.sin(at * 14) * 0.25;
+        right.rotation.z = 2.7 - Math.sin(at * 14) * 0.25;
+        legs.forEach((leg, i) => (leg.rotation.z = (i ? 1 : -1) * high * 0.35));
+      } else {
+        head.rotation.y = Math.sin(at * 0.5) * 0.5;
+        body.scale.y = 1 + Math.sin(at * 1.6) * 0.012;
       }
+      if (holds && act !== "take" && act !== "put") {
+        const high = holds === "film";
+        left.rotation.set(high ? -2.85 : -1.3, 0, high ? 0.2 : 0);
+        right.rotation.set(high ? -2.85 : -1.3, 0, high ? -0.2 : 0);
+      }
+      // A film on its way twinkles, so that it is seen from far away.
+      if (holds === "film")
+        sparks.forEach((one, i) => {
+          const a = at * 2.4 + i * 2.1;
+          one.visible = true;
+          one.position.set(hx + Math.cos(a) * 0.6, body.position.y + hy + 0.2 + Math.sin(a * 1.3) * 0.25, hz + Math.sin(a) * 0.6);
+          one.scale.setScalar(0.6 + 0.35 * Math.sin(at * 9 + i));
+        });
+      carried.position.set(hx, hy, hz);
+      can.position.set(hx, hy, hz);
+      can.rotation.y = holds === "film" && act === "walk" ? Math.sin(at * 3) * 0.25 : 0;
       if (lift) body.position.y += lift;
+      // From one act to the next the body moves over, it doesn't snap.
+      if (act !== shown) {
+        if (shown !== null && smooth) {
+          before.set(kept);
+          since = t;
+        }
+        shown = act;
+      }
+      const part = smooth ? Math.min(1, (t - since) / BLEND) : 1,
+        k = part * part * (3 - 2 * part);
+      for (let i = 0; i < moving.length; i += 1) {
+        const { position, rotation, scale } = moving[i],
+          o = i * 5;
+        if (k < 1) {
+          position.y = mix(before[o], position.y, k);
+          rotation.set(mix(before[o + 1], rotation.x, k), mix(before[o + 2], rotation.y, k), mix(before[o + 3], rotation.z, k));
+          scale.y = mix(before[o + 4], scale.y, k);
+        }
+        kept[o] = position.y;
+        kept[o + 1] = rotation.x;
+        kept[o + 2] = rotation.y;
+        kept[o + 3] = rotation.z;
+        kept[o + 4] = scale.y;
+      }
       group.position.set(x, y, z);
       group.rotation.y = face;
       look.scale.y = blink ? 0.2 : 1;

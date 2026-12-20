@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { shelfFor } from "../src/overview.js";
 import { fileOf, readShelf } from "../src/shelf.js";
 import { parseWorkflow } from "../src/workflow.js";
 
@@ -20,6 +21,14 @@ function made(items: unknown) {
 }
 
 describe("a workflow's shelf", () => {
+  it("is filled by a workflow that saves its work in the same folder", () => {
+    const { home, workflow } = made({ items: [] });
+    const studio = parseWorkflow({ id: "studio", name: "Studio", steps: [step], saves: ["../saved"] }, join(home, "studio"));
+    const other = parseWorkflow({ id: "other", name: "Other", steps: [step], saves: ["../elsewhere"] }, join(home, "other"));
+    const all = [studio, workflow, other];
+    expect(all.map((one) => shelfFor(one, all))).toEqual(["films", "films", null]);
+  });
+
   it("is empty for a workflow without one", async () => {
     expect(parseWorkflow({ id: "daily", name: "Daily", steps: [step] }, "/w").shelf).toEqual([]);
     expect(await readShelf(parseWorkflow({ id: "daily", name: "Daily", steps: [step] }, "/w"))).toEqual({ items: [] });

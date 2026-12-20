@@ -69,6 +69,52 @@ export function moon(page, { act, go, tell, flat }) {
     return put(card, hub(team, lineOf(team), (id) => home.workflows.find((one) => one.id === id)?.name ?? id));
   }
 
+  /**
+   * What stands on the shelves, by workflow, for the Moon: every film is a can there. It is read when the Moon is made, when
+   * a run ends that fills a shelf, when its own workflow passes something on, and now and then.
+   */
+  const shelves = new Map();
+  const stamps = new Map();
+  const ORDER = ["next", "ready", "held", "away", "out"];
+  const putShelf = (workflow) => {
+    const [team, films] = [teams.find((one) => one.workflow === workflow), shelves.get(workflow)?.films];
+    if (team && films && made) made.shelve(team.id, films);
+  };
+  function keepShelf(workflow, items) {
+    const known = shelves.get(workflow) ?? { busy: false, again: false };
+    known.films = items.map(({ id, state }) => ({ id, state })).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+    shelves.set(workflow, known);
+    putShelf(workflow);
+  }
+  async function readShelf(workflow) {
+    const known = shelves.get(workflow) ?? { films: null, busy: false, again: false };
+    shelves.set(workflow, known);
+    // Its program takes a moment. Whoever asks meanwhile gets the next answer.
+    known.again = known.busy;
+    if (known.busy) return;
+    known.busy = true;
+    const answer = await fetch(`/api/workflows/${encodeURIComponent(workflow)}/shelf`).catch(() => null);
+    const list = answer?.ok ? await answer.json().catch(() => null) : null;
+    known.busy = false;
+    if (list) keepShelf(workflow, list.items);
+    if (known.again) readShelf(workflow);
+  }
+  /** Looks which shelves have something new: after a run that fills one, and after every piece of work of its own workflow. */
+  function watchShelves() {
+    for (const { id, shelf: has, fills, run } of home.workflows) {
+      const stamp = run ? [run.id, isOpen(run), has ? run.handoffs : 0].join(" ") : "";
+      const changed = stamps.has(id) && stamps.get(id) !== stamp;
+      stamps.set(id, stamp);
+      if (has && !shelves.has(id)) readShelf(id);
+      else if (changed && fills && (has || !isOpen(run))) readShelf(fills);
+    }
+  }
+  const again = window.setInterval(() => {
+    if (!document.hidden) for (const workflow of shelves.keys()) readShelf(workflow);
+  }, 300_000);
+  /** How many films wait on the shelf of a workflow, if that is known. */
+  const waiting = (workflow) => shelves.get(workflow)?.films?.filter(({ state }) => state === "ready" || state === "next").length;
+
   /** Reads the shelf once when it is opened: a film that plays must not be written again under the viewer. */
   async function tellShelf() {
     const team = teamBy(at.camp);
@@ -77,6 +123,7 @@ export function moon(page, { act, go, tell, flat }) {
     settlePanel();
     const answer = await fetch(`/api/workflows/${encodeURIComponent(team.workflow)}/shelf`).catch(() => null);
     const list = answer?.ok ? await answer.json().catch(() => null) : null;
+    if (list) keepShelf(team.workflow, list.items);
     if (part !== "shelf" || teamBy(at.camp)?.id !== team.id) return undefined;
     put(card, list ? shelf(team.name, team.workflow, list.items) : shelfBroken(team.name));
     return settlePanel();
@@ -182,7 +229,8 @@ export function moon(page, { act, go, tell, flat }) {
   }
 
   /** Which tools of a camp can be used now, with the word for it. */
-  function wordFor(tool, { run, path }) {
+  function wordFor(tool, { run, path, workflow }) {
+    if (tool === "shelf" && waiting(workflow) !== undefined) return `Shelf · ${waiting(workflow)}`;
     const busy = run && isOpen(run);
     const rests = busy && ["paused", "pausing"].includes(run.state);
     if (tool === "start") return busy && !rests ? null : rests ? "Go on" : "Start";
@@ -271,6 +319,7 @@ export function moon(page, { act, go, tell, flat }) {
     const eye = made?.eye;
     made?.end();
     made = world(host, { teams, things, eye, calm: still.matches, pressed: press, pointed: (thing) => (over = thing), drawing: write });
+    for (const workflow of shelves.keys()) putShelf(workflow);
   }
 
   /** The newest state of everything. */
@@ -283,6 +332,7 @@ export function moon(page, { act, go, tell, flat }) {
       build();
       at.key = null;
     } else made.settle(teams);
+    watchShelves();
     const camp = campOf(location.pathname, teams);
     const step = camp && view?.step && camp.steps.some(({ id }) => id === view.step.id) ? view.step.id : null;
     const key = [location.pathname, camp?.id, step].join(" ");
@@ -315,6 +365,7 @@ export function moon(page, { act, go, tell, flat }) {
     },
     end() {
       watcher.disconnect();
+      window.clearInterval(again);
       made?.end();
       floating.end();
       for (const one of [host, card, shut]) one.remove();

@@ -8,6 +8,8 @@ import { hub } from "../ui/moon/hub.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { THREE } from "../ui/moon/kit.js";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { SLOTS, rack } from "../ui/moon/rack.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { FEET, GATE, TOP, UNDER, WIDTH, aboard, wayTo } from "../ui/moon/ship.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { deskOf, levelOf, neighbours, teamsOf, thingsOf } from "../ui/moon/teams.js";
@@ -142,20 +144,21 @@ describe("the ship", () => {
     for (const [x, z, r] of UNDER as [number, number, number][]) expect(Math.hypot(GATE[0]! - x, GATE[2]! - z)).toBeGreaterThan(r + 0.5);
   });
 
-  it("is left again by everybody who goes in, however many they are, and films get to the shelf", () => {
+  it("is left again by everybody who goes in, however many they are, and a film that is carried gets to the shelf", () => {
     const teams = [{ id: "a", room: 12, awake: false, colour: "#fff", tools: [], steps: Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, desk: "desk", state: "done", needs: [] })) }];
     const [camp] = plan(teams) as { camp: object; places: { step: object }[]; x: number; z: number; door: number[]; rack: number[]; team: object }[];
     seat(camp);
     camp!.door = [camp!.x, camp!.z];
     camp!.rack = [camp!.x + 4, camp!.z + 4, 0];
-    const people = camp!.places.map((place, seed) => ({ step: place.step, team: camp!.team, seed, camp, place, who: { pose() {} } })) as unknown as Record<string, number & number[][]>[];
+    const people = camp!.places.map((place, seed) => ({ step: place.step, team: camp!.team, seed, camp, place, who: { pose() {}, paint() {} } })) as unknown as Record<string, number & number[][]>[];
     const living = days(new THREE.Scene(), people, { solid: [[0, 0, WIDTH], ...FEET, ...UNDER], sights: [], land: () => 0, front: () => 0 });
-    const seen = { inside: new Set<unknown>(), longest: 0, films: 0, close: 0 };
+    const seen = { inside: new Set<unknown>(), longest: 0, films: 0, close: 0, put: 0 };
     const since = new Map<unknown, number>();
     for (let t = 0; t < 1800; t += 0.1) {
+      if (Math.abs(t - 300) < 0.05) living.haul(people.find(living.able), { from: "desk", to: [camp!.x + 4, camp!.z + 4, 0], drop: () => (seen.put += 1) });
       living.draw(t, 0.1, { put() {} }, () => false);
       for (const one of people) {
-        if (one.film && one.carries) seen.films += 1;
+        if (one.holds === ("film" as unknown)) seen.films += 1;
         if (!(one.way && one.leg! > 0)) {
           since.delete(one);
           continue;
@@ -170,8 +173,27 @@ describe("the ship", () => {
     }
     expect(seen.inside.size).toBeGreaterThan(5);
     expect(seen.longest).toBeLessThan(150);
-    expect(seen.films).toBeGreaterThan(0);
+    // It was in somebody's hands on the way, it was put down once, and whoever did it is free again.
+    expect(seen.films).toBeGreaterThan(20);
+    expect(seen.put).toBe(1);
+    expect(people.some((one) => one.job)).toBe(false);
     expect(seen.close).toBe(0);
+  });
+
+  it("has a shelf where every film keeps its place, a new one is only there once it is put in, and one can leave", () => {
+    const store = rack("#4a9bff");
+    store.fill([{ id: "a", state: "next" }, { id: "b", state: "ready" }]);
+    expect([store.waiting(), store.where("b")]).toEqual([2, 1]);
+    expect([store.expect({ id: "c", state: "ready" }, 10), store.has("c"), store.waiting()]).toEqual([2, true, 2]);
+    store.land("c", 12);
+    expect(store.waiting()).toBe(3);
+    store.lift("a");
+    expect([store.has("a"), store.where("b"), store.expect({ id: "d", state: "ready" }, 20)]).toEqual([false, 1, 0]);
+    // Nobody brought that one. After a while it is simply there.
+    store.moves(400);
+    expect(store.waiting()).toBe(3);
+    store.fill(Array.from({ length: SLOTS + 4 }, (_, i) => ({ id: `f${i}`, state: "ready" })));
+    expect([store.waiting(), store.expect({ id: "x", state: "ready" }, 0)]).toEqual([SLOTS, null]);
   });
 
   it("turns and grows with everything in it", () => {

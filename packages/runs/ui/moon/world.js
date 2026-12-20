@@ -7,6 +7,7 @@ import { ground, heightOf, rocks, sky } from "./land.js";
 import { Crew, settler } from "./people.js";
 import { pixels } from "./pixels.js";
 import { PLACES } from "./places.js";
+import { rack } from "./rack.js";
 import { FEET, GATE, TOP, UNDER, WIDTH, shuttle } from "./ship.js";
 
 /** How wide the camera sees, how many lines the picture has, and where the rover drives. */
@@ -28,7 +29,9 @@ const soft = (value, from, to) => {
 };
 const seedOf = (text) => [...text].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % 9973;
 /** Which tools of a camp stand where: how far aside (in parts of its size), how they are turned, and how much further out. */
-const TOOLS = { console: [-0.6, 0.12], telescope: [0.02, 0.6], workshop: [0.6, -0.2], shelf: [0.32, -0.12, 2.5] };
+const TOOLS = { console: [-0.6, 0.12], telescope: [0.02, 0.6], workshop: [0.6, -0.2], shelf: [0.34, -0.12, 3] };
+/** How much bigger the tools of a camp are than they were made. */
+const BIG = 1.2;
 /** The three buttons of a console. */
 const CAPS = ["start", "pause", "stop"];
 
@@ -105,15 +108,18 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
 
   function put(one, what, tools, places) {
     const [u, by, out = 0] = TOOLS[what];
-    const thing = PLACES[what].build();
+    // The shelf stays the same one when the camp is built again, with everything that stands on it.
+    // Its films have the colour of the colony that makes them.
+    const maker = plans.find(({ team }) => team.stores === one.team.id && team.id !== one.team.id) ?? one;
+    const thing = what === "shelf" ? (one.store ??= rack(maker.team.colour)) : PLACES[what].build();
     const [x, z] = one.at(u * one.r, one.r * (1.12 - u * u * 0.35) + 0.9 + out);
     const a = one.turn + by;
     thing.group.position.set(x, 0, z);
     thing.group.rotation.y = a;
-    thing.group.scale.setScalar(1.2);
+    thing.group.scale.setScalar(BIG);
     tools.push({ what, x, z, a, thing });
     const team = one.team.id;
-    if (what !== "console") places.push({ x, y: 0.9, z, r: 1.5, thing: { team, tool: what } });
+    if (what !== "console") places.push({ x, y: what === "shelf" ? 1.5 : 0.9, z, r: what === "shelf" ? 2.2 : 1.5, thing: { team, tool: what } });
     else CAPS.forEach((tool, i) => places.push({ x: x + Math.cos(a) * (i - 1) * 1.1, y: 0.8, z: z - Math.sin(a) * (i - 1) * 1.1, r: 0.7, thing: { team, tool } }));
     return thing.group;
   }
@@ -136,11 +142,13 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     const places = one.places.map(({ step, x, z, turn }) => ({ x: x + 0.4 * Math.cos(turn), y: 0.7, z: z - 0.4 * Math.sin(turn), r: 1.1, desk: true, thing: { team: team.id, step: step.id } }));
     made.group.add(...team.tools.map((what) => put(one, what, tools, places)));
     // Where somebody stands who puts something on the shelf, and which way they look.
-    const rack = tools.find(({ what }) => what === "shelf");
-    one.rack = rack && [rack.x + Math.sin(rack.a) * 2, rack.z + Math.cos(rack.a) * 2, rack.a + Math.PI];
+    const shelf = tools.find(({ what }) => what === "shelf");
+    /** From the shelf's own measure to the map, with the way to look at it. */
+    one.beside = shelf && (([u, v]) => [shelf.x + (u * Math.cos(shelf.a) + v * Math.sin(shelf.a)) * BIG, shelf.z + (v * Math.cos(shelf.a) - u * Math.sin(shelf.a)) * BIG, shelf.a + Math.PI]);
+    one.rack = shelf && one.beside([0, 1.7]);
     for (const dome of made.domes) places.push({ x: dome.x, y: dome.tall * 0.5, z: dome.z, r: dome.tall * 1.15, thing: { team: team.id, hub: true } });
     parts.set(team.id, { ...made, plan: one, tools, spots: places, near: true });
-    solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...UNDER, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2])]));
+    solid.splice(0, solid.length, [0, 0, WIDTH], ...FEET, ...UNDER, ...sights, ...[...parts.values()].flatMap((part) => [...part.solid, ...part.tools.map(({ x, z }) => [x, z, 1.2]), ...(part.plan.store?.solid ?? []).map(([u, v, r]) => [...part.plan.beside([u, v]).slice(0, 2), r * BIG])]));
 
     const was = new Map(people.filter((person) => person.team.id === team.id).map((person) => [person.step.id, person]));
     for (const place of one.places) {
@@ -178,7 +186,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   /** Whether these teams still fit in the camps. If not, the Moon has to be made again. */
   const fits = (list) => list.length === plans.length && list.every((team, i) => team.id === plans[i].team.id && team.colour === plans[i].team.colour && roomFor(team) <= plans[i].r + 0.01 && roomFor(team) > plans[i].r - 3.5);
 
-  /** The newest state of everybody. Whoever just got ready brings a crate to the next one, and the last one takes the film to the shelf. */
+  /** The newest state of everybody. Whoever just got ready brings a crate to the next one. */
   function settle(list) {
     for (const team of list) {
       const { plan: one } = parts.get(team.id);
@@ -193,8 +201,8 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
       const last = before.get(one.who);
       if (last && last !== "done" && step.state === "done") {
         const other = people.find((person) => person.team === team && person.step.needs.includes(step.id) && person.step.state === "live");
+        one.doneAt = t;
         if (other) living.bring(one, other);
-        else if (!people.some((person) => person.team === team && person.step.needs.includes(step.id))) living.store(one);
       }
       before.set(one.who, step.state);
     }
@@ -208,6 +216,53 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   }
 
   // ---- somebody you visit: what you can do with them stands around them
+
+  /** Whoever of these has their hands free and was ready last. */
+  const freeOf = (list) => list.filter(living.able).toSorted((a, b) => (b.doneAt ?? -1) - (a.doneAt ?? -1) || a.seed - b.seed)[0];
+
+  /**
+   * What stands on the shelf of a colony now: `films` are { id, state } with the states of a shelf. The first time they are
+   * simply there. After that a new one is carried to the shelf by whoever made it, and one that went out is taken from the
+   * shelf to the tube and leaves for the Earth.
+   */
+  function shelve(id, films) {
+    const part = parts.get(id);
+    const store = part?.plan.store;
+    if (!store) return;
+    const { plan: camp } = part;
+    const waits = films.filter(({ state }) => state !== "out");
+    const known = camp.films;
+    camp.films = new Map(films.map((film) => [film.id, film.state]));
+    fresh = true;
+    if (!known || calm) {
+      store.fill(waits);
+      return;
+    }
+    const own = people.filter((one) => one.team.id === id);
+    for (const film of waits) {
+      if (store.has(film.id)) store.change(film.id, film.state);
+      else {
+        const at = store.expect(film, t);
+        // Whoever made it brings it over from their own colony. If nobody did, somebody here gets it from the dome.
+        const makers = people.filter((one) => one.team.id !== id && one.team.stores === id);
+        const one = at === null ? null : (freeOf(makers) ?? freeOf(own));
+        const made = one && one.doneAt != null && t - one.doneAt < 900 && one.team.id !== id;
+        if (one) living.haul(one, { from: made ? "desk" : [...one.camp.door, undefined], to: camp.beside(store.spot(at)), colour: store.colour, drop: () => store.land(film.id, t) });
+        else store.land(film.id, t);
+      }
+    }
+    for (const film of films) {
+      if (film.state !== "out" || !store.has(film.id)) continue;
+      const one = freeOf(own);
+      const at = store.where(film.id);
+      if (one) living.haul(one, { from: camp.beside(store.spot(at)), to: camp.beside(store.tube), colour: store.colour, after: "look", grab: () => store.lift(film.id), drop: () => store.launch(t) });
+      else {
+        store.lift(film.id);
+        store.launch(t);
+      }
+    }
+    for (const gone of store.ids()) if (!camp.films.has(gone)) store.lift(gone);
+  }
 
   let visited = null;
   /** How many pixels at the right the panel about them needs. */
@@ -494,7 +549,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   look();
   window.requestAnimationFrame(tick);
   return {
-    aim, draw, eye, fit, fits, leave, settle, visit,
+    aim, draw, eye, fit, fits, leave, settle, shelve, visit,
     /** How many real pixels one pixel of the Moon has. */
     pixel: () => low[2],
     /** Everything. With many camps the front ones lie farther out, so it's seen from farther away. */

@@ -60,6 +60,8 @@ export interface WorkflowLine {
   choices: Workflow["choices"];
   /** It keeps finished work ready, and can list it. */
   shelf: boolean;
+  /** The workflow whose shelf holds what this one makes: itself, or one that saves into the same folder. */
+  fills: string | null;
   /** Of the newest run, or of the file if it never ran. */
   nodes: Node[];
   run: (RunLine & { handoffs: number; tokens: number; now: { step: string; text: string | null } | null }) | null;
@@ -131,7 +133,13 @@ function nodesOf(workflow: Workflow, run: RunView | undefined): Node[] {
   return workflow.steps.map(({ id, title, role, by, model, needs, under, once }) => ({ id, title, role, by, model, needs, under, once, state: "todo", asking: false, helpers: 0, acts: "", now: null, result: null, startedAt: null, endedAt: null, done: null, total: null }));
 }
 
-function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine {
+/** The workflow whose shelf holds what this one makes. */
+export function shelfFor(workflow: Workflow, all: Workflow[]): string | null {
+  if (workflow.shelf.length > 0) return workflow.id;
+  return all.find((other) => other.shelf.length > 0 && other.saves.some((folder) => workflow.saves.includes(folder)))?.id ?? null;
+}
+
+function workflowLine(store: Store, workflow: Workflow, now: Date, fills: string | null): WorkflowLine {
   const runs = store.runs(workflow.id);
   const [run] = runs;
   const busy = run?.steps.find((step) => step.state === "working" || step.state === "consulting");
@@ -139,6 +147,7 @@ function workflowLine(store: Store, workflow: Workflow, now: Date): WorkflowLine
   return {
     id, name, about, on, at, after, choices,
     shelf: workflow.shelf.length > 0,
+    fills,
     next: nextStart(store, workflow, now)?.toISOString() ?? null,
     nodes: nodesOf(workflow, run),
     run: run ? { ...lineOf(run), handoffs: run.handoffs, tokens: tokensOf(run), now: busy ? { step: busy.title, text: busy.now } : null } : null,
@@ -172,7 +181,7 @@ export function overview(store: Store, files: { workflows: Workflow[]; problems:
       ...workflows.flatMap((workflow) => unsavedOf(store, workflow)),
       ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
     ],
-    workflows: workflows.map((workflow) => workflowLine(store, workflow, now)),
+    workflows: workflows.map((workflow) => workflowLine(store, workflow, now, shelfFor(workflow, workflows))),
     away,
     feed: store.recent(FEED, 40).map((event) => {
       const run = store.run(event.run);

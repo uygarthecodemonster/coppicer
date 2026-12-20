@@ -1,7 +1,7 @@
 // What everybody does all day. Who works stands at their tool, in the colony. Who waits naps somewhere. Who is done is free:
 // a walk, a chat, a jump, a look at the Earth, or up the ramp and home to the ship for a while, and back to the colony.
 // While a team is at work, everybody in it is quick and the free ones carry crates. A team that rests sits around its lamp,
-// naps, and strolls.
+// naps, and strolls. A thing that is carried is taken up where it lies and put down where it belongs.
 import { Kit, SOLID, THREE, block, tube, white } from "./kit.js";
 import { polar, within } from "./camps.js";
 import { FLOORS, GATE, SIDE, wayTo } from "./ship.js";
@@ -9,7 +9,10 @@ import { FLOORS, GATE, SIDE, wayTo } from "./ship.js";
 const SPEED = 2.6,
   RIDE = 3.4,
   ROOM = 0.5,
+  /** So near two people on their way don't come to each other. */
+  APART = 0.9,
   STEPS = 700;
+const limit = (value, least, most) => Math.max(least, Math.min(most, value));
 const dice = (seed) => {
   let n = seed * 7919 + 13;
   return () => {
@@ -92,7 +95,7 @@ export function days(scene, people, { solid, sights, land, front }) {
       }
     return best;
   };
-  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, film: false, errand: null, face2: undefined, way: null, ...more });
+  const go = (one, goal, act, stay, more = {}) => Object.assign(one, { goal, act, stay, carries: false, film: false, errand: null, face2: undefined, way: null, then: null, grab: null, drop: null, takes: null, job: false, began: null, ...more });
 
   /** Up the ramp, over the platform, up in front of the rooms and into one. `out` is the way back. */
   const trip = (one) => {
@@ -104,10 +107,15 @@ export function days(scene, people, { solid, sights, land, front }) {
       at = [(bed % 2 ? 1 : -1) * SIDE + (bed % 4 > 1 ? 0.75 : -0.75), 0.5 + one.dice() * 0.5];
     return { bed, way: wayTo(floor, at, false), out: wayTo(floor, at, true) };
   };
-  /** Brings a film to the shelf of the colony and has a look at it there. */
-  const store = (one) => go(one, one.camp.rack.slice(0, 2), "look", 2.5, { carries: true, film: true, face2: one.camp.rack[2] });
-  /** First the film has to be picked up, at the dome. */
-  const fetchFilm = (one) => go(one, one.camp.door, "stand", 0.6, { errand: "film" });
+  /** A look at what stands on the shelf of the colony. */
+  const browse = (one) => {
+    const [x, z, a] = one.camp.rack,
+      off = (one.dice() - 0.5) * 2.4,
+      p = [x + Math.cos(a) * off, z - Math.sin(a) * off];
+    return free(...p) && alone(one, p, 1.2) ? go(one, p, "look", 4 + one.dice() * 5, { face2: a }) : null;
+  };
+  /** Puts down what they carry, and waves to whoever gets it. */
+  const hand = (one, goal) => go(one, goal, "put", 0.8, { carries: true, takes: "crate", then: (who) => go(who, [who.x, who.z], "wave", 1.4) });
   const moodOf = ({ step, team }) => `${step.state} ${team.awake}`;
   /** To the ship and back, with something to do there. */
   const visitShip = (one, acts) => {
@@ -118,9 +126,8 @@ export function days(scene, people, { solid, sights, land, front }) {
   function rest(one) {
     const roll = one.dice(),
       { x, z } = one.camp;
-    if (one.errand === "film") return store(one);
     if (roll < 0.13 && visitShip(one, ["sleep", "sit", "sleep", "stand"])) return one;
-    if (one.camp.rack && one.dice() < 0.06) return fetchFilm(one);
+    if (one.camp.rack && one.dice() < 0.05 && browse(one)) return one;
     for (let i = 0; i < 10 && roll < 0.55; i += 1) {
       const a = one.dice() * 6.283,
         d = 2 + one.dice() * 1.6,
@@ -144,16 +151,15 @@ export function days(scene, people, { solid, sights, land, front }) {
     if (state === "ask") return go(one, (one.asks ??= open(one)), "ask", 1e9, { face2: "you" });
     if (errand?.step?.state === "live") {
       const { goal } = desk(errand);
-      return go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 1.6, { carries: true });
+      return hand(one, [goal[0] - 1.2, goal[1] + 0.7]);
     }
-    if (errand === "film") return store(one);
     if (roll < (state === "todo" ? 0.06 : first ? 0.2 : 0.07) && visitShip(one, ["stand", "dance", "sit", "wave"])) return one;
     // Whoever's turn is still to come is ready for it.
     if (state === "todo") return go(one, near(one, -0.5), ["stand", "look", "jump", "stand", "sit"][Math.floor(one.dice() * 5)], 6 + one.dice() * 12, { face2: "you" });
-    if (one.camp.rack && one.dice() < 0.08 && !first) return fetchFilm(one);
+    if (one.camp.rack && one.dice() < 0.07 && !first && browse(one)) return one;
     if (one.dice() < 0.45 && !first) {
       const busy = people.filter((other) => other.camp === one.camp && other.step.state === "live");
-      if (busy.length) return go(one, one.camp.door, "stand", 0.6, { errand: busy[Math.floor(one.dice() * busy.length)] });
+      if (busy.length) return go(one, one.camp.door, "take", 0.7, { takes: "crate", errand: busy[Math.floor(one.dice() * busy.length)] });
     }
     if (roll < 0.32) {
       const others = people.filter((other) => other !== one && other.camp === one.camp && !other.way),
@@ -205,11 +211,14 @@ export function days(scene, people, { solid, sights, land, front }) {
   for (const one of people) join(one, 0);
 
   /** One step over the ground, around everything that stands there. Says when they arrived. */
-  function walk(one, step) {
+  function walk(one, step, t) {
     let dx = one.goal[0] - one.x,
       dz = one.goal[1] - one.z;
+    one.began ??= t;
+    // Nobody is at full speed at once, and nobody stops dead: a step or two to get going, and a few to arrive.
     const long = Math.hypot(dx, dz),
-      far = Math.min(long, SPEED * step * (one.carries ? 1.3 : 1) * one.pace);
+      going = Math.min(1, 0.3 + (t - one.began) / 0.35) * Math.min(1, 0.35 + long / 0.9),
+      far = Math.min(long, SPEED * step * (one.carries && !one.film ? 1.3 : 1) * one.pace * going);
     if (long < 0.08) return true;
     dx /= long;
     dz /= long;
@@ -227,8 +236,24 @@ export function days(scene, people, { solid, sights, land, front }) {
       x = ox + nx * room - nz * side * far * 0.9;
       z = oz + nz * room + nx * side * far * 0.9;
     }
+    // Two who meet step aside, each to their own right.
+    if (long > 1.1 && !(one.slow > 0.4))
+      for (const other of people) {
+        if (other === one || (other.way && other.leg > 0)) continue;
+        const ex = x - other.x,
+          ez = z - other.z,
+          off = Math.hypot(ex, ez);
+        if (off >= APART || off < 1e-4) continue;
+        const nx = ex / off,
+          nz = ez / off,
+          side = dx * -nz + dz * nx >= 0 ? 1 : -1,
+          push = (APART - off) * 0.5;
+        x += nx * push - nz * side * far * 0.6;
+        z += nz * push + nx * side * far * 0.6;
+      }
     const moved = Math.hypot(x - one.x, z - one.z);
     one.legs += moved;
+    one.gait = (one.gait ?? 0) + moved;
     one.heading = Math.atan2(x - one.x, z - one.z);
     one.x = x;
     one.z = z;
@@ -269,7 +294,10 @@ export function days(scene, people, { solid, sights, land, front }) {
     one.x += (dx / long) * far;
     one.y += (dy / long) * far;
     one.z += (dz / long) * far;
-    if (!rides) one.heading = Math.atan2(dx, dz);
+    if (!rides) {
+      one.heading = Math.atan2(dx, dz);
+      one.gait = (one.gait ?? 0) + far;
+    }
     return false;
   }
   const goOut = (one) => {
@@ -293,23 +321,33 @@ export function days(scene, people, { solid, sights, land, front }) {
     },
     /** Somebody just got ready and brings a crate to whoever goes on with it. */
     bring(one, other) {
+      if (one.job) return;
       if (one.way && one.leg > 0) [one.x, one.y, one.z] = GATE;
       const { goal } = desk(other);
-      go(one, [goal[0] - 1.2, goal[1] + 0.7], "wave", 2.5, { carries: true });
+      hand(one, [goal[0] - 1.2, goal[1] + 0.7]);
       one.mood = moodOf(one);
       one.until = null;
     },
-    /** Somebody finished the last piece of work, and takes what was made to the shelf. */
-    store(one) {
-      if (!one.camp.rack || (one.way && one.leg > 0)) return;
-      store(one);
+    /** Whether somebody has their hands free for something that has to be carried. */
+    able: (one) => !one.job && !one.held && !(one.way && one.leg > 0) && !["live", "ask", "wrong"].includes(one.step.state),
+    /**
+     * Somebody takes a thing up at one place and puts it down at another. `from` and `to` are [x, z, where to look], and `from`
+     * may be "desk": their own tool. `grab` is called when it is in their hands and `drop` when it has left them.
+     */
+    haul(one, { from, to, kind = "film", colour = one.team.colour, grab = null, drop = null, after = "cheer" }) {
+      one.who.paint(colour);
+      const start = from === "desk" ? [...desk(one).goal, desk(one).face] : from,
+        film = kind === "film";
+      const done = (who) => go(who, [who.x, who.z], after, after === "cheer" ? 2.4 : 3.5, after === "cheer" ? { face2: "you" } : { face2: who.face });
+      const there = (who) => go(who, to.slice(0, 2), "put", 1.3, { carries: true, film, takes: kind, job: true, face2: to[2], drop, then: done });
+      go(one, start.slice(0, 2), "take", 1, { film, takes: kind, job: true, face2: start[2], grab, then: there });
       one.mood = moodOf(one);
       one.until = null;
     },
     /** Wakes everybody whose work changed. Who is in the ship comes out first. */
     wake(t) {
       for (const one of people)
-        if (one.mood !== moodOf(one) && !one.carries) {
+        if (one.mood !== moodOf(one) && !one.carries && !one.job) {
           if (one.way && one.leg > 0) goOut(one);
           else {
             decide(one, t);
@@ -320,7 +358,7 @@ export function days(scene, people, { solid, sights, land, front }) {
     /** Makes room around somebody who is visited. */
     clear(one) {
       for (const other of people)
-        if (other !== one && !other.way && !other.carries && other.step.state !== "live" && Math.hypot(other.x - one.x, other.z - one.z) < 6) {
+        if (other !== one && !other.way && !other.carries && !other.job && other.step.state !== "live" && Math.hypot(other.x - one.x, other.z - one.z) < 6) {
           let p = near(other, 2);
           for (let i = 0; i < 30 && Math.hypot(p[0] - one.x, p[1] - one.z) < 6.4; i += 1) p = near(other, 4);
           go(other, p, other.step.state === "todo" ? "sit" : "stand", 14, { face2: Math.atan2(one.x - p[0], one.z - p[1]) });
@@ -336,9 +374,9 @@ export function days(scene, people, { solid, sights, land, front }) {
         let act = held ? "wave" : one.act,
           face = held ? front() : one.face2 === "you" ? front() + ((one.seed % 5) - 2) * 0.14 : (one.face2 ?? one.face);
         one.rides = false;
-        one.pace = one.team.awake ? 1.2 : 0.55;
+        one.pace = one.job ? 1 : one.team.awake ? 1.2 : 0.55;
         if (!held && one.until == null) {
-          const there = inside ? climb(one, step) : walk(one, step);
+          const there = inside ? climb(one, step) : walk(one, step, t);
           act = one.rides || (inside && one.waits) ? "stand" : "walk";
           face = one.rides ? front() : (one.heading ?? face);
           if (there && one.way && !inside) {
@@ -353,9 +391,28 @@ export function days(scene, people, { solid, sights, land, front }) {
           }
         } else if (!held && t > one.until) {
           one.until = null;
-          if (one.way) goOut(one);
+          if (one.then) {
+            const next = one.then;
+            one.then = null;
+            next(one);
+            // Whoever goes on at the same place doesn't take a step for it.
+            if (!one.way && Math.hypot(one.goal[0] - one.x, one.goal[1] - one.z) < 0.08) one.until = t + one.stay;
+          } else if (one.way) goOut(one);
           else decide(one, t);
         }
+        // What is in their hands: on the way all the time, and where it is taken up or put down for a part of it.
+        const staying = !held && one.until != null,
+          kind = one.takes ?? (one.film ? "film" : "crate");
+        one.u = staying && one.stay < 1e8 ? limit((t - one.until + one.stay) / one.stay, 0, 1) : 0;
+        if (staying && one.act === "take" && one.u >= 0.5 && one.grab) {
+          one.grab(one);
+          one.grab = null;
+        }
+        if (staying && one.act === "put" && one.u >= 0.6 && one.drop) {
+          one.drop(one);
+          one.drop = null;
+        }
+        one.holds = !staying ? (one.carries ? kind : null) : one.act === "take" ? (one.u >= 0.5 ? kind : null) : one.act === "put" && one.u < 0.6 ? kind : null;
         one.face += within(face, one.face) * Math.min(1, step * 9);
         if (one.rides && plates.count < 12) {
           mark.position.set(one.x, one.y, one.z);
@@ -366,7 +423,7 @@ export function days(scene, people, { solid, sights, land, front }) {
           plates.count += 1;
         }
         if (shown(one)) {
-          one.who.pose(act, t, one);
+          one.who.pose(act, t, one, step > 0);
           crew.put(one.who);
         }
       }
