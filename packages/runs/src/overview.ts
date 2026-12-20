@@ -1,4 +1,5 @@
 import { withChanges } from "./changes.js";
+import type { Figure } from "./figures.js";
 import { isOver, type AskView, type RunEvent, type RunState, type RunView, type StepState, type StepTitle } from "./events.js";
 import { dayOf, dueToday, HOLD, isHidden, nextStart, onDay } from "./schedule.js";
 import type { Store } from "./store.js";
@@ -53,6 +54,9 @@ export interface WorkflowLine {
   id: string;
   name: string;
   about: string;
+  project: string | null;
+  /** What it counts for itself. */
+  figures: Figure[];
   on: boolean;
   at: string | null;
   after: string | null;
@@ -139,13 +143,13 @@ export function shelfFor(workflow: Workflow, all: Workflow[]): string | null {
   return all.find((other) => other.shelf.length > 0 && other.saves.some((folder) => workflow.saves.includes(folder)))?.id ?? null;
 }
 
-function workflowLine(store: Store, workflow: Workflow, now: Date, fills: string | null): WorkflowLine {
+function workflowLine(store: Store, workflow: Workflow, now: Date, fills: string | null, figures: Figure[]): WorkflowLine {
   const runs = store.runs(workflow.id);
   const [run] = runs;
   const busy = run?.steps.find((step) => step.state === "working" || step.state === "consulting");
-  const { id, name, about, on, at, after, choices } = workflow;
+  const { id, name, about, project, on, at, after, choices } = workflow;
   return {
-    id, name, about, on, at, after, choices,
+    id, name, about, project, figures, on, at, after, choices,
     shelf: workflow.shelf.length > 0,
     fills,
     next: nextStart(store, workflow, now)?.toISOString() ?? null,
@@ -166,7 +170,7 @@ function awayOf(store: Store, { workflows, problems }: { workflows: Workflow[]; 
   return [...hidden, ...gone];
 }
 
-export function overview(store: Store, files: { workflows: Workflow[]; problems: WorkflowProblem[] }, now: Date): Overview {
+export function overview(store: Store, files: { workflows: Workflow[]; problems: WorkflowProblem[] }, now: Date, figures: (workflow: Workflow) => Figure[] = () => []): Overview {
   const changes = store.changes();
   const away = awayOf(store, files);
   const shown = (workflow: string) => !away.some(({ id }) => id === workflow);
@@ -181,7 +185,7 @@ export function overview(store: Store, files: { workflows: Workflow[]; problems:
       ...workflows.flatMap((workflow) => unsavedOf(store, workflow)),
       ...files.problems.map((problem): Need => ({ kind: "broken", ...problem })),
     ],
-    workflows: workflows.map((workflow) => workflowLine(store, workflow, now, shelfFor(workflow, workflows))),
+    workflows: workflows.map((workflow) => workflowLine(store, workflow, now, shelfFor(workflow, workflows), figures(workflow))),
     away,
     feed: store.recent(FEED, 40).map((event) => {
       const run = store.run(event.run);

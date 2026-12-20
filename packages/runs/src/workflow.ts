@@ -58,6 +58,8 @@ export interface Workflow {
   id: string;
   name: string;
   about: string;
+  /** What it belongs to, with other workflows of the same project. Null when it stands alone. */
+  project: string | null;
   folder: string;
   on: boolean;
   /** Local time of day, "07:30", or several, "09:00, 21:00", the earliest first. Null when it only starts by hand. */
@@ -75,6 +77,8 @@ export interface Workflow {
   choices: Choice[];
   /** The program that lists what the workflow keeps ready, such as finished films, run from its own folder. Empty when it has no shelf. */
   shelf: string[];
+  /** The program that says the numbers that matter for this kind of work, run from its own folder. Empty when it has none. */
+  figures: string[];
   settings: Setting[];
 }
 
@@ -257,7 +261,7 @@ function parseSetting(value: unknown, index: number): Setting {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "settings"], "The workflow");
+  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "figures", "settings"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -272,6 +276,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     id: id(raw, "The workflow"),
     name: text(raw, "name", "the workflow", 60),
     about: text(raw, "about", "the workflow", 200, ""),
+    project: text(raw, "project", "the workflow", 40, "").trim() || null,
     folder,
     on: flag(raw, "on", "the workflow", true),
     at: parseTimes(raw.at, '"at"'),
@@ -282,6 +287,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     steps,
     choices: parseChoices(raw.choices ?? [], "choice"),
     shelf: texts(raw, "shelf", "the workflow", []),
+    figures: texts(raw, "figures", "the workflow", []),
     settings: dials,
   };
 }

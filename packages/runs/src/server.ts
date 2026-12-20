@@ -7,6 +7,7 @@ import { checkChange, rulesFor, withChanges, type NewChange } from "./changes.js
 import { cookieFor, type Door } from "./door.js";
 import { EngineError, type Engine } from "./engine.js";
 import { viewOf, type FileView, type OutputView, type RunView } from "./events.js";
+import { Figures } from "./figures.js";
 import { historyOf } from "./history.js";
 import { numbers } from "./numbers.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
@@ -67,6 +68,11 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     return run;
   };
 
+  const figures = new Figures();
+  store.listen((event) => {
+    if (event?.type === "run.ended") figures.forget();
+  });
+
   /** The run as it was at a moment, or as it is now. */
   const runAt = (id: string, until: string | undefined): RunView => {
     const run = runOf(id);
@@ -75,7 +81,10 @@ export function makeListener({ store, engine, door, folder, files, claude = null
 
   /** The first page: the own workflows, and what goes on in Claude Code. */
   function home(): unknown {
-    const own = overview(store, files(), now());
+    const all = files();
+    const own = overview(store, all, now(), (workflow) => figures.of(workflow));
+    // Only what is on the page is worth a look.
+    void figures.look(all.workflows.filter(({ id }) => !isHidden(store, id)));
     const watched = claude?.home(now()) ?? null;
     const asking = (watched?.sessions ?? []).filter(({ state }) => state === "asking").map(({ path, name, project, waitsFor, lastAt }) => ({ kind: "claude", path, name, title: project, question: waitsFor, since: lastAt }));
     return { ...own, needs: [...asking, ...own.needs], claude: watched };
@@ -261,7 +270,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
         response.write("data: changed\n\n");
       }, 120);
     };
-    const leave = [store.listen(tell), claude?.listen(tell)];
+    const leave = [store.listen(tell), figures.listen(tell), claude?.listen(tell)];
     const beat = setInterval(() => response.write(": alive\n\n"), 20_000);
     request.on("close", () => {
       for (const stop of leave) stop?.();
