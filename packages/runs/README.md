@@ -54,11 +54,30 @@ Every workflow is a colony on the ground around the ship, and so is every Claude
 - You see from far away which colonies are at work. Light flows around their ring and in arches from whoever is done to whoever goes on, their domes are lit, and everybody is quick. In a colony that rests the lights are out, its ring is faint, and people sit around the lamp, nap or stroll.
 - The space shuttle in the middle is home. Nobody works there, but whoever is free may walk up the ramp to its platform and spend some time in the rooms of its open hold.
 - A workflow with a shelf has a rack in its colony, with one can for everything that waits there, in the colour of the colony that made it. Whoever finishes something new carries it over and puts it in, also from another workflow that saves into the same folder. A lamp blinks under what has its time already. When it is out, somebody puts it into the tube next to the rack and it flies to the Earth.
-- Click a dome of a colony, or its name, to get closer and open its hub: what the workflow is for, how it goes, its buttons, when it starts, who works there and its latest runs. `Esc` closes it, and a click on the dome brings it back.
+- Click the name of a colony to get closer, and its dome to go inside. Click the ship to go into the base. Both are described under [The rooms](#the-rooms).
 - Click somebody in a colony to see their work. What you can do for them stands on the ground next to them. `Esc` goes back.
-- Everything else is a thing on the ground, too: the radio tower for what needs you, the small rocket for the next start, the button that holds everything, and the stone with your rules. Each colony has buttons to start and stop it, a telescope to look back, and a workbench with its settings.
+- Everything else is a thing on the ground, too: the radio tower for what needs you, the small rocket for the next start, the button that holds everything, the stone that leads to the workshop, and the garden and the solar panels that lead to the numbers. Each colony has buttons to start and stop it, a telescope to look back, a workbench that leads to its dials and a rack that leads to its shelf.
 
 It needs a window of at least 900 pixels and WebGL 2. Without them the page shows the flat map.
+
+### The rooms
+
+The ship is the base, and each of its decks is a room about all workflows together. The decks at the left are the menu, and the bar on top says what happened today, what starts next, how much waits on the shelves and whether something needs you.
+
+| Room | What is there |
+| --- | --- |
+| Mission control | One line for each workflow: what it does now, its next start, its runs, how many ended well, how long a good one takes, its tokens, what waits on its shelf and how often its work was seen. Below it is what goes out next and what went wrong lately. |
+| Shelves | A rack for every workflow with a shelf. Each thing has its cover and a lamp: yellow has its time, green waits, red is held back. Click one to see it big and play it. |
+| Numbers | Runs and tokens of the last two weeks, day by day and for each workflow, and what was seen most and least. |
+| History | Every run, the newest first. Click one to open it. |
+| Workshop | Your rules, the lever that holds everything, and the workflows you put away. |
+| Crew | Who lives in each colony, what they do now, and the sessions of Claude Code. |
+
+The dome of a colony has the same for one workflow: **Now** with a desk for every member and the buttons to start, pause and stop it, **History**, **Shelf**, **Numbers**, and **Dials**. The dials are its start times as clocks, its switches as levers and every setting of its `workflow.json` as something to turn. A change is saved at once and counts from the next step that starts.
+
+A program of the shelf can say more about a thing for these rooms: `due` is when it goes out, and a point called `views` is how often it was seen.
+
+The furniture is drawn by the same engine as the Moon, behind the page. A part of the page says with `data-fur` what stands there, so both always fit. With the flat map the same rooms are plain sheets, at `/base` and at `/w/<workflow>/now`.
 
 ### The flat map
 
