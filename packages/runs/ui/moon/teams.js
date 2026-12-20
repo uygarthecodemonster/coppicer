@@ -1,7 +1,7 @@
 // What the Moon shows, worked out from what Coppicer knows: which camps there are, who lives in them, what they work with,
 // and what is written above them. Only plain data goes in and comes out.
 import { isOpen } from "../parts.js";
-import { clock, count, needPath, nextLine, short, unitState } from "../words.js";
+import { clock, needPath, nextLine, short, unitState } from "../words.js";
 
 /** One for each workflow. Amber, coral and ice aren't here, because they say how the work goes. */
 const COLOURS = ["#4a9bff", "#ff7ab8", "#a58cf0", "#5cc46a", "#f0825a", "#2fc9b4", "#b9d25a", "#d98ae8"];
@@ -76,6 +76,9 @@ function lineOf(steps, run, rest) {
   return { tone: "live", sub: live.length > 1 ? `${live.length} at work` : cut([live[0].title, live[0].says].filter(Boolean).join(": ")) };
 }
 
+/** The colour of every workflow's colony, by its id. */
+export const coloursOf = (workflows) => new Map(neighbours(workflows).map(({ id }, nth) => [id, COLOURS[nth % COLOURS.length]]));
+
 /**
  * Every camp. `view` is the run on the screen, which may be an older one or an earlier moment of it, and `kept` are the
  * sessions that had a camp already: they keep it when they rest, or the Moon would be made again all the time.
@@ -111,14 +114,6 @@ export function teamsOf(home, view, { show = "all", kept = [] } = {}) {
   return show === "claude" ? watched : [...own, ...watched];
 }
 
-/** The level goes up with the finished runs, and every next one needs a few more. */
-export function levelOf(home) {
-  const runs = home.workflows.reduce((sum, workflow) => sum + workflow.runs, 0);
-  const level = Math.floor((1 + Math.sqrt(1 + (4 * runs) / 3)) / 2);
-  const from = (at) => 3 * at * (at - 1);
-  return { runs, level, left: from(level + 1) - runs, part: (runs - from(level)) / (from(level + 1) - from(level)) };
-}
-
 /** The next workflow that starts by itself. */
 export const nextOf = (home) => home.workflows.filter(({ next, on }) => next && on).toSorted((a, b) => a.next.localeCompare(b.next))[0] ?? null;
 
@@ -126,25 +121,17 @@ export const nextOf = (home) => home.workflows.filter(({ next, on }) => next && 
 export function thingsOf(home) {
   const needs = home.needs.length;
   const next = nextOf(home);
-  const { level } = levelOf(home);
   return [
     { id: "needs", what: "tower", at: [-0.8, 24], size: 1.5, label: needs > 0 ? `${needs} need${needs === 1 ? "s" : ""} you` : "News", tone: needs > 0 ? "warm" : "", path: needs === 1 ? needPath(home.needs[0]) : null },
     { id: "teams", what: "lander", at: [1.13, 25], size: 1.4, label: "All teams" },
     { id: "find", what: "dish", at: [-1.52, 27], size: 1.7, label: "Search" },
     { id: "next", what: "rocket", at: [1.56, 26], size: 1.6, label: home.hold ? "Everything waits" : next ? `Next start ${clock(next.next)}` : "Today" },
-    { id: "rules", what: "stone", at: [0.02, 34], size: 1.2, label: "Rules" },
-    { id: "level", what: "garden", at: [0.4, 22.5], size: 1.15, label: `Level ${level}` },
+    { id: "rules", what: "stone", at: [0.02, 34], size: 1.2, label: "Workshop" },
+    { id: "level", what: "garden", at: [0.4, 22.5], size: 1.15, label: "Numbers" },
     { id: "energy", what: "power", at: [-0.27, 22.5], size: 1.05, label: `${short(home.tokensToday)} tokens today` },
     { id: "hold", what: "no", at: [-0.085, 47], size: 1.25, turn: 0.1, label: home.hold ? "Continue all" : "Hold all" },
     { id: "map", what: "board", at: [0.07, 48], size: 1, label: "Flat map" },
     { id: "h1", what: "homes", at: [-2.3, 24], size: 1.5 },
     { id: "h2", what: "homes", at: [2.3, 24], size: 1.5 },
   ];
-}
-
-/** What the garden and the solar panels say. */
-export function goodNews(home) {
-  const { runs, level, left, part } = levelOf(home);
-  const steps = home.today.length;
-  return { level, part, lines: [`${count(runs, "run")} so far. ${left} more to level ${level + 1}.`, `${count(steps, "run")} today, with ${short(home.tokensToday)} tokens.`] };
 }

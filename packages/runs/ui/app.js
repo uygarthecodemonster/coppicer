@@ -1,5 +1,7 @@
+import { baseRoom, domeRoom, dress, filmDialog, isBaseRoom, isDomeRoom } from "./base.js";
 import { everywhere, found, sayings } from "./commands.js";
 import { put } from "./html.js";
+import { keptOf, listen, watchKept } from "./kept.js";
 import { operations } from "./operations.js";
 import { top } from "./parts.js";
 import { fileUrl, neverRan, room } from "./room.js";
@@ -19,7 +21,7 @@ const dialog = document.getElementById("dialog");
 const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { world: window.localStorage.getItem("world"), show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null };
+const look = { world: window.localStorage.getItem("world"), show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null, rack: {} };
 /** The window that stays on top, while it is open. */
 let mini = null;
 /** Coppicer as a place on the Moon, while it is shown that way. */
@@ -112,12 +114,29 @@ async function watchedPage([id, ...more]) {
   return { title: run.name, crumbs, content: room(view), run: view };
 }
 
+/** The numbers of the base. They are counted again a few seconds after somebody asked for them. */
+let counted = { at: 0, numbers: null };
+const ROOM_NAMES = { control: "Mission control", shelves: "Shelves", numbers: "Numbers", history: "History", workshop: "Workshop", crew: "Crew", now: "Now", shelf: "Shelf", dials: "Dials" };
+
+/** A room of the base in the ship, or of the dome of a workflow. */
+async function roomPage(home, id, workflow) {
+  watchKept(home);
+  if (Date.now() - counted.at > 5000) counted = { at: Date.now(), numbers: await call("numbers") };
+  const data = { home, look, flat: moonView === null, numbers: counted.numbers, rules: id === "workshop" ? await call("rules") : null, detail: id === "dials" ? await call(`workflows/${workflow}`) : null };
+  const name = workflow ? home.workflows.find((one) => one.id === workflow).name : "The base";
+  const first = id === (workflow ? "now" : "control");
+  const crumbs = first ? [{ label: name }] : [{ href: workflow ? `/w/${workflow}/now` : "/base", label: name }, { label: ROOM_NAMES[id] }];
+  return { title: first ? name : `${name}, ${ROOM_NAMES[id].toLowerCase()}`, crumbs, content: workflow ? domeRoom(id, workflow, data) : baseRoom(id, data), inside: true };
+}
+
 async function load() {
   const [area, id, more] = location.pathname.split("/").filter(Boolean);
   const home = { away: [], ...(await call("home")) };
   const name = (key) => home.workflows.find((workflow) => workflow.id === key)?.name ?? key;
   const next = await (async () => {
     if (!area) return { title: "Coppicer", crumbs: [], content: operations(home, look.show) };
+    if (area === "base" && !more && isBaseRoom(id ?? "control")) return roomPage(home, id ?? "control", null);
+    if (area === "w" && isDomeRoom(more) && home.workflows.some((one) => one.id === id)) return roomPage(home, more, id);
     if (area === "rules") return { title: "Rules", crumbs: [{ label: "Rules" }], content: sheets.rules(await call("rules")) };
     if (area === "w" && id && more === "settings") {
       const data = await call(`workflows/${id}`);
@@ -174,6 +193,8 @@ async function refresh({ fresh = false } = {}) {
     if (fresh && shown) put(page, room({ ...shown, size: stageSize() }));
     arrange();
   });
+  document.body.classList.toggle("indoors", Boolean(next.inside));
+  if (next.inside) dress(page);
   if (next.home) moonView?.show(next, { show: look.show });
   traffic(look.at ? null : (shown?.run ?? null));
   if (mini) put(mini.document.body, small(known));
@@ -203,6 +224,7 @@ async function go(path) {
     look.all = false;
   }
   look.everyone = false;
+  if (path !== location.pathname) look.dial = 0;
   history.pushState(null, "", path);
   await refresh({ fresh: !same });
   if (!same) window.scrollTo(0, 0);
@@ -348,10 +370,22 @@ const actions = {
     return go(next ? needPath(next) : "/");
   },
   choose: async ({ workflow }) => openDialog(sheets.chooseDialog(await call(`workflows/${workflow}`))),
+  "ask-start": ({ workflow, name }) => openDialog(sheets.sureDialog({ text: `Start ${name} now?`, label: "Start", action: "start", data: { workflow } })),
+  "ask-stop": ({ run, name }) => openDialog(sheets.sureDialog({ text: `Stop ${name}? What it made so far stays.`, label: "Stop it", action: "stop", data: { run } })),
   async start({ workflow, choice }) {
     dialog.close();
     const { run } = await call("runs", { workflow, choice });
-    await go(`/r/${run}`);
+    // Whoever started it from its room stays there and sees it begin.
+    if (!document.body.classList.contains("indoors")) await go(`/r/${run}`);
+  },
+  "more-dials": () => void (look.dial = (look.dial ?? 0) + 1),
+  /** Shows the films that stand further along a rack. */
+  rack({ workflow, by }) {
+    look.rack[workflow] = Math.max(0, (look.rack[workflow] ?? 0) + Number(by));
+  },
+  film({ workflow, item }) {
+    const one = keptOf(workflow)?.find(({ id }) => id === item);
+    if (one) openDialog(filmDialog(workflow, one));
   },
   pause: ({ run }) => control(run, "pause"),
   resume: ({ run }) => control(run, "resume"),
@@ -408,6 +442,19 @@ const forms = {
     const edited = all.filter(({ value, was }) => JSON.stringify(value) !== was);
     for (const { setting, value } of edited) await call("changes", { workflow, field: `setting:${setting}`, value });
     tell(edited.length > 0 ? "Saved. It counts from the next step that starts." : "You didn't change anything.");
+  },
+  /** The clocks of a workflow: a time that was typed is saved when its field is left. */
+  async dials({ workflow }, _values, { form }) {
+    const two = (number) => String(number).padStart(2, "0");
+    for (const block of form.querySelectorAll("[data-times]")) {
+      const times = [...block.querySelectorAll(".flaps")].map((one) => [...one.querySelectorAll("input")].map(({ value }) => (/^\d{1,2}$/.test(value.trim()) ? Number(value) : -1)));
+      if (times.some(([hour, minute]) => hour < 0 || hour > 23 || minute < 0 || minute > 59)) return tell("A time is an hour from 0 to 23 and minutes from 0 to 59.");
+      const value = [...new Set(times.map(([hour, minute]) => `${two(hour)}:${two(minute)}`))].sort().join(", ");
+      if (value === block.dataset.was) continue;
+      await call("changes", { workflow, field: block.dataset.times, value: value || null });
+      tell("Saved. It counts from the next start.");
+    }
+    return undefined;
   },
   async step({ workflow, step }, _values, { form }) {
     const edited = [...form.querySelectorAll("[data-was]")].filter((field) => field.value !== field.dataset.was);
@@ -531,6 +578,12 @@ document.addEventListener("submit", (event) => {
   act(() => forms[form.dataset.do]({ ...form.dataset }, new FormData(form), { form, button: event.submitter?.value }));
 });
 
+/** A form that saves by itself does so when one of its fields was changed. */
+document.addEventListener("change", (event) => {
+  const form = event.target.closest?.("form[data-auto]");
+  if (form) act(() => forms[form.dataset.do]({ ...form.dataset }, new FormData(form), { form }));
+});
+
 /** J and K walk over the teams or agents of the page. */
 function walk(by) {
   if (moonView) return moonView.walk(by);
@@ -552,7 +605,7 @@ document.addEventListener("keydown", (event) => {
   if (finder.open) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.matches("input:not([type=radio]), textarea, select")) {
-    if (event.key === "Escape") event.target.blur();
+    if (event.key === "Escape" || (event.key === "Enter" && event.target.closest("form[data-auto]"))) event.target.blur();
     return;
   }
   if (event.target.matches("button, a, summary") && (event.key === " " || event.key === "Enter")) return;
@@ -587,6 +640,8 @@ if (code) {
   history.replaceState(null, "", location.pathname);
   await call("session", { code }).catch(() => undefined);
 }
+// A shelf that was read anew is shown at once to whoever stands in front of it.
+listen(() => document.body.classList.contains("indoors") && changed());
 if (look.world !== "map" && canShow()) await land();
 await refresh({ fresh: true });
 new EventSource("/api/live").addEventListener("message", changed);

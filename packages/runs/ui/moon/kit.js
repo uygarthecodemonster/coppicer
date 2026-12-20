@@ -12,6 +12,8 @@ export const wrapped = (x, y, z, to = new THREE.Vector3()) => {
     k = far > 0.0001 ? (Math.sin(a) * (ROUND + y)) / far : 0;
   return to.set(x * k, Math.cos(a) * (ROUND + y) - ROUND, z * k);
 };
+/** Inside a room there is no ball: whoever draws one switches it off for that picture, and on again after it. */
+export const onBall = (yes) => (round.value = yes ? ROUND : 0);
 THREE.ShaderChunk.common += "\n#ifndef WRAPPED\n#define WRAPPED\nuniform float ballOf;\n#endif\n";
 THREE.ShaderChunk.project_vertex = `vec4 mvPosition = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING

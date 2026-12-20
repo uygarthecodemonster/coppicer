@@ -1,20 +1,19 @@
 // Coppicer as a place: a camp on the Moon for every workflow, with everybody who works there. The page stays the same one as
 // with the flat map. Here it is only shown differently: its panels float in space, and things on the Moon press its buttons.
-import { html, put } from "./html.js";
-import { shelf, shelfBroken, shelfWaits } from "./shelf.js";
-import { hub } from "./moon/hub.js";
+import { keptOf, listen, waitingOf, watchKept } from "./kept.js";
+import { inside, planOf } from "./moon/inside.js";
 import { names } from "./moon/names.js";
-import { goodNews, teamsOf, thingsOf } from "./moon/teams.js";
+import { teamsOf, thingsOf } from "./moon/teams.js";
 import { world } from "./moon/world.js";
 import { isOpen } from "./parts.js";
 import { still } from "./stage.js";
 
 /** What stands beside somebody for each button that their panel has, and what is written on it. */
 const OFFERS = { message: ["mailbox", "Send a message"], change: ["wrench", "Change something"], redo: ["again", "Do it again"], "ask-redo": ["again", "Do it again"], skip: ["no", "Skip it"] };
-const TOOLS = { start: "Start", pause: "Pause", stop: "Stop", telescope: "History", workshop: "Settings", shelf: "Shelf" };
+const TOOLS = { start: "Start", pause: "Pause", stop: "Stop", telescope: "History", workshop: "Dials", shelf: "Shelf" };
+/** The ship is the base, and its name says so. */
+const SHIP = { id: "ship", label: "The base" };
 /** The parts of the first page that can be opened over the Moon. */
-/** The panels of a colony that are so wide that it moves aside for them. */
-const WIDE = ["hub", "shelf"];
 const PARTS = { needs: ".rail", teams: ".teams", next: ".day" };
 const PANELS = ".side:not(.everyone), .sheet, .rail, .teams, .day, .time, .everyone";
 const TONES = { ask: "#ffb13d", wrong: "#ff7a5c" };
@@ -36,18 +35,19 @@ const campOf = (path, teams) => {
 export function moon(page, { act, go, tell, flat }) {
   const host = document.createElement("div");
   host.id = "moon";
-  const card = document.createElement("section");
-  card.className = "card glass";
+  /** A room of the ship or of a dome is drawn here, in front of the Moon. */
+  const hall = Object.assign(document.createElement("div"), { id: "rooms", hidden: true });
   const shut = document.createElement("button");
   Object.assign(shut, { type: "button", className: "shut", textContent: "×", title: "Close" });
-  page.before(host);
-  page.after(card, shut);
+  page.before(host, hall);
+  page.after(shut);
   document.body.classList.add("moon");
 
   let home = null;
   let teams = [];
   let things = [];
   let made = null;
+  let rooms = null;
   let view = null;
   /** Where the operator is: in a camp, with somebody, and which part of the page is open. */
   let at = { camp: null, step: null, key: null };
@@ -62,87 +62,29 @@ export function moon(page, { act, go, tell, flat }) {
 
   const lineOf = (team) => home.workflows.find(({ id }) => id === team.workflow);
 
-  /** Writes the panel of the colony again, with what is true now. */
-  function tellHub() {
-    const team = teamBy(at.camp);
-    if (!team?.workflow) return open("");
-    return put(card, hub(team, lineOf(team), (id) => home.workflows.find((one) => one.id === id)?.name ?? id));
-  }
-
-  /**
-   * What stands on the shelves, by workflow, for the Moon: every film is a can there. It is read when the Moon is made, when
-   * a run ends that fills a shelf, when its own workflow passes something on, and now and then.
-   */
-  const shelves = new Map();
-  const stamps = new Map();
+  /** Every film on a shelf is a can on the Moon: what waits is in front. */
   const ORDER = ["next", "ready", "held", "away", "out"];
   const putShelf = (workflow) => {
-    const [team, films] = [teams.find((one) => one.workflow === workflow), shelves.get(workflow)?.films];
-    if (team && films && made) made.shelve(team.id, films);
+    const [team, items] = [teams.find((one) => one.workflow === workflow), keptOf(workflow)];
+    if (team && items && made) made.shelve(team.id, items.map(({ id, state }) => ({ id, state })).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)));
   };
-  function keepShelf(workflow, items) {
-    const known = shelves.get(workflow) ?? { busy: false, again: false };
-    known.films = items.map(({ id, state }) => ({ id, state })).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
-    shelves.set(workflow, known);
-    putShelf(workflow);
-  }
-  async function readShelf(workflow) {
-    const known = shelves.get(workflow) ?? { films: null, busy: false, again: false };
-    shelves.set(workflow, known);
-    // Its program takes a moment. Whoever asks meanwhile gets the next answer.
-    known.again = known.busy;
-    if (known.busy) return;
-    known.busy = true;
-    const answer = await fetch(`/api/workflows/${encodeURIComponent(workflow)}/shelf`).catch(() => null);
-    const list = answer?.ok ? await answer.json().catch(() => null) : null;
-    known.busy = false;
-    if (list) keepShelf(workflow, list.items);
-    if (known.again) readShelf(workflow);
-  }
-  /** Looks which shelves have something new: after a run that fills one, and after every piece of work of its own workflow. */
-  function watchShelves() {
-    for (const { id, shelf: has, fills, run } of home.workflows) {
-      const stamp = run ? [run.id, isOpen(run), has ? run.handoffs : 0].join(" ") : "";
-      const changed = stamps.has(id) && stamps.get(id) !== stamp;
-      stamps.set(id, stamp);
-      if (has && !shelves.has(id)) readShelf(id);
-      else if (changed && fills && (has || !isOpen(run))) readShelf(fills);
-    }
-  }
-  const again = window.setInterval(() => {
-    if (!document.hidden) for (const workflow of shelves.keys()) readShelf(workflow);
-  }, 300_000);
-  /** How many films wait on the shelf of a workflow, if that is known. */
-  const waiting = (workflow) => shelves.get(workflow)?.films?.filter(({ state }) => state === "ready" || state === "next").length;
+  const unheard = listen(putShelf);
 
-  /** Reads the shelf once when it is opened: a film that plays must not be written again under the viewer. */
-  async function tellShelf() {
-    const team = teamBy(at.camp);
-    if (!team?.workflow) return open("");
-    put(card, shelfWaits(team.name));
-    settlePanel();
-    const answer = await fetch(`/api/workflows/${encodeURIComponent(team.workflow)}/shelf`).catch(() => null);
-    const list = answer?.ok ? await answer.json().catch(() => null) : null;
-    if (list) keepShelf(team.workflow, list.items);
-    if (part !== "shelf" || teamBy(at.camp)?.id !== team.id) return undefined;
-    put(card, list ? shelf(team.name, team.workflow, list.items) : shelfBroken(team.name));
-    return settlePanel();
+  /** The room that the page shows is drawn in front of the Moon, which rests meanwhile. */
+  function enter() {
+    const root = page.querySelector(".inside");
+    hall.hidden = !root;
+    made?.rest(Boolean(root));
+    if (!root) return rooms?.hide();
+    rooms ??= inside(hall, { calm: still.matches });
+    return rooms.show(planOf(root));
   }
+  document.fonts?.ready.then(() => rooms && enter());
 
   function open(next) {
-    const last = part;
     part = next === part ? "" : next;
     document.body.dataset.open = part;
-    if (part !== last) card.replaceChildren();
-    if (part === "hub") tellHub();
-    if (part === "shelf") tellShelf();
-    if (part === "level") {
-      const { level, part: done, lines } = goodNews(home);
-      put(card, html`<h2>Level ${level}</h2><progress value="${done}" max="1"></progress>${lines.map((line) => html`<p>${line}</p>`)}`);
-    }
     settlePanel();
-    // The colony moves aside for its panel, and back again.
-    if ([part, last].some((one) => WIDE.includes(one)) && at.camp && !at.step) made.aim(made.camp(at.camp, WIDE.includes(part) ? taken() : 0));
   }
 
   /** One step back: out of a panel, then away from somebody, then out of the camp. */
@@ -150,6 +92,8 @@ export function moon(page, { act, go, tell, flat }) {
     if (part) return open("");
     const [path, team] = [location.pathname, campOf(location.pathname, teams)];
     if (path === "/") return undefined;
+    // Out of a room: from the ship to the Moon, and from a dome to its colony.
+    if (page.querySelector(".inside")) return go(path.startsWith("/base") ? "/" : (team?.home ?? "/"));
     if (path.endsWith("/settings")) return go(team?.home ?? "/");
     return go(team?.path && path.startsWith(`${team.path}/`) ? team.path : "/");
   }
@@ -164,21 +108,18 @@ export function moon(page, { act, go, tell, flat }) {
     pause: ({ name, run }) => (run && isOpen(run) ? act(["paused", "pausing"].includes(run.state) ? "resume" : "pause", { run: run.id }) : tell(`${name} isn't at work now.`)),
     stop: ({ name, run }) => (run && isOpen(run) ? sure(`Stop ${name}? What it made so far stays.`, "Stop it", "stop", { run: run.id }) : tell(`${name} isn't at work now.`)),
     telescope: ({ path, name }) => (path ? open("history") : tell(`${name} hasn't run yet.`)),
-    workshop: ({ workflow }) => go(`/w/${workflow}/settings`),
-    async shelf(team) {
-      if (team.id !== at.camp || at.step) await go(team.home);
-      return part === "shelf" ? undefined : open("shelf");
-    },
+    workshop: ({ workflow }) => go(`/w/${workflow}/dials`),
+    shelf: ({ workflow }) => go(`/w/${workflow}/shelf`),
   };
 
   const pressThing = {
     find: () => act("find", {}),
-    rules: () => go("/rules"),
+    rules: () => go("/base/workshop"),
     hold: () => act("hold", { on: home.hold ? "no" : "yes" }),
     map: () => flat(),
-    ship: () => go("/"),
-    level: () => open("level"),
-    energy: () => open("level"),
+    ship: () => go("/base"),
+    level: () => go("/base/numbers"),
+    energy: () => go("/base/numbers"),
   };
 
   async function press(thing) {
@@ -197,8 +138,9 @@ export function moon(page, { act, go, tell, flat }) {
     if (thing.tool) return tools[thing.tool](team, lineOf(team));
     if (!thing.step) {
       const there = team.id === at.camp && !at.step;
+      // Its dome is the door to its rooms. A press on its name only goes there first.
+      if (team.workflow && (thing.hub || there)) return go(`/w/${team.workflow}/now`);
       if (!there) await go(team.id === at.camp && team.path ? team.path : team.home);
-      if (team.workflow) return there || part !== "hub" ? open("hub") : undefined;
       return there ? open("everyone") : undefined;
     }
     if (team.id !== at.camp) return go(team.home);
@@ -207,10 +149,6 @@ export function moon(page, { act, go, tell, flat }) {
     return team.path ? go(`${team.path}/${step.id}`) : tell(`${team.name} hasn't run yet, so ${step.title} has nothing to show.`);
   }
   shut.addEventListener("click", back);
-  card.addEventListener("click", ({ target }) => {
-    const [team, what] = [teamBy(at.camp), target.closest("[data-tool]")?.dataset.tool];
-    if (team && what) tools[what](team, lineOf(team));
-  });
 
   const floating = names(host, { pressed: press, pointed: (thing) => (named = thing), calm: still.matches });
 
@@ -230,7 +168,7 @@ export function moon(page, { act, go, tell, flat }) {
 
   /** Which tools of a camp can be used now, with the word for it. */
   function wordFor(tool, { run, path, workflow }) {
-    if (tool === "shelf" && waiting(workflow) !== undefined) return `Shelf · ${waiting(workflow)}`;
+    if (tool === "shelf" && waitingOf(workflow) !== undefined) return `Shelf · ${waitingOf(workflow)}`;
     const busy = run && isOpen(run);
     const rests = busy && ["paused", "pausing"].includes(run.state);
     if (tool === "start") return busy && !rests ? null : rests ? "Go on" : "Start";
@@ -260,7 +198,7 @@ export function moon(page, { act, go, tell, flat }) {
       if (place.offer !== undefined) {
         if (close && offers[place.offer]) items.push({ key: `!${place.offer}`, kind: "offer", text: offers[place.offer].text, colour: "#dfe9ff", thing, x, y: y + 10, must: true, rank: 0, lit });
       } else if (place.thing) {
-        const one = things.find(({ id }) => id === place.thing);
+        const one = place.thing === SHIP.id ? SHIP : things.find(({ id }) => id === place.thing);
         if (!close && shown && inside && one?.label) items.push({ key: `:${one.id}`, kind: "thing", text: one.label, colour: one.tone ? "#ffb13d" : "#9fc4ff", tone: one.tone ?? "", thing, x, y, lit, must: far, rank: one.tone ? 1 : 3 });
       } else if (place.hub) {
         if (!far && !close && shown && inside && place.team === at.camp) items.push({ key: `${place.team}:hub`, kind: "tool", text: team.workflow ? "Hub" : "Everyone", colour: team.colour, thing, x, y, lit, rank: 1 });
@@ -299,13 +237,16 @@ export function moon(page, { act, go, tell, flat }) {
   const taken = () => (panel ? host.clientWidth - panel.left : 0);
 
   function settlePanel() {
-    const shownOne = [card, ...page.querySelectorAll(PANELS)].find((one) => one.getClientRects().length > 0);
+    const shownOne = [...page.querySelectorAll(PANELS)].find((one) => one.getClientRects().length > 0);
     const box = shownOne?.getBoundingClientRect();
     panel = box && box.width > 0 ? box : null;
     shut.hidden = !panel;
     if (panel) Object.assign(shut.style, { left: `${panel.right - 44}px`, top: `${panel.top + 12}px` });
   }
-  const watcher = new window.ResizeObserver(settlePanel);
+  const watcher = new window.ResizeObserver(() => {
+    settlePanel();
+    if (rooms) enter();
+  });
   watcher.observe(document.body);
 
   /** The buttons of the one on the screen, which stand beside them as things. */
@@ -319,7 +260,7 @@ export function moon(page, { act, go, tell, flat }) {
     const eye = made?.eye;
     made?.end();
     made = world(host, { teams, things, eye, calm: still.matches, pressed: press, pointed: (thing) => (over = thing), drawing: write });
-    for (const workflow of shelves.keys()) putShelf(workflow);
+    for (const { workflow } of teams) if (workflow) putShelf(workflow);
   }
 
   /** The newest state of everything. */
@@ -332,22 +273,20 @@ export function moon(page, { act, go, tell, flat }) {
       build();
       at.key = null;
     } else made.settle(teams);
-    watchShelves();
+    watchKept(home);
     const camp = campOf(location.pathname, teams);
     const step = camp && view?.step && camp.steps.some(({ id }) => id === view.step.id) ? view.step.id : null;
     const key = [location.pathname, camp?.id, step].join(" ");
     const first = at.key === null;
     if (key !== at.key) {
-      // Its panel stays open when a colony starts something new.
-      const stays = part === "hub" && camp?.id === at.camp && !step;
-      if (!first && part && !stays) open("");
+      if (!first && part) open("");
       at = { camp: camp?.id ?? null, step, key };
       if (!step) {
         made.leave();
-        if (!stays) made.aim(camp ? made.camp(camp.id) : made.whole());
+        made.aim(camp ? made.camp(camp.id) : made.whole());
       }
     }
-    if (part === "hub") tellHub();
+    enter();
     offers = step ? offered() : [];
     settlePanel();
     if (step) made.visit(camp.id, step, offers.map(({ what }) => what), taken());
@@ -365,10 +304,11 @@ export function moon(page, { act, go, tell, flat }) {
     },
     end() {
       watcher.disconnect();
-      window.clearInterval(again);
+      unheard();
       made?.end();
+      rooms?.end();
       floating.end();
-      for (const one of [host, card, shut]) one.remove();
+      for (const one of [host, hall, shut]) one.remove();
       document.body.classList.remove("moon");
       delete document.body.dataset.open;
     },

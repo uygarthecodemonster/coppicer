@@ -523,11 +523,13 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
 
   let last = 0;
   let ended = false;
+  /** While a room is in front of the Moon, nobody sees it, so it isn't drawn. */
+  let resting = false;
   function tick(now) {
     if (ended) return;
     window.requestAnimationFrame(tick);
     // Whoever looks at another window only sees this one from the side, so it may move less smoothly.
-    if (document.hidden || now - last < (document.hasFocus() ? RATE : RATE * 3)) return;
+    if (resting || document.hidden || now - last < (document.hasFocus() ? RATE : RATE * 3)) return;
     const step = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!calm) draw(step);
@@ -556,6 +558,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
   window.requestAnimationFrame(tick);
   return {
     aim, draw, eye, fit, fits, leave, settle, shelve, visit,
+    rest: (yes) => (resting = yes),
     /** How many real pixels one pixel of the Moon has. */
     pixel: () => low[2],
     /** Everything. With many camps the front ones lie farther out, so it's seen from farther away. */

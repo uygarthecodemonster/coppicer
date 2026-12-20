@@ -39,8 +39,8 @@ body.moon #page { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
 body.moon #page > * { height: auto; }
 body.moon #page > :is(.room, .operations) { position: absolute; inset: 0; display: block; padding: 0; }
 body.moon #top, body.moon .room > .head, body.moon .room .commands { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
-body.moon :is(.everyone, .room > .time, .operations > *, .card, .opening) { display: none; }
-body.moon :is(.room > .side, .rail, .teams, .sheet, .card, .day, .room > .time, .room > .head) { z-index: 1; margin: 0; pointer-events: auto; border: 0; border-radius: 4px 18px 18px 18px; background: #070a16e0; backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 -2px 0 #6fdcf5, 0 -2px 14px #6fdcf588, 0 0 0 1px #6fdcf530, 0 24px 60px -20px #000; animation: arrive 0.35s var(--glide); }
+body.moon :is(.everyone, .room > .time, .operations > *, .opening) { display: none; }
+body.moon :is(.room > .side, .rail, .teams, .sheet, .day, .room > .time, .room > .head) { z-index: 1; margin: 0; pointer-events: auto; border: 0; border-radius: 4px 18px 18px 18px; background: #070a16e0; backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 -2px 0 #6fdcf5, 0 -2px 14px #6fdcf588, 0 0 0 1px #6fdcf530, 0 24px 60px -20px #000; animation: arrive 0.35s var(--glide); }
 @keyframes arrive { from { opacity: 0; } }
 body.moon .room > .side { position: absolute; right: 28px; top: 28px; width: var(--wide); max-height: calc(100vh - 56px); }
 .parts { flex: 0 1 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); min-height: 0; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid #6fdcf526; }
@@ -74,7 +74,6 @@ body.moon .sheet { position: absolute; right: 28px; top: 28px; width: min(720px,
   body.moon .sheet > .each { grid-column: 2; grid-row: 3 / span 9; align-self: start; }
   body.moon .sheet > .pair { grid-template-columns: 1fr; }
 }
-/* The hub of its colony says the same and more. */
 body.moon .sheet.never { display: none; }
 body.moon .sheet h1 { padding-right: 40px; }
 body.moon .sheet .plate { background: #ffffff08; }
@@ -85,12 +84,8 @@ body.moon[data-open="next"] .day { position: absolute; left: 28px; right: 28px; 
 body.moon[data-open="history"] .room > .time { position: absolute; left: 28px; right: 28px; bottom: 28px; display: block; }
 body.moon[data-open="history"] .room > .head { left: auto; right: 28px; top: 28px; width: min(1000px, calc(100vw - 420px)); visibility: visible; pointer-events: auto; }
 body.moon[data-open="everyone"] .room > .everyone { display: flex; }
-body.moon[data-open="level"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; gap: 12px; width: 340px; padding: 20px 22px 22px; }
-body.moon :is(.side > header h2, .card h2, .sheet h1, .sheet h2, .teams h1, .teams h2, .rail h2, .time h2, .head h1) { font: 400 calc(var(--q) * 10)/1.1 var(--pixel); letter-spacing: 0; }
-body.moon :is(.side > header h2, .card h2, .sheet h1, .teams h1) { font-size: calc(var(--p) * 10); line-height: 1; }
-body.moon[data-open="hub"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 26px; width: min(var(--wide), 900px); max-height: calc(100vh - 56px); padding: 20px 22px 18px; overflow-y: auto; scrollbar-width: thin; }
-.half { display: grid; align-content: start; gap: 14px; min-width: 0; }
-body.moon[data-open="shelf"] .card { position: fixed; z-index: 2; right: 28px; top: 28px; display: grid; align-content: start; gap: 12px; width: min(var(--wide), 980px); max-height: calc(100vh - 56px); padding: 20px 22px 22px; overflow-y: auto; scrollbar-width: thin; }
+body.moon :is(.side > header h2, .sheet h1, .sheet h2, .teams h1, .teams h2, .rail h2, .time h2, .head h1) { font: 400 calc(var(--q) * 10)/1.1 var(--pixel); letter-spacing: 0; }
+body.moon :is(.side > header h2, .sheet h1, .teams h1) { font-size: calc(var(--p) * 10); line-height: 1; }
 .kept { display: grid; grid-template-columns: repeat(auto-fill, minmax(410px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .kept > li { display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: start; padding: 10px; border: 1px solid var(--line); border-left: 3px solid var(--text-3); border-radius: 6px; background: rgb(255 255 255 / 3%); }
 .kept > li.next { border-left-color: var(--live); }
@@ -109,33 +104,6 @@ body.moon[data-open="shelf"] .card { position: fixed; z-index: 2; right: 28px; t
 .kept dt { color: var(--text-3); font-size: 12px; text-transform: capitalize; }
 .kept dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
 .kept .foot { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.half .row { gap: 6px; }
-.card > section.half { padding-top: 0; border: 0; gap: 8px; }
-.card h2 { padding-right: 34px; }
-.card h3 { margin-bottom: 8px; font: 400 calc(var(--q) * 10)/1.1 var(--pixel); letter-spacing: 0; color: #9fc4ff; }
-.card section { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid #6fdcf526; }
-.card section h3 { margin: 0; }
-.card section p b { font-weight: 500; color: var(--text); }
-.card .row > :is(button, .button) { padding-inline: 10px; }
-.card .meters { display: flex; gap: 22px; }
-.card .button.ask { justify-self: start; background: #ffb13d; color: #1b1206; }
-.card .button.wrong { justify-self: start; background: #ff7a5c; color: #1c0904; }
-.card .now { display: flex; align-items: center; gap: 9px; color: var(--text); }
-.card .now i, .crew i { flex: none; width: 8px; height: 8px; background: #55607c; }
-.card .now.live i, .crew .live i { background: #6fdcf5; box-shadow: 0 0 10px #6fdcf5; }
-.crew .done i { background: var(--done); }
-.crew .ask i { background: #ffb13d; box-shadow: 0 0 10px #ffb13d; }
-.crew .wrong i { background: #ff7a5c; box-shadow: 0 0 10px #ff7a5c; }
-.crew { display: grid; margin: 0 -10px; }
-.crew :is(a, p) { display: grid; grid-template-columns: 8px max-content 1fr; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; color: var(--text); }
-.crew a { text-decoration: none; }
-.crew a:hover { background: #6fdcf51f; }
-.crew b { font-weight: 500; }
-.crew span { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-3); }
-.card p { color: var(--text-2); }
-.card progress { height: 8px; }
-.card progress::-webkit-progress-value { background: var(--done); box-shadow: 0 0 10px var(--done); }
-body:not(.moon) .card { display: none; }
 .shut { position: fixed; z-index: 3; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--text-2); font-size: 20px; }
 .shut[hidden] { display: none; }
 body.moon.silent #moon { opacity: 0.3; }
