@@ -262,6 +262,8 @@ describe("the practice studio, through the page's own requests", () => {
     await post("/api/changes", { workflow: "quick", step: "writer", field: "rule", value: "Start with a surprise." });
     await post(`/api/runs/${run}/control`, { action: "stop" });
     await until(run, "stopped");
+    // Whoever stopped it knows, so it is no trouble to look at.
+    expect((await get<Numbers>("/api/numbers")).troubles).toEqual([]);
     expect((await post("/api/workflows/quick/delete", {}, { cookie: "" })).status).toBe(401);
     expect(existsSync(join(home, "runs", run))).toBe(true);
     expect((await post("/api/workflows/quick/delete", {})).status).toBe(200);

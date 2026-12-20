@@ -79,6 +79,8 @@ function daysOf(runs: RunView[], now: Date): DayNumbers[] {
 }
 
 function troublesOf(run: RunView): Trouble[] {
+  // What the operator stopped is over, and nothing waits to be repaired.
+  if (run.state === "stopped") return [];
   const fixed = run.state === "done";
   const steps = run.steps.filter((step) => step.state === "failed" || step.state === "stuck" || step.repaired);
   const of = (step: RunView["steps"][number] | null): Trouble => ({
