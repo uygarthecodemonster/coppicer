@@ -8,6 +8,7 @@ import { startApp, type App } from "../src/app.js";
 import { makeCode } from "../src/door.js";
 import type { OutputView, RunView } from "../src/events.js";
 import { removeFolder } from "../src/folder.js";
+import type { Numbers } from "../src/numbers.js";
 
 import { FakeFolder, minute, says, user, uses } from "./fake-folder.js";
 
@@ -227,6 +228,19 @@ describe("the practice studio, through the page's own requests", () => {
     const before = (await get<RunPage>(`/api/runs/${run}?at=${encodeURIComponent(back?.at ?? "")}`)).run;
     expect(before.steps.find((step) => step.id === "writer")).toMatchObject({ state: "todo", attempt: 1 });
     expect(before.endedAt).toBeNull();
+  });
+
+  it("counts how its runs went, for the numbers of the base", async () => {
+    const run = await begin("lead");
+    await until(run, "done");
+    const { workflows, days, runs, troubles } = await get<Numbers>("/api/numbers");
+    expect(workflows).toMatchObject([{ id: "quick", runs: 1, over: 1, good: 1 }]);
+    expect(workflows[0]?.seconds).toBeGreaterThan(0);
+    expect(days).toHaveLength(14);
+    expect(days.at(-1)).toMatchObject({ runs: 1, good: 1 });
+    expect(workflows[0]?.days.at(-1)?.tokens).toBe(days.at(-1)?.tokens);
+    expect(runs).toMatchObject([{ id: run, workflow: "quick", state: "done" }]);
+    expect(troubles).toMatchObject([{ run, step: "sound", fixed: true }]);
   });
 
   it("can't go on until the operator helps", async () => {

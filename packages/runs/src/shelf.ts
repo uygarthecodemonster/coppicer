@@ -17,6 +17,8 @@ export interface ShelfItem {
   note: string;
   /** When it was made. */
   at: string | null;
+  /** When it goes out, if it has its time. */
+  due: string | null;
   points: { name: string; value: number }[];
   picture: boolean;
   film: boolean;
@@ -77,6 +79,8 @@ function ask(workflow: Workflow): Promise<unknown> {
 }
 
 /** The list as the page gets it. What the program says is cut to size, and a file outside the saved folders is left out. */
+const moment = (value: unknown): string | null => (typeof value === "string" && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null);
+
 export async function readShelf(workflow: Workflow): Promise<{ items: ShelfItem[] }> {
   if (workflow.shelf.length === 0) return { items: [] };
   const said = (await ask(workflow)) as { items?: unknown } | null;
@@ -95,7 +99,8 @@ export async function readShelf(workflow: Workflow): Promise<{ items: ShelfItem[
       title: cut(one.title, 160) || id,
       state: STATES.find((state) => state === one.state) ?? "ready",
       note: cut(one.note, 400),
-      at: typeof one.at === "string" && !Number.isNaN(Date.parse(one.at)) ? new Date(one.at).toISOString() : null,
+      at: moment(one.at),
+      due: moment(one.due),
       points: points.slice(0, 8).map(([name, value]) => ({ name: name.slice(0, 30), value })),
       picture: own.picture !== null,
       film: own.film !== null,

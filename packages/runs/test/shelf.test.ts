@@ -37,7 +37,7 @@ describe("a workflow's shelf", () => {
   it("lists what its program says, cut to what the page shows", async () => {
     const { home, workflow } = made({
       items: [
-        { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00Z", points: { hook: 74, picture: "high" }, picture: join("..", "saved", "one", "cover.jpg"), film: "../saved/one/film.mp4", links: [{ name: "YouTube", url: "https://example.org/a" }, { name: "Bad", url: "javascript:alert(1)" }] },
+        { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00Z", due: "2026-12-20T20:00:00Z", points: { hook: 74, picture: "high" }, picture: join("..", "saved", "one", "cover.jpg"), film: "../saved/one/film.mp4", links: [{ name: "YouTube", url: "https://example.org/a" }, { name: "Bad", url: "javascript:alert(1)" }] },
         { id: "one", title: "The same again" },
         { id: "../two", title: "A name that is a path" },
         { id: "three", state: "burning" },
@@ -45,8 +45,8 @@ describe("a workflow's shelf", () => {
     });
     const { items } = await readShelf(workflow);
     expect(items).toEqual([
-      { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00.000Z", points: [{ name: "hook", value: 74 }], picture: true, film: true, links: [{ name: "YouTube", url: "https://example.org/a" }] },
-      { id: "three", title: "three", state: "ready", note: "", at: null, points: [], picture: false, film: false, links: [] },
+      { id: "one", title: "The first film", state: "next", note: "Goes out tonight", at: "2026-12-19T08:00:00.000Z", due: "2026-12-20T20:00:00.000Z", points: [{ name: "hook", value: 74 }], picture: true, film: true, links: [{ name: "YouTube", url: "https://example.org/a" }] },
+      { id: "three", title: "three", state: "ready", note: "", at: null, due: null, points: [], picture: false, film: false, links: [] },
     ]);
     expect(await fileOf(workflow, "one", "film")).toMatch(/film\.mp4$/);
     expect(home.length).toBeGreaterThan(0);

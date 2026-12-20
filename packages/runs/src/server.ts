@@ -8,6 +8,7 @@ import { cookieFor, type Door } from "./door.js";
 import { EngineError, type Engine } from "./engine.js";
 import { viewOf, type FileView, type OutputView, type RunView } from "./events.js";
 import { historyOf } from "./history.js";
+import { numbers } from "./numbers.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
 import { refuseAtWork, removeWorkflow } from "./remove.js";
 import { hide, HOLD, isHidden, nextStart } from "./schedule.js";
@@ -95,6 +96,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     const until = query.get("at") ?? undefined;
     if (what === "home" && path.length === 1) return home();
     if (what === "claude") return readClaude(path, query);
+    if (what === "numbers" && path.length === 1) return numbers(store, files().workflows.filter(({ id: key }) => !isHidden(store, key)), now());
     if (what === "rules" && path.length === 1) return { rules: rules(store, files().workflows), workflows: files().workflows.map(({ id: key, name }) => ({ id: key, name })) };
     if (what === "workflows" && path.length === 2) {
       const workflow = effective(id);
