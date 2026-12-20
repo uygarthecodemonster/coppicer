@@ -5,7 +5,15 @@ import { button, isOpen, key } from "./parts.js";
 import { ago, count, daily, ruleLine } from "./words.js";
 
 const FIELDS = { rule: "Rule", on: "Switched", at: "Starts", instructions: "Instructions", tries: "Tries", limitMinutes: "Time limit" };
-function valueOf({ field, value }) {
+const SETTING = "setting:";
+const settingOf = ({ settings }, { field }) => settings.find(({ id }) => SETTING + id === field);
+const fieldName = (workflow, change) => FIELDS[change.field] ?? settingOf(workflow, change)?.title ?? "A setting that is gone";
+function valueOf(workflow, { field, value }) {
+  if (field.startsWith(SETTING)) {
+    const setting = settingOf(workflow, { field });
+    if (typeof value === "boolean") return value ? "on" : "off";
+    return `${setting?.options.find(({ id }) => id === value)?.title ?? value}${setting?.unit ? ` ${setting.unit}` : ""}`;
+  }
   if (field === "on") return value ? "on" : "off";
   if (field === "at") return value ? daily(value) : "only by hand";
   return field === "limitMinutes" ? `${value} minutes` : value;
@@ -22,10 +30,26 @@ export const times = (at) => {
   return html`${all.map((time, i) => html`<label data-key="${i}">${i ? "and at" : "Every day at"} <input type="time" name="value" value="${time}" ${!i && "required"}></label>`)}<label data-key="more ${at}">and at <input type="time" name="value" value=""></label>`;
 };
 
+/** What the workflow itself lets the operator adjust. `data-was` is how a field knows that it changed. */
+const dialFields = {
+  switch: ({ value }) => html`<input type="checkbox" role="switch" name="value" ${value && "checked"}>`,
+  number: ({ value, min, max, unit }) => html`<input type="number" name="value" min="${min}" max="${max}" step="any" value="${value}" required>${unit && html`<i>${unit}</i>`}`,
+  choice: ({ value, options }) => html`<select name="value">${options.map((option) => html`<option value="${option.id}" ${option.id === value && "selected"}>${option.title}</option>`)}</select>`,
+  times: ({ title, value }) => html`${[...value.split(", "), ""].map((time, i) => html`<input type="time" name="value" data-key="${i} ${value}" value="${time}" aria-label="${title} ${i + 1}" ${!i && "required"}>`)}`,
+};
+const dial = (setting) => {
+  const inside = html`<span><b>${setting.title}</b>${setting.about && html`<em>${setting.about}</em>`}</span><span class="field">${dialFields[setting.kind](setting)}</span>`;
+  const data = html`class="dial" data-key="${setting.id} ${setting.value}" data-setting="${setting.id}" data-kind="${setting.kind}" data-was="${JSON.stringify(setting.value)}"`;
+  return setting.kind === "times" ? html`<div ${data}>${inside}</div>` : html`<label ${data}>${inside}</label>`;
+};
+export const dials = ({ id, settings: all }) => all.length > 0 && html`<section class="plate dials"><h2>What you can adjust</h2>
+  <form data-do="settings" data-workflow="${id}">${all.map(dial)}<div class="row"><button class="main">Save</button></div></form></section>`;
+
 export const settings = ({ workflow, hidden, changes }, name) => html`<div class="sheet">
   <h1>${workflow.name}: settings</h1>
   <p class="lead">A change counts from the next step that starts. You can take every change back.</p>
   ${hidden && html`<section class="plate"><ul class="changes"><li><div><b>It's hidden</b><p>It isn't on the first page and doesn't start by itself.</p></div>${button("hide", "Bring it back", { kind: "main", sign: "eye", workflow: workflow.id, on: "no" })}</li></ul></section>`}
+  ${dials(workflow)}
   <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
     ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
   <div><h2>${workflow.at ? `It starts ${daily(workflow.at)}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
@@ -41,7 +65,7 @@ export const settings = ({ workflow, hidden, changes }, name) => html`<div class
   )}</section>
   ${workflow.saves.length > 0 && html`<section class="plate"><h2>Its work goes to GitHub</h2><p>A commit after each step, and a push when the run ends.</p><ul class="changes">${workflow.saves.map((folder) => html`<li data-key="${folder}"><div><b>${folder}</b></div></li>`)}</ul></section>`}
   ${changes.length > 0 && html`<section class="plate"><h2>What you changed</h2><ul class="changes">${changes.map(
-    (change) => html`<li data-key="${change.id}" class="${change.undoneAt && "undone"}"><div><b>${FIELDS[change.field]}: ${valueOf(change)}</b>
+    (change) => html`<li data-key="${change.id}" class="${change.undoneAt && "undone"}"><div><b>${fieldName(workflow, change)}: ${valueOf(workflow, change)}</b>
       <p>${workflow.steps.find(({ id }) => id === change.step)?.title ?? (change.workflow ? "The whole team" : "All workflows")}, ${ago(change.at)}</p></div>
       ${change.undoneAt ? html`<em>taken back</em>` : button("undo", "Take it back", { change: change.id })}</li>`,
   )}</ul></section>`}

@@ -37,6 +37,23 @@ export interface Choice {
   title: string;
 }
 
+const KINDS = ["switch", "number", "times", "choice"] as const;
+
+/** Something the operator can adjust in Coppicer. Every step gets the values that count now, as `settings` in its start message. */
+export interface Setting {
+  id: string;
+  title: string;
+  about: string;
+  kind: (typeof KINDS)[number];
+  value: string | number | boolean;
+  /** For a number. */
+  min: number;
+  max: number;
+  unit: string;
+  /** For a choice. */
+  options: Choice[];
+}
+
 export interface Workflow {
   id: string;
   name: string;
@@ -58,6 +75,7 @@ export interface Workflow {
   choices: Choice[];
   /** The program that lists what the workflow keeps ready, such as finished films, run from its own folder. Empty when it has no shelf. */
   shelf: string[];
+  settings: Setting[];
 }
 
 export interface WorkflowProblem {
@@ -205,24 +223,51 @@ function checkLinks(steps: StepSpec[]): void {
   if (own) throw new WorkflowError(`The step "${own.id}" is its own lead, through "under".`);
 }
 
+function parseChoices(value: unknown, what: string): Choice[] {
+  if (!Array.isArray(value)) throw new WorkflowError(`"${what}s" must be a list.`);
+  const choices = value.map((choice, index): Choice => {
+    const entry = object(choice, `${what} ${index + 1}`);
+    only(entry, ["id", "title"], `${what} ${index + 1}`);
+    return { id: id(entry, `${what} ${index + 1}`), title: text(entry, "title", `${what} ${index + 1}`, 60) };
+  });
+  unique(choices.map((choice) => choice.id), `${what}s`);
+  return choices;
+}
+
+/** The value as it counts, or a WorkflowError with a plain sentence. */
+export function checkSetting({ title, kind, min, max, options }: Omit<Setting, "value">, value: unknown): Setting["value"] {
+  if (kind === "switch" && typeof value === "boolean") return value;
+  if (kind === "number" && typeof value === "number" && Number.isFinite(value) && value >= min && value <= max) return value;
+  if (kind === "choice" && options.some((option) => option.id === value)) return value as string;
+  if (kind === "times") return parseTimes(value ?? "", `"${title}"`) ?? "";
+  throw new WorkflowError(`"${title}" ${{ switch: "is either on or off", number: `takes a number from ${min} to ${max}`, choice: `is one of: ${options.map((option) => option.title).join(", ")}` }[kind]}.`);
+}
+
+function parseSetting(value: unknown, index: number): Setting {
+  const what = `setting ${index + 1}`;
+  const raw = object(value, what);
+  only(raw, ["id", "title", "about", "kind", "value", "min", "max", "unit", "options"], what);
+  const kind = KINDS.find((one) => one === raw.kind);
+  if (!kind) throw new WorkflowError(`"kind" in ${what} must be one of: ${KINDS.join(", ")}.`);
+  const [min, max] = [raw.min ?? 0, raw.max ?? 100];
+  if (typeof min !== "number" || typeof max !== "number" || min > max) throw new WorkflowError(`"min" and "max" in ${what} must be numbers.`);
+  const setting = { id: id(raw, what), title: text(raw, "title", what, 60), about: text(raw, "about", what, 300, ""), kind, min, max, unit: text(raw, "unit", what, 20, ""), options: parseChoices(raw.options ?? [], "option") };
+  return { ...setting, value: checkSetting(setting, raw.value) };
+}
+
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf"], "The workflow");
+  only(raw, ["id", "name", "about", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "settings"], "The workflow");
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
   unique(steps.map((step) => step.id), "steps");
   checkLinks(steps);
   if (raw.after !== undefined && (typeof raw.after !== "string" || raw.after === raw.id)) throw new WorkflowError('"after" must be the id of another workflow.');
-  const choices = raw.choices ?? [];
-  if (!Array.isArray(choices)) throw new WorkflowError('"choices" must be a list.');
-  const parsed = choices.map((choice, index): Choice => {
-    const what = `choice ${index + 1}`;
-    const entry = object(choice, what);
-    only(entry, ["id", "title"], what);
-    return { id: id(entry, what), title: text(entry, "title", what, 60) };
-  });
-  unique(parsed.map((choice) => choice.id), "choices");
+  const settings = raw.settings ?? [];
+  if (!Array.isArray(settings)) throw new WorkflowError('"settings" must be a list.');
+  const dials = settings.map(parseSetting);
+  unique(dials.map((setting) => setting.id), "settings");
   return {
     id: id(raw, "The workflow"),
     name: text(raw, "name", "the workflow", 60),
@@ -235,8 +280,9 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     doneBy: parseTime(raw.doneBy, '"doneBy"'),
     saves: texts(raw, "saves", "the workflow", []).map((path) => resolve(folder, fromHome(path))),
     steps,
-    choices: parsed,
+    choices: parseChoices(raw.choices ?? [], "choice"),
     shelf: texts(raw, "shelf", "the workflow", []),
+    settings: dials,
   };
 }
 

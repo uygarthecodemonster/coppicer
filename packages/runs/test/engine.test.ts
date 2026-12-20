@@ -50,6 +50,18 @@ describe("a run", () => {
     expect(says(run, "write")).toEqual(["Be short."]);
   });
 
+  it("gives a step the workflow's settings, the operator's value first", async () => {
+    const settings = [
+      { id: "times", title: "Posts go out at", kind: "times", value: "09:00, 21:00" },
+      { id: "video", title: "Post the video", kind: "switch", value: true },
+    ];
+    bench.workflow("daily", [{ id: "post", code: `console.log(JSON.stringify(start.settings));` }], { settings });
+    bench.store.addChange({ workflow: "daily", step: null, field: "setting:video", value: false });
+    const run = begin();
+    await bench.state(run, "done");
+    expect(JSON.parse(says(run, "post")[0] ?? "{}")).toEqual({ times: "09:00, 21:00", video: false });
+  });
+
   it("keeps the keys of the operator's shell away from a step", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "not-a-real-key");
     bench.workflow("daily", [{ id: "look", code: `console.log(String(process.env.ANTHROPIC_API_KEY), Boolean(process.env.PATH ?? process.env.Path));` }]);

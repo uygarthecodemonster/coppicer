@@ -402,6 +402,13 @@ const forms = {
     form.reset();
   },
   time: ({ workflow }, values) => call("changes", { workflow, field: "at", value: values.getAll("value").filter(Boolean).join(", ") }),
+  async settings({ workflow }, _values, { form }) {
+    const read = { switch: ([field]) => field.checked, number: ([field]) => Number(field.value), choice: ([field]) => field.value, times: (fields) => fields.map(({ value }) => value).filter(Boolean).sort().join(", ") };
+    const all = [...form.querySelectorAll("[data-setting]")].map((row) => ({ ...row.dataset, value: read[row.dataset.kind]([...row.querySelectorAll("input, select")]) }));
+    const edited = all.filter(({ value, was }) => JSON.stringify(value) !== was);
+    for (const { setting, value } of edited) await call("changes", { workflow, field: `setting:${setting}`, value });
+    tell(edited.length > 0 ? "Saved. It counts from the next step that starts." : "You didn't change anything.");
+  },
   async step({ workflow, step }, _values, { form }) {
     const edited = [...form.querySelectorAll("[data-was]")].filter((field) => field.value !== field.dataset.was);
     for (const field of edited) await call("changes", { workflow, step, field: field.name, value: field.type === "number" ? Number(field.value) : field.value });

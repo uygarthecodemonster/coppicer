@@ -53,7 +53,7 @@ const LIBRARY = [
 const steps = {
   async chief() {
     await work(["Looking at the last ten stories", "Choosing a subject", "Writing the assignment"]);
-    give("Assignment", { subject: "Trees that live longer when you cut them", scenes: 3, seconds: 9, mood: "calm, with one surprise" });
+    give("Assignment", { subject: "Trees that live longer when you cut them", scenes: 3, seconds: start.settings.seconds, mood: start.settings.mood === "quick" ? "quick and bright" : "calm, with one surprise" });
   },
 
   async research() {

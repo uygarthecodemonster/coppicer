@@ -428,6 +428,7 @@ export class Engine {
       choice: run.choice,
       folder,
       instructions: spec.instructions,
+      settings: Object.fromEntries(workflow.settings.map(({ id: setting, value }) => [setting, value])),
       rules: rulesFor(workflow.id, spec.id, this.store.changes()).map((rule) => rule.text),
       notes: how.notes,
       answers: run.answers,

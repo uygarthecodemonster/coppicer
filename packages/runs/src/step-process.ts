@@ -25,6 +25,8 @@ export interface StepStart {
   /** The folder for everything this attempt makes. */
   folder: string;
   instructions: string;
+  /** What the operator set for the workflow, by the ids of its settings. */
+  settings: Record<string, string | number | boolean>;
   rules: string[];
   /** Words for this step from the operator, from its lead or from a step that sent the work back. */
   notes: string[];

@@ -30,6 +30,7 @@ The buttons on the page also work from a terminal, for scripts and for agents th
 ```
 node dist/main.js start <workflow> [choice]   starts it now, with one of its choices if you name it
 node dist/main.js time <workflow> "01:00, 13:00"  sets when it starts by itself, as the page does
+node dist/main.js set <workflow> <setting> <value>  turns one of the settings that the workflow offers
 node dist/main.js again <run> <step>      lets a step start again, with a note for it as a last word if you like
 node dist/main.js end <run>               stops a run
 node dist/main.js stop                    closes Coppicer
@@ -106,7 +107,7 @@ The Moon is drawn with [three.js](https://threejs.org), which is in `ui/moon` wi
 | Always, for the whole team | It becomes a rule for the workflow. |
 | Always, in every workflow | It becomes a rule everywhere. |
 
-Agents get the rules at the start of every step. The Rules page says whether things still went wrong after a rule, and takes it back with one click. A workflow's settings (start time, instructions, tries, limits) can be changed on the page too. Those changes are kept apart from the workflow's file, so each can be undone.
+Agents get the rules at the start of every step. The Rules page says whether things still went wrong after a rule, and takes it back with one click. A workflow's settings can be changed on the page too: its start time, the instructions, tries and limits of its steps, and whatever the workflow itself offers under **What you can adjust**. Those changes are kept apart from the workflow's file, so each can be undone.
 
 A step that is ordinary code can't follow words. For those the page gives you a note to paste into Claude Code.
 
@@ -155,6 +156,21 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | `limitMinutes` | The longest a step may take. | 60 |
 | `once` | The step is never repeated by itself, for anything that posts or sends. | `false` |
 
+### What you can adjust
+
+A workflow can offer settings of its own, such as when a post goes out or how long a film may be. They stand first on its settings page, and what you choose there lies on top of the file like every other change.
+
+```json
+"settings": [
+  { "id": "times", "title": "Posts go out at", "kind": "times", "value": "09:00, 21:00" },
+  { "id": "video", "title": "Post the video", "kind": "switch", "value": true },
+  { "id": "limit", "title": "Stop at", "about": "How much of the week may be used.", "kind": "number", "min": 10, "max": 95, "unit": "%", "value": 80 },
+  { "id": "voice", "title": "Voice", "kind": "choice", "options": [{ "id": "low", "title": "A low one" }, { "id": "high", "title": "A high one" }], "value": "low" }
+]
+```
+
+Every step gets the values that count now as `settings` in its first line, by their ids. `node dist/main.js set <workflow> <setting> <value>` does the same as the page.
+
 ### Finished work goes into git
 
 A workflow that builds something names its folders: `"saves": ["~/work/reports"]`. After every step that ends well, Coppicer commits what is new in them, with the step's result as the message. When the run ends, it pushes the branch to where it belongs. It commits nothing outside these folders, leaves out what `.gitignore` names, runs your git hooks, and never forces a push. When something can't be saved, the first page says why, and the next run tries again.
@@ -177,7 +193,7 @@ The session loads none of your settings, plugins or connected services, and it c
 A step's program talks to Coppicer with one JSON object per line. The first line on its standard input has everything it needs:
 
 ```json
-{"type":"start","mode":"work","run":"…","workflow":"news","step":"check","title":"Checker","role":null,"attempt":1,"choice":null,"folder":"…","instructions":"…","rules":["…"],"notes":["…"],"answers":{},"inputs":{"pick":{"title":"Three stories","data":{},"files":["…"]}},"about":null,"claude":null}
+{"type":"start","mode":"work","run":"…","workflow":"news","step":"check","title":"Checker","role":null,"attempt":1,"choice":null,"folder":"…","instructions":"…","settings":{},"rules":["…"],"notes":["…"],"answers":{},"inputs":{"pick":{"title":"Three stories","data":{},"files":["…"]}},"about":null,"claude":null}
 ```
 
 `folder` is where it puts its files. `inputs` has the results it needs, by the step that made them. `notes` has words for this step: yours, its lead's, and those of a step that sent the work back. Later lines can be `message`, `answer`, `pause` and `resume`.

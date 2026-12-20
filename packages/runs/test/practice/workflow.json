@@ -10,6 +10,10 @@
     { "id": "stuck", "title": "It can't go on without you" },
     { "id": "silent", "title": "An agent goes silent" }
   ],
+  "settings": [
+    { "id": "seconds", "title": "Length", "about": "How long the story is. The chief tells the writer.", "kind": "number", "min": 6, "max": 30, "unit": "seconds", "value": 9 },
+    { "id": "mood", "title": "Mood", "kind": "choice", "options": [{ "id": "calm", "title": "Calm, with one surprise" }, { "id": "quick", "title": "Quick and bright" }], "value": "calm" }
+  ],
   "steps": [
     { "id": "chief", "title": "Chief", "role": "Editor in chief", "by": "agent", "program": ["node", "step.mjs"], "instructions": "Choose the subject, and say how long the story may be.", "quietSeconds": 12 },
     { "id": "research", "title": "Researcher", "role": "Head of research", "by": "agent", "program": ["node", "step.mjs"], "under": "chief", "instructions": "Send out readers. Bring back facts with the place they come from.", "quietSeconds": 12 },

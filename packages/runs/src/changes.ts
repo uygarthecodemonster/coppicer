@@ -1,6 +1,7 @@
-import { parseTimes, WorkflowError, type Workflow } from "./workflow.js";
+import { checkSetting, parseTimes, WorkflowError, type Setting, type Workflow } from "./workflow.js";
 
-export type Field = "rule" | "on" | "at" | "instructions" | "tries" | "limitMinutes";
+/** "setting:<id>" is one of the settings that the workflow itself offers. */
+export type Field = "rule" | "on" | "at" | "instructions" | "tries" | "limitMinutes" | `setting:${string}`;
 
 /**
  * One decision of the operator. The workflow's file is never edited: changes
@@ -29,6 +30,7 @@ export interface Rule {
 
 const STEP_FIELDS: Field[] = ["instructions", "tries", "limitMinutes"];
 const WORKFLOW_FIELDS: Field[] = ["on", "at"];
+const SETTING = "setting:";
 
 /** Checks a change against the workflows that exist. Throws a WorkflowError with a plain sentence. */
 export function checkChange(change: NewChange, workflows: Workflow[]): NewChange {
@@ -41,8 +43,13 @@ export function checkChange(change: NewChange, workflows: Workflow[]): NewChange
     if (value.length > (field === "rule" ? 600 : 8000)) throw new WorkflowError("This text is too long.");
   }
   if (STEP_FIELDS.includes(field) && change.step === null) throw new WorkflowError("This setting belongs to a step.");
-  if (WORKFLOW_FIELDS.includes(field) && (!workflow || change.step !== null)) throw new WorkflowError("This setting belongs to a workflow.");
+  if ((WORKFLOW_FIELDS.includes(field) || field.startsWith(SETTING)) && (!workflow || change.step !== null)) throw new WorkflowError("This setting belongs to a workflow.");
   if (field === "on" && typeof value !== "boolean") throw new WorkflowError("A workflow is either on or off.");
+  if (field.startsWith(SETTING)) {
+    const setting = workflow?.settings.find(({ id }) => id === field.slice(SETTING.length));
+    if (!setting) throw new WorkflowError("This workflow has no such setting.");
+    return { ...change, value: checkSetting(setting, value) };
+  }
   if (field === "at") return { ...change, value: parseTimes(value, "The start time") };
   const limit = field === "tries" ? 5 : field === "limitMinutes" ? 720 : null;
   if (limit !== null && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > limit)) {
@@ -53,11 +60,24 @@ export function checkChange(change: NewChange, workflows: Workflow[]): NewChange
 
 const active = (changes: Change[]) => changes.filter((change) => change.undoneAt === null);
 
+/** The file may have changed since: a value that no longer fits doesn't count. */
+function turned(setting: Setting, value: Change["value"]): Setting {
+  try {
+    return { ...setting, value: checkSetting(setting, value) };
+  } catch {
+    return setting;
+  }
+}
+
 /** The workflow as it runs now: its file, with the operator's latest changes on top. */
 export function withChanges(workflow: Workflow, changes: Change[]): Workflow {
   const result: Workflow = { ...workflow, steps: workflow.steps.map((step) => ({ ...step })) };
   for (const change of active(changes)) {
     if (change.workflow !== workflow.id || change.field === "rule") continue;
+    if (change.field.startsWith(SETTING)) {
+      result.settings = result.settings.map((setting) => (SETTING + setting.id === change.field ? turned(setting, change.value) : setting));
+      continue;
+    }
     const target = change.step === null ? result : result.steps.find((step) => step.id === change.step);
     if (target) Object.assign(target, { [change.field]: change.value });
   }
