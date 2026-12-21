@@ -189,7 +189,7 @@ describe("the ship", () => {
         for (let i = 0; i < out.length; i += 1)
           for (let j = i + 1; j < out.length; j += 1) {
             const key = `${out[i].seed} ${out[j].seed}`,
-              close = Math.hypot(out[i].x - out[j].x, out[i].z - out[j].z) < 0.9;
+              close = Math.hypot(out[i].x - out[j].x, out[i].z - out[j].z) < 1.1;
             together.set(key, close ? (together.get(key) ?? 0) + 0.1 : 0);
             seen.longest = Math.max(seen.longest, together.get(key)!);
           }
@@ -206,7 +206,7 @@ describe("the ship", () => {
       full = live(false, Array(24).fill("done"));
     // Two may pass close by for a moment, but nobody stays in anybody.
     for (const seen of [asking, busy, full]) expect(seen).toMatchObject({ again: 0 });
-    for (const seen of [asking, busy, full]) expect(seen.longest).toBeLessThan(5);
+    for (const seen of [asking, busy, full]) expect(seen.longest).toBeLessThan(4);
   });
 
   it("has a shelf where every film keeps its place, a new one is only there once it is put in, and one can leave", () => {

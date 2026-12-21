@@ -10,11 +10,11 @@ const SPEED = 2.6,
   RIDE = 3.4,
   ROOM = 0.5,
   /** So near two people on their way don't come to each other. */
-  APART = 0.9,
-  /** The room somebody needs to stand, sit or nap without being in somebody else. */
-  ROOMY = 1.15,
+  APART = 1.05,
+  /** The room somebody needs to stand, sit or nap without being in somebody else: a helmet is 1.3 wide. */
+  ROOMY = 1.5,
   /** Nearer than this, two who stand are in each other. */
-  CLOSE = 0.85,
+  CLOSE = 1.15,
   STEPS = 700;
 const limit = (value, least, most) => Math.max(least, Math.min(most, value));
 const dice = (seed) => {
@@ -128,7 +128,7 @@ export function days(scene, people, { solid, sights, kept = [], land, front }) {
    * an `exact` one: their own tool, a shelf, the ramp, or where they already stand.
    */
   const go = (one, goal, act, stay, { exact = false, ...more } = {}) =>
-    Object.assign(one, { goal: exact ? goal : spot(one, goal), act, stay, carries: false, film: false, errand: null, face2: undefined, way: null, then: null, grab: null, drop: null, takes: null, job: false, began: null, ...more });
+    Object.assign(one, { goal: exact ? goal : spot(one, goal), act, stay, carries: false, film: false, errand: null, face2: undefined, way: null, then: null, grab: null, drop: null, takes: null, job: false, began: null, best: null, ...more });
 
   /** Up the ramp, over the platform, up in front of the rooms and into one. `out` is the way back. */
   const trip = (one) => {
@@ -236,6 +236,7 @@ export function days(scene, people, { solid, sights, kept = [], land, front }) {
       one.goal = one.tangles > 3 ? near(one, 2) : spot(one, [one.x, one.z]);
       one.until = null;
       one.began = null;
+      one.best = null;
     }
   }
   /** Puts somebody where they are going, without the way there. */
@@ -276,6 +277,12 @@ export function days(scene, people, { solid, sights, kept = [], land, front }) {
       going = Math.min(1, 0.3 + (t - one.began) / 0.35) * Math.min(1, 0.35 + long / 0.9),
       far = Math.min(long, SPEED * step * (one.carries && !one.film ? 1.3 : 1) * one.pace * going);
     if (long < 0.08) return true;
+    // Who gets no nearer for a while, because others are in the way, thinks of something else, unless it is their work.
+    if (one.best == null || long < one.best - 0.3) [one.best, one.gained] = [long, t];
+    else if (t - one.gained > 3 && !one.job && one.stay < 1e8) {
+      one.lost = true;
+      return false;
+    }
     dx /= long;
     dz /= long;
     let x = one.x + dx * far,
@@ -298,12 +305,12 @@ export function days(scene, people, { solid, sights, kept = [], land, front }) {
       const ex = x - other.x,
         ez = z - other.z,
         off = Math.hypot(ex, ez);
-      if (off > APART || Math.hypot(one.goal[0] - other.x, one.goal[1] - other.z) < APART) continue;
+      if (off > CLOSE || Math.hypot(one.goal[0] - other.x, one.goal[1] - other.z) < CLOSE) continue;
       const nx = ex / (off || 1),
         nz = ez / (off || 1),
         side = dx * -nz + dz * nx >= 0 ? 1 : -1;
-      x = other.x + nx * APART - nz * side * far * 0.9;
-      z = other.z + nz * APART + nx * side * far * 0.9;
+      x = other.x + nx * CLOSE - nz * side * far * 0.9;
+      z = other.z + nz * CLOSE + nx * side * far * 0.9;
     }
     // Two who meet on their way step aside, each to their own right.
     if (long > 1.1 && !(one.slow > 0.4))
@@ -477,7 +484,10 @@ export function days(scene, people, { solid, sights, kept = [], land, front }) {
             there = inside ? climb(one, step) : below ? false : walk(one, step, t);
           act = one.rides || (inside && one.waits) || below ? "stand" : "walk";
           face = one.rides ? front() : (one.heading ?? face);
-          if (there && one.way && !inside) {
+          if (one.lost) {
+            one.lost = false;
+            decide(one, t);
+          } else if (there && one.way && !inside) {
             one.leg = 1;
             one.back = false;
           } else if (there && one.way && one.back) {
