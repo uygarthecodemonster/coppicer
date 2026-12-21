@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The page's own files are plain JavaScript.
-import { plan, seat } from "../ui/moon/camps.js";
+import { camp as build, plan, seat } from "../ui/moon/camps.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { days } from "../ui/moon/days.js";
 // @ts-expect-error The page's own files are plain JavaScript.
@@ -168,6 +168,45 @@ describe("the ship", () => {
     expect(seen.put).toBe(1);
     expect(people.some((one) => one.job)).toBe(false);
     expect(seen.close).toBe(0);
+  });
+
+  it("has nobody stand in somebody else: not two who ask, not in a full colony, not on a busy day", () => {
+    const live = (awake: boolean, states: string[]) => {
+      const teams = [{ id: "a", room: 14, awake, colour: "#fff", tools: [], steps: states.map((state, i) => ({ id: `s${i}`, desk: "desk", state, needs: [] })) }];
+      const [camp] = plan(teams) as Record<string, unknown>[] as any[];
+      seat(camp);
+      camp.door = [camp.x, camp.z];
+      camp.rack = [camp.x + 4, camp.z + 4, 0];
+      const people = camp.places.map((place: object, seed: number) => ({ step: (place as { step: object }).step, team: camp.team, seed, camp, place, who: { pose() {}, paint() {} } }));
+      const solid = [[0, 0, WIDTH], ...FEET, ...UNDER, ...build(camp, new THREE.Scene()).solid];
+      const living = days(new THREE.Scene(), people, { solid, sights: [[camp.x + 8, camp.z, 1]], land: () => 0, front: () => 0 });
+      const together = new Map<string, number>(),
+        seen = { longest: 0, again: 0 },
+        down = new Map<unknown, unknown>();
+      for (let t = 0; t < 1200; t += 0.1) {
+        living.draw(t, 0.1, { put() {} }, () => false);
+        const out = people.filter((one: { way?: unknown; leg: number }) => !(one.way && one.leg > 0));
+        for (let i = 0; i < out.length; i += 1)
+          for (let j = i + 1; j < out.length; j += 1) {
+            const key = `${out[i].seed} ${out[j].seed}`,
+              close = Math.hypot(out[i].x - out[j].x, out[i].z - out[j].z) < 0.9;
+            together.set(key, close ? (together.get(key) ?? 0) + 0.1 : 0);
+            seen.longest = Math.max(seen.longest, together.get(key)!);
+          }
+        // Whoever came down from the ship walks off, and doesn't go straight back up the way they came down.
+        for (const one of people) {
+          if (one.way && one.back) down.set(one, one.way);
+          else if (one.way && down.get(one) === one.way) seen.again += 1;
+        }
+      }
+      return seen;
+    };
+    const asking = live(true, ["done", "ask", "ask", "todo", "todo", "live", "done", "done"]),
+      busy = live(true, ["done", "done", "live", "todo", "todo", "todo", "done", "done", "done", "todo", "todo", "done", "done", "done"]),
+      full = live(false, Array(24).fill("done"));
+    // Two may pass close by for a moment, but nobody stays in anybody.
+    for (const seen of [asking, busy, full]) expect(seen).toMatchObject({ again: 0 });
+    for (const seen of [asking, busy, full]) expect(seen.longest).toBeLessThan(5);
   });
 
   it("has a shelf where every film keeps its place, a new one is only there once it is put in, and one can leave", () => {
