@@ -115,13 +115,15 @@
 .hall.village:not(:has(.racks)) .row { grid-template-columns: 14px minmax(150px, 1fr) minmax(0, 1.5fr) 172px minmax(0, 1.6fr); }
 .hall.village:not(:has(.racks)) .row .own { display: block; }
 .hall.shelf { grid-template-columns: minmax(0, 1fr) 250px; }
-/* A desk of papers needs the whole width, and what lies on it may be more than the screen. */
-.hall.shelf:has(.desk) { grid-template-columns: minmax(0, 1fr); }
-.inside .racks:has(.desk) { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a4a78 transparent; }
-.inside .desk { display: grid; gap: 18px; align-content: start; min-width: 0; }
+/* A desk of papers needs the whole width, and what lies on it may be more than the screen: then it scrolls in its screen. */
+.hall.shelf:has(.desk) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.inside .racks:has(.desk) { display: flex; flex-direction: column; min-height: 0; }
+.inside .desk { display: flex; flex: 1 1 auto; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; }
 .inside .desk .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .inside .desk .tile { min-height: 84px; padding: 10px; }
-.inside .desk .screen { overflow: visible; }
+.inside .desk > .screen { flex: 0 1 auto; gap: 18px; margin-right: 130px; }
+.inside .crowd.aside { left: auto; right: 24px; width: 110px; }
+.inside .desk .part { display: grid; gap: 8px; }
 .inside .desk .kept { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
 .inside .kept .acts button { padding: 5px 10px 4px; border: 2px solid #3a3d4a; background: #171a26; box-shadow: 0 3px 0 #0b0d16; color: #dbe6ff; }
 .inside .kept .acts button.main { border-color: #f0b945; background: #d9982f; color: #171a26; }

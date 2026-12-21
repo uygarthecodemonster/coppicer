@@ -37,7 +37,9 @@ const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1).tri
 const dot = (colour) => html`<svg class="q" width="14" height="14" aria-hidden="true"><rect width="14" height="14" fill="${colour}"></rect></svg>`;
 const plate = (action, label, data = {}, kind = "d") => button(action, label, { kind: `plate ${kind}`, ...data });
 /** The people of the floor: each one is a colour, what they do, whether it is a program, and what they carry. */
-const crowd = (people, desks = false) => html`<i class="crowd" data-fur="crowd" data-desks="${desks ? "yes" : "no"}" data-people="${JSON.stringify(people)}"></i>`;
+/** Who stands on the floor of a room. `aside` puts them at its right, beside what they look at instead of in front of it. */
+const crowd = (people, desks = false, aside = false) =>
+  html`<i class="crowd${aside ? " aside" : ""}" data-fur="crowd" data-desks="${desks ? "yes" : "no"}" data-people="${JSON.stringify(people)}"></i>`;
 
 /** A bar for every day, the newest at the right. `parts` are the numbers that stand on each other, with their colour. */
 function bars(days, parts, high = 60) {
@@ -195,14 +197,16 @@ function desk(line, colour) {
   const by = (...states) => items.filter(({ state }) => states.includes(state));
   const [waits, sent, done, away] = [by("next", "ready"), by("held", "out"), by("done"), by("away")];
   const tiles = [[waits.length + by("held").length, "wait for you", "y"], [sent.length, "sent", "w"], [done.length, "accepted", "g"], [away.length, "let go", "m"]];
-  const part = (key, title, list, empty) => html`<section class="screen papers" data-key="${key}" data-fur="screen"><h2>${title}</h2>
-    ${list.length ? html`<ul class="kept">${list.map((one) => paper(line.id, one))}</ul>` : html`<p class="m">${empty}</p>`}</section>`;
+  const part = (key, title, list, empty) => html`<div class="part" data-key="${key}"><h2>${title}</h2>
+    ${list.length ? html`<ul class="kept">${list.map((one) => paper(line.id, one))}</ul>` : html`<p class="m">${empty}</p>`}</div>`;
+  // One screen that stays where it is, and what lies on the desk scrolls in it: the room's furniture doesn't move with a scroll.
   return html`<section class="desk" data-key="${line.id}">${sign}
     <div class="tiles">${tiles.map(([value, name, tone]) => html`<div class="tile" data-key="${name}" data-fur="board"><u class="${value ? tone : "m"}">${value}</u><em>${name}</em></div>`)}</div>
-    ${part("waits", "On your desk", [...by("held"), ...waits], "Nothing waits for you. New ones come at night.")}
-    ${part("sent", "Sent", by("out"), "Nothing is out yet. What you send hangs here until it is accepted.")}
-    ${done.length > 0 && part("done", "Accepted", done, "")}
-    ${away.length > 0 && part("away", "Let go", away, "")}</section>`;
+    <section class="screen long papers" data-key="papers" data-fur="screen">
+      ${part("waits", "On your desk", [...by("held"), ...waits], "Nothing waits for you. New ones come at night.")}
+      ${part("sent", "Sent", by("out"), "Nothing is out yet. What you send hangs here until it is accepted.")}
+      ${done.length > 0 && part("done", "Accepted", done, "")}
+      ${away.length > 0 && part("away", "Let go", away, "")}</section></section>`;
 }
 
 function gate(lines, colours) {
@@ -288,7 +292,7 @@ const runsRoom = ({ line, numbers, colours }) => {
 function shelfRoom({ home, line, colours, look }) {
   const holder = home.workflows.find(({ id }) => id === line.fills);
   if (!holder) return html`<section class="screen" data-fur="screen"><h2>Shelf</h2><p>${line.name} keeps nothing on a shelf.</p></section>${crowd([[colours.get(line.id), "stand", 0, 0]])}`;
-  if (holder.keeps === "papers") return html`<div class="racks one">${desk(holder, colours.get(holder.id))}</div>${crowd([[colours.get(line.id), "look", 0, 0]])}`;
+  if (holder.keeps === "papers") return html`<div class="racks one">${desk(holder, colours.get(holder.id))}</div>${crowd([[colours.get(line.id), "look", 0, 0]], false, true)}`;
   return html`<div class="racks one">${rack(holder, colours.get(holder.id), look.rack?.[holder.id] ?? 0)}
     ${holder.id !== line.id && html`<p class="plate d">What ${line.name} makes stands on the shelf of ${holder.name}.</p>`}</div>${gate([holder], colours)}${crowd([[colours.get(line.id), "walk", 0, 2]])}`;
 }
