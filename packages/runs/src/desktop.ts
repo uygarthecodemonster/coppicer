@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SENDER } from "./alerts.js";
 
 const ICON = fileURLToPath(new URL("../ui/coppicer.ico", import.meta.url));
@@ -18,11 +18,29 @@ export function openCommand(link: string, platform: string = process.platform, e
   return browser ? [browser, [`--app=${link}`]] : ["rundll32", ["url.dll,FileProtocolHandler", link]];
 }
 
-/** The command that opens a file of this computer with the program that belongs to it, such as a page in the browser. */
-export function showCommand(file: string, platform: string = process.platform): [string, string[]] {
+/** The browser that Windows opens links with, or else Edge or Chrome, or null. */
+function browserOf(env: NodeJS.ProcessEnv = process.env, exists: (file: string) => boolean = existsSync): string | null {
+  try {
+    const ask = (args: string[]) => execFileSync("reg", ["query", ...args], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+    const id = /ProgId\s+REG_SZ\s+(\S+)/.exec(ask(["HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", "/v", "ProgId"]))?.[1];
+    const program = id && /"([^"]+\.exe)"/i.exec(ask([`HKCR\\${id}\\shell\\open\\command`, "/ve"]))?.[1];
+    if (program && exists(program)) return program;
+  } catch {
+    // Windows didn't say. One of the usual ones will do.
+  }
+  const places = [env["ProgramFiles(x86)"], env.ProgramFiles, env.LOCALAPPDATA].filter((place) => place !== undefined);
+  return BROWSERS.flatMap((name) => places.map((place) => `${place}\\${name}`)).find(exists) ?? null;
+}
+
+/**
+ * The command that shows a page of this computer in the browser. On Windows a file that ends in .html may belong to
+ * an editor, so the page goes to the browser that opens links.
+ */
+export function showCommand(file: string, platform: string = process.platform, browser: string | null = platform === "win32" ? browserOf() : null): [string, string[]] {
   if (platform === "darwin") return ["open", [file]];
   if (platform !== "win32") return ["xdg-open", [file]];
-  return ["rundll32", ["url.dll,FileProtocolHandler", file]];
+  const link = pathToFileURL(file, { windows: true }).href;
+  return browser ? [browser, [link]] : ["rundll32", ["url.dll,FileProtocolHandler", link]];
 }
 
 /** Opens a file with the program that belongs to it, and doesn't wait for it. */

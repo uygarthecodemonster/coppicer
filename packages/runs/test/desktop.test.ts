@@ -9,9 +9,10 @@ const LINK = "http://127.0.0.1:4310/#code=abc";
 const ENV = { "ProgramFiles(x86)": "C:\\Programs (x86)", ProgramFiles: "C:\\Programs" };
 
 describe("a file of this computer", () => {
-  it("opens with the program that belongs to it, without a shell in between", () => {
+  it("is a page in the browser that opens links, without a shell in between", () => {
     const file = "C:\\desk\\001 & more\\report.html";
-    expect(showCommand(file, "win32")).toEqual(["rundll32", ["url.dll,FileProtocolHandler", file]]);
+    expect(showCommand(file, "win32", "C:\\Chrome\\chrome.exe")).toEqual(["C:\\Chrome\\chrome.exe", ["file:///C:/desk/001%20&%20more/report.html"]]);
+    expect(showCommand(file, "win32", null)).toEqual(["rundll32", ["url.dll,FileProtocolHandler", "file:///C:/desk/001%20&%20more/report.html"]]);
     expect(showCommand("/desk/report.html", "darwin")).toEqual(["open", ["/desk/report.html"]]);
     expect(showCommand("/desk/report.html", "linux")).toEqual(["xdg-open", ["/desk/report.html"]]);
   });
