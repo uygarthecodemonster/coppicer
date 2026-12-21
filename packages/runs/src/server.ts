@@ -14,7 +14,8 @@ import { numbers } from "./numbers.js";
 import { lineOf, overview, rules, tokensOf, withoutData } from "./overview.js";
 import { refuseAtWork, removeWorkflow } from "./remove.js";
 import { hide, HOLD, isHidden, nextStart } from "./schedule.js";
-import { fileOf, moveItem, readShelf } from "./shelf.js";
+import { showFile } from "./desktop.js";
+import { fileOf, moveItem, putAside, readShelf } from "./shelf.js";
 import type { Store } from "./store.js";
 import { WorkflowError, type Workflow, type WorkflowProblem } from "./workflow.js";
 
@@ -46,6 +47,8 @@ export interface ServerOptions {
   claude?: ClaudeWatch | null;
   /** Closes the whole program. */
   quit?: () => void;
+  /** Opens a file of this computer with the program that belongs to it. */
+  show?: (file: string) => void;
   now?: () => Date;
 }
 
@@ -57,7 +60,7 @@ const text = (body: Body, key: string): string => {
 };
 const optional = (body: Body, key: string): string | null => (typeof body[key] === "string" ? body[key] : null);
 
-export function makeListener({ store, engine, door, folder, files, claude = null, quit, now = () => new Date() }: ServerOptions): RequestListener {
+export function makeListener({ store, engine, door, folder, files, claude = null, quit, show = showFile, now = () => new Date() }: ServerOptions): RequestListener {
   const effective = (id: string): Workflow => {
     const workflow = files().workflows.find((candidate) => candidate.id === id);
     if (!workflow) throw new HttpError(404, "This workflow doesn't exist.");
@@ -272,6 +275,23 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     return { said };
   }
 
+  /** Puts a thing on a shelf aside for good. Not while its workflow works, for the same reason. */
+  async function putKeptAside([, id = "", , item = ""]: string[]): Promise<unknown> {
+    const workflow = effective(id);
+    if (store.runs(id).some((run) => !isOver(run))) throw new HttpError(409, `${workflow.name} is at work just now. Try it again in a few minutes.`);
+    const said = await putAside(workflow, item);
+    figures.forget();
+    return { said };
+  }
+
+  /** Opens the page of a thing on a shelf in the browser of this computer, straight from its file, where it can keep what is written in it. */
+  async function showKept([, id = "", , item = ""]: string[]): Promise<unknown> {
+    const file = await fileOf(effective(id), item, "page");
+    if (!file) throw new HttpError(404, "This page doesn't exist.");
+    show(file);
+    return { said: "It opens in your browser." };
+  }
+
   function live(request: IncomingMessage, response: ServerResponse): void {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.write("retry: 1000\n\ndata: changed\n\n");
@@ -312,6 +332,8 @@ export function makeListener({ store, engine, door, folder, files, claude = null
     }
     if (!door.knows(request, now())) throw new HttpError(401, "This browser isn't connected to Coppicer yet.");
     if (request.method === "POST" && path[0] === "workflows" && path[2] === "shelf" && path[4] === "move" && path.length === 5) return send(response, 200, await moveKept(path, body));
+    if (request.method === "POST" && path[0] === "workflows" && path[2] === "shelf" && path[4] === "aside" && path.length === 5) return send(response, 200, await putKeptAside(path));
+    if (request.method === "POST" && path[0] === "workflows" && path[2] === "shelf" && path[4] === "open" && path.length === 5) return send(response, 200, await showKept(path));
     if (request.method === "POST") return send(response, 200, write(path, body));
     if (path[0] === "live") return live(request, response);
     if (path[0] === "runs" && path[2] === "files" && path.length === 6) return sendFile(response, path);

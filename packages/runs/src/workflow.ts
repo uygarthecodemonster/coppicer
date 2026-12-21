@@ -38,6 +38,8 @@ export interface Choice {
 }
 
 const KINDS = ["switch", "number", "times", "choice"] as const;
+/** What a shelf can hold. */
+export const KEEPS = ["films", "papers"] as const;
 
 /** Something the operator can adjust in Coppicer. Every step gets the values that count now, as `settings` in its start message. */
 export interface Setting {
@@ -81,6 +83,10 @@ export interface Workflow {
   figures: string[];
   /** The program that gives a thing on the shelf another time. It gets the thing's id and the moment. Empty when nothing can be moved. */
   move: string[];
+  /** The program that puts a thing on the shelf aside for good. It gets the thing's id. Empty when nothing can be put aside. */
+  aside: string[];
+  /** What the shelf holds, which decides how it looks: films, or papers that wait on a desk. */
+  keeps: (typeof KEEPS)[number];
   /** The program that only looks, every few minutes, whether there is something to do before the next start. Empty when it has none. */
   lookout: string[];
   settings: Setting[];
@@ -265,7 +271,8 @@ function parseSetting(value: unknown, index: number): Setting {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "figures", "move", "lookout", "settings"], "The workflow");
+  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "keeps", "figures", "move", "aside", "lookout", "settings"], "The workflow");
+  if (raw.keeps !== undefined && !KEEPS.includes(raw.keeps as never)) throw new WorkflowError(`"keeps" must be ${KEEPS.map((one) => `"${one}"`).join(" or ")}.`);
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -293,6 +300,8 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     shelf: texts(raw, "shelf", "the workflow", []),
     figures: texts(raw, "figures", "the workflow", []),
     move: texts(raw, "move", "the workflow", []),
+    aside: texts(raw, "aside", "the workflow", []),
+    keeps: (raw.keeps as Workflow["keeps"] | undefined) ?? "films",
     lookout: texts(raw, "lookout", "the workflow", []),
     settings: dials,
   };

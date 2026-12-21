@@ -3,10 +3,19 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { makeShortcut, openCommand } from "../src/desktop.js";
+import { makeShortcut, openCommand, showCommand } from "../src/desktop.js";
 
 const LINK = "http://127.0.0.1:4310/#code=abc";
 const ENV = { "ProgramFiles(x86)": "C:\\Programs (x86)", ProgramFiles: "C:\\Programs" };
+
+describe("a file of this computer", () => {
+  it("opens with the program that belongs to it, without a shell in between", () => {
+    const file = "C:\\desk\\001 & more\\report.html";
+    expect(showCommand(file, "win32")).toEqual(["rundll32", ["url.dll,FileProtocolHandler", file]]);
+    expect(showCommand("/desk/report.html", "darwin")).toEqual(["open", ["/desk/report.html"]]);
+    expect(showCommand("/desk/report.html", "linux")).toEqual(["xdg-open", ["/desk/report.html"]]);
+  });
+});
 
 describe("the window of the page", () => {
   it("is one of its own when Edge or Chrome is there, and Edge goes first", () => {

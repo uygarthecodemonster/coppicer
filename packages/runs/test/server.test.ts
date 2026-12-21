@@ -1,5 +1,5 @@
 import { request as httpRequest } from "node:http";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -270,6 +270,38 @@ describe("the practice studio, through the page's own requests", () => {
     await until(run, "asking");
     expect((await post(`/api/runs/${run}/control`, { action: "stop" })).status).toBe(200);
     await until(run, "stopped");
+  });
+
+  it("opens the page of a thing on the shelf on this computer, and puts a thing aside, but not while the workflow works", async () => {
+    await app.close();
+    const shown: string[] = [];
+    app = await startApp(home, 0, null, { show: (file) => shown.push(file) });
+    cookie = (await enter(makeCode(home))).cookie;
+    const folder = join(home, "workflows", "quick");
+    const file = join(folder, "workflow.json");
+    mkdirSync(join(home, "desk", "one"), { recursive: true });
+    writeFileSync(join(home, "desk", "one", "report.html"), "<p>The report</p>");
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), saves: ["../../desk"], shelf: ["node", "list.mjs"], aside: ["node", "aside.mjs"], keeps: "papers" }));
+    writeFileSync(join(folder, "list.mjs"), 'console.log(JSON.stringify({ items: [{ id: "one", page: "../../desk/one/report.html", aside: true }, { id: "two", page: "list.mjs" }] }));');
+    writeFileSync(join(folder, "aside.mjs"), 'const [, , id] = process.argv; console.log(JSON.stringify(id === "one" ? { said: `${id} is off the desk` } : { problem: "It was sent already." }));');
+    expect(await get("/api/workflows/quick/shelf")).toMatchObject({ items: [{ id: "one", page: true, aside: true }, { id: "two", page: false, aside: false }] });
+    expect(await get("/api/home")).toMatchObject({ workflows: [{ id: "quick", shelf: true, keeps: "papers" }] });
+    const open = (id: string, headers: Headers = {}) => post(`/api/workflows/quick/shelf/${id}/open`, {}, headers);
+    expect((await open("two")).status).toBe(404);
+    expect((await open("one", { cookie: "" })).status).toBe(401);
+    expect((await open("one", { origin: "https://example.org" })).status).toBe(403);
+    expect(shown).toEqual([]);
+    expect(JSON.parse((await open("one")).body)).toEqual({ said: "It opens in your browser." });
+    expect(shown).toEqual([join(home, "desk", "one", "report.html")]);
+    const aside = (id: string, headers: Headers = {}) => post(`/api/workflows/quick/shelf/${id}/aside`, {}, headers);
+    expect((await aside("one", { cookie: "" })).status).toBe(401);
+    expect(await aside("two")).toMatchObject({ status: 400, body: JSON.stringify({ message: "It was sent already." }) });
+    const run = await begin("ask");
+    expect(await aside("one")).toMatchObject({ status: 409, body: expect.stringContaining("is at work just now") });
+    await until(run, "asking");
+    expect((await post(`/api/runs/${run}/control`, { action: "stop" })).status).toBe(200);
+    await until(run, "stopped");
+    expect(JSON.parse((await aside("one")).body)).toEqual({ said: "one is off the desk" });
   });
 
   it("is hidden, comes back when somebody starts it, and is deleted with everything it made", async () => {

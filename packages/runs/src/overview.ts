@@ -64,6 +64,8 @@ export interface WorkflowLine {
   choices: Workflow["choices"];
   /** It keeps finished work ready, and can list it. */
   shelf: boolean;
+  /** What its shelf holds, which decides how the shelf looks. */
+  keeps: Workflow["keeps"];
   /** The workflow whose shelf holds what this one makes: itself, or one that saves into the same folder. */
   fills: string | null;
   /** Of the newest run, or of the file if it never ran. */
@@ -151,6 +153,7 @@ function workflowLine(store: Store, workflow: Workflow, now: Date, fills: string
   return {
     id, name, about, project, figures, on, at, after, choices,
     shelf: workflow.shelf.length > 0,
+    keeps: workflow.keeps,
     fills,
     next: nextStart(store, workflow, now)?.toISOString() ?? null,
     nodes: nodesOf(workflow, run),

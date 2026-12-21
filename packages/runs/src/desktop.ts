@@ -18,6 +18,19 @@ export function openCommand(link: string, platform: string = process.platform, e
   return browser ? [browser, [`--app=${link}`]] : ["rundll32", ["url.dll,FileProtocolHandler", link]];
 }
 
+/** The command that opens a file of this computer with the program that belongs to it, such as a page in the browser. */
+export function showCommand(file: string, platform: string = process.platform): [string, string[]] {
+  if (platform === "darwin") return ["open", [file]];
+  if (platform !== "win32") return ["xdg-open", [file]];
+  return ["rundll32", ["url.dll,FileProtocolHandler", file]];
+}
+
+/** Opens a file with the program that belongs to it, and doesn't wait for it. */
+export function showFile(file: string): void {
+  const [command, args] = showCommand(file);
+  spawn(command, args, { detached: true, windowsHide: true, stdio: "ignore" }).on("error", () => undefined).unref();
+}
+
 /** Starts this program once more, without a window. What it says goes into the log. */
 export function startHidden(program: string, home: string): string {
   mkdirSync(home, { recursive: true });

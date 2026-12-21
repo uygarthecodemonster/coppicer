@@ -32,12 +32,14 @@ export interface ClaudeFolders {
 export interface Outside {
   /** The operator closed Coppicer from its page. */
   quit?: () => void;
+  /** Opens a file of this computer with the program that belongs to it. */
+  show?: (file: string) => void;
   /** Something waits for the operator. */
   alert?: (alert: Alert) => void;
 }
 
 /** Starts everything on 127.0.0.1. Port 0 picks a free one. */
-export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null, { quit, alert }: Outside = {}): Promise<App> {
+export async function startApp(home: string, port: number, folders: ClaudeFolders | null = null, { quit, alert, show }: Outside = {}): Promise<App> {
   mkdirSync(join(home, "workflows"), { recursive: true });
   mkdirSync(join(home, "codes"), { recursive: true });
   const folder = join(home, "runs");
@@ -67,7 +69,7 @@ export async function startApp(home: string, port: number, folders: ClaudeFolder
     const found = event && alertFor(event, store.run(event.run));
     if (found) alert?.(found);
   });
-  listener = makeListener({ store, engine, door, folder, files, claude, quit });
+  listener = makeListener({ store, engine, door, folder, files, claude, quit, show });
   engine.resumeUnfinished();
   let closed = false;
   const tick = () => startDue(store, engine, files().workflows, new Date());
