@@ -120,6 +120,7 @@ body.moon :is(.side > header h2, .sheet h1, .teams h1) { font-size: calc(var(--p
 .kept > li.paper.done { border-left-color: #f0b945; }
 .kept > li.paper.done .state { color: #f0b945; }
 .kept .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.kept li.paper dt { text-transform: none; }
 .shut { position: fixed; z-index: 3; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--text-2); font-size: 20px; }
 .shut[hidden] { display: none; }
 body.moon.silent #moon { opacity: 0.3; }

@@ -123,6 +123,11 @@
 .inside .desk .tile { min-height: 84px; padding: 10px; }
 .inside .desk .screen { overflow: visible; }
 .inside .desk .kept { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.inside .kept .acts button { padding: 5px 10px 4px; border: 2px solid #3a3d4a; background: #171a26; box-shadow: 0 3px 0 #0b0d16; color: #dbe6ff; }
+.inside .kept .acts button.main { border-color: #f0b945; background: #d9982f; color: #171a26; }
+.inside .kept .acts button:hover { filter: brightness(1.15); }
+body:not(.moon) .inside .kept .acts button { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); box-shadow: none; color: var(--text); }
+body:not(.moon) .inside .kept .acts button.main { border-color: transparent; background: var(--warm); color: #111; }
 .inside .racks { display: grid; gap: 22px; align-content: start; min-width: 0; min-height: 0; overflow: hidden; }
 .inside .rack { display: grid; gap: 10px; min-width: 0; }
 .inside .sign { justify-self: start; padding: 6px 12px 5px; border-left: 6px solid var(--c, #d9982f); background: #171a26; color: #fff; }

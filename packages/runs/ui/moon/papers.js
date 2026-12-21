@@ -17,7 +17,10 @@ const COLS = 4,
   SPARKS = 40;
 const AMBER = "#ffb13d",
   MANILA = "#e3c27a",
-  CORKED = "#b98552",
+  CORKED = "#d2a06a",
+  FRAMED = "#6e4424",
+  /** The places where papers will hang, a little lighter than the cork. */
+  FREE = "#e4bf8c",
   PIN = new THREE.Color("#e0603c"),
   CRUMPLED = new THREE.Color(PAPER);
 const point = new THREE.Object3D();
@@ -48,8 +51,9 @@ export function papers(colour) {
   box(0.3, 0.16, 0.26, DARK, 0.46, 1.6, 0.12, { turned: [0.5, 0, 0] });
   // The board on two legs, with the colony's colour on top.
   for (const x of [-0.9, 0.9]) box(0.09, 2.3, 0.09, DARK, CORK[0] + x, 1.15, CORK[2] - 0.06);
-  box(1.9, 1.78, 0.08, WOOD, CORK[0], CORK[1], CORK[2] - 0.04);
+  box(1.9, 1.78, 0.08, FRAMED, CORK[0], CORK[1], CORK[2] - 0.04);
   box(1.74, 1.62, 0.06, CORKED, CORK[0], CORK[1], CORK[2]);
+  for (let i = 0; i < MOST.board; i += 1) box(0.3, 0.4, 0.01, FREE, board(i)[0], board(i)[1], CORK[2] + 0.032);
   box(1.96, 0.14, 0.12, colour, CORK[0], CORK[1] + 0.95, CORK[2] - 0.03);
   // The bin, a little apart.
   rod(0.32, 0.25, 0.62, GREY, CAN[0], 0.31, CAN[1]);
@@ -57,14 +61,14 @@ export function papers(colour) {
   rod(0.27, 0.27, 0.04, DARK, CAN[0], 0.6, CAN[1]);
   const frame = kit.mesh();
 
-  // The lamp's light, and a warm glow under the pile while something waits.
+  // The lamp's light, which is warm while something waits.
   const light = lamp("#fff0c8", 0.7),
     bulb = new THREE.Mesh(block(0.22, 0.04, 0.18), light);
   bulb.position.set(0.46, 1.5, 0.16);
   bulb.rotation.x = 0.5;
-  const warm = lamp(AMBER, 1.4),
-    glow = new THREE.Mesh(block(0.86, 0.02, 0.66), warm);
-  glow.position.set(TRAY[0], 0.955, TRAY[2]);
+  // Over the pile, for everybody to see from far away: something waits here.
+  const warm = lamp(AMBER, 1.6),
+    sign = new THREE.Mesh(block(0.32, 0.32, 0.1), warm);
 
   const folder = new Kit()
     .add(block(0.56, 0.05, 0.4), MANILA, [0, 0, 0])
@@ -86,8 +90,10 @@ export function papers(colour) {
     call = lamp(AMBER, 2.4),
     calls = new THREE.InstancedMesh(block(0.12, 0.12, 0.06), call, MOST.board),
     balls = new THREE.InstancedMesh(white(ball(0.13, 5)), SOLID, MOST.bin + 4),
+    /** The paper in a folder that waits glows. */
+    glows = new THREE.InstancedMesh(block(0.5, 0.014, 0.34), warm, MOST.desk + 4),
     sparks = new THREE.InstancedMesh(white(block(0.1, 0.1, 0.1)), lamp("#fff2b8", 2.4), SPARKS);
-  const moving = [folders, sheets, frames, pins, calls, balls, sparks];
+  const moving = [folders, sheets, frames, pins, calls, balls, glows, sparks];
   for (const mesh of moving) {
     mesh.frustumCulled = false;
     mesh.castShadow = false;
@@ -96,7 +102,7 @@ export function papers(colour) {
   }
   for (const mesh of [folders, sheets]) mesh.setColorAt(0, own);
   for (const [mesh, tone] of [[pins, PIN], [balls, CRUMPLED]]) mesh.setColorAt(0, tone);
-  all.add(frame, bulb, glow, ...moving);
+  all.add(frame, bulb, sign, ...moving);
 
   /** Every paper by its id: its state and place, whether it is there yet, and where it lay before somebody took it. */
   const papers = new Map();
@@ -120,17 +126,23 @@ export function papers(colour) {
       }
     const waits = [...papers.values()].some((one) => one.area === "desk");
     tint(light, waits ? AMBER : "#fff0c8", waits ? 2.1 + Math.sin(t * 2.4) * 0.5 : 0.7);
-    tint(warm, AMBER, 0.9 + Math.sin(t * 2.4) * 0.4);
-    glow.visible = waits;
+    tint(warm, AMBER, 1.5 + Math.sin(t * 2.4) * 0.5);
+    sign.visible = waits;
+    sign.position.set(TRAY[0], TRAY[1] + 0.95 + Math.min(inside("desk").length, MOST.desk) * 0.06 + Math.sin(t * 3) * 0.1, TRAY[2]);
+    sign.rotation.set(0, t * 1.6, Math.PI / 4, "YXZ");
     tint(call, AMBER, Math.sin(t * 5) > 0 ? 2.6 : 0.6);
     const lively = [...papers.values()].some((one) => one.shown && t - one.born < 0.9);
     if (!dirty && !lively) return;
     dirty = lively;
-    const n = { folders: 0, sheets: 0, frames: 0, pins: 0, calls: 0, balls: 0, sparks: 0 };
-    const draw = (area, at, one, age) => {
+    const n = { folders: 0, sheets: 0, frames: 0, pins: 0, calls: 0, balls: 0, glows: 0, sparks: 0 };
+    /** `here` is false for a paper that is drawn where it lay until somebody takes it. */
+    const draw = (area, at, one, age, here = true) => {
       const [x, y, z] = at,
         size = age < 0.35 ? 1 + Math.sin((age / 0.35) * Math.PI) * 0.4 : 1;
-      if (area === "desk") folders.setMatrixAt(n.folders++, set(x, y, z, size, Math.sin(one.order * 1.3) * 0.08));
+      if (area === "desk") {
+        folders.setMatrixAt(n.folders++, set(x, y, z, size, Math.sin(one.order * 1.3) * 0.08));
+        if (here) glows.setMatrixAt(n.glows++, set(x + 0.01, y + 0.03, z + 0.01, size, Math.sin(one.order * 1.3) * 0.08));
+      }
       else if (area === "bin") balls.setMatrixAt(n.balls++, set(x, y, z, size, one.order));
       else {
         sheets.setMatrixAt(n.sheets++, set(x, y, z, size));
@@ -148,9 +160,9 @@ export function papers(colour) {
     for (const area of ["desk", "board", "bin"])
       inside(area).forEach((one, i) => {
         if (one.shown && i < MOST[area]) draw(area, lies(area, i), one, t - one.born);
-        else if (!one.shown && one.from) draw(one.from.area, one.from.at, one, 9);
+        else if (!one.shown && one.from) draw(one.from.area, one.from.at, one, 9, false);
       });
-    for (const [mesh, key] of [[folders, "folders"], [sheets, "sheets"], [frames, "frames"], [pins, "pins"], [calls, "calls"], [balls, "balls"], [sparks, "sparks"]]) {
+    for (const [mesh, key] of [[folders, "folders"], [sheets, "sheets"], [frames, "frames"], [pins, "pins"], [calls, "calls"], [balls, "balls"], [glows, "glows"], [sparks, "sparks"]]) {
       mesh.count = n[key];
       mesh.instanceMatrix.needsUpdate = true;
     }
