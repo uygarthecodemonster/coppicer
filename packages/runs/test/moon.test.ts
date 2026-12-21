@@ -6,6 +6,8 @@ import { days } from "../ui/moon/days.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { THREE } from "../ui/moon/kit.js";
 // @ts-expect-error The page's own files are plain JavaScript.
+import { papers } from "../ui/moon/papers.js";
+// @ts-expect-error The page's own files are plain JavaScript.
 import { SLOTS, rack } from "../ui/moon/rack.js";
 // @ts-expect-error The page's own files are plain JavaScript.
 import { FEET, GATE, TOP, UNDER, WIDTH, aboard, wayTo } from "../ui/moon/ship.js";
@@ -182,6 +184,34 @@ describe("the ship", () => {
     expect(store.waiting()).toBe(3);
     store.fill(Array.from({ length: SLOTS + 4 }, (_, i) => ({ id: `f${i}`, state: "ready" })));
     expect([store.waiting(), store.expect({ id: "x", state: "ready" }, 0)]).toEqual([SLOTS, null]);
+  });
+
+  it("has a desk where what waits lies in a pile, and a paper is carried to the board or the bin when its state moves it", () => {
+    const store = papers("#4a9bff");
+    store.fill([{ id: "a", state: "next" }, { id: "b", state: "out" }]);
+    expect([store.waiting(), store.has("b"), store.ids()]).toEqual([1, true, ["a", "b"]]);
+    // Somebody answered: it stays on the board, with its light.
+    expect(store.put({ id: "b", state: "held" }, 5)).toBeNull();
+    // Sent: it is taken from the pile to the board, and somebody has to go to both places.
+    const sent = store.put({ id: "a", state: "out" }, 10);
+    expect([sent.from, sent.to].map((place: number[]) => place.length)).toEqual([2, 2]);
+    expect(sent.from).not.toEqual(sent.to);
+    expect(store.waiting()).toBe(0);
+    store.grab("a");
+    store.land("a", 11);
+    // A new one comes from where it was made, so it has nowhere to be taken from.
+    const fresh = store.put({ id: "c", state: "ready" }, 12);
+    expect([fresh.from, store.waiting()]).toEqual([null, 1]);
+    store.lift("c");
+    expect([store.has("c"), store.waiting()]).toEqual([false, 0]);
+    // Nobody brought that one to the bin. After a while it is simply there.
+    expect(store.put({ id: "d", state: "away" }, 20)?.to).toHaveLength(2);
+    store.moves(400);
+    expect(store.put({ id: "d", state: "away" }, 401)).toBeNull();
+    // More than the board has room for are there without being carried.
+    store.fill(Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, state: "out" })));
+    expect(store.put({ id: "x", state: "done" }, 0)).toBeNull();
+    expect(store.has("x")).toBe(true);
   });
 
   it("turns and grows with everything in it", () => {

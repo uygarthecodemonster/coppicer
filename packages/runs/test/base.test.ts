@@ -270,3 +270,29 @@ describe("a thing from a shelf", () => {
     expect(text(filmDialog("post", { ...one, moves: false }))).not.toContain("Change the time");
   });
 });
+
+describe("a desk of papers", () => {
+  const paper = (id: string, state: string, more: object = {}) => ({ id, title: `Fix ${id}`, state, note: `About ${id}`, at: "2026-12-21T00:25:00Z", due: null, moves: false, points: [{ name: "tests still pass", value: 16077 }], picture: false, film: false, page: false, aside: false, links: [], ...more });
+  const items = [paper("f1", "next", { page: true, aside: true, links: [{ name: "Issue", url: "https://example.org/1" }] }), paper("f2", "held", { page: true }), paper("f3", "out"), paper("f4", "done"), paper("f5", "away")];
+
+  it("shows first what waits for the operator, with its report and a way to put it aside, then what was sent, accepted and let go", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ items }) }));
+    const { readKept } = await import("../ui/kept.js");
+    await readKept("solver");
+    const solver = line("solver", { shelf: true, keeps: "papers", fills: "solver" });
+    const room = dome("shelf", "solver", { home: home({ workflows: [solver] }) });
+    expect(room).toContain("Your desk");
+    expect(room).toContain('href="/w/solver/shelf"');
+    expect(room).toMatch(/>Desk</);
+    const order = ["On your desk", "Fix f2", "Fix f1", "Sent", "Fix f3", "Accepted", "Fix f4", "Let go", "Fix f5"].map((one) => room.indexOf(one));
+    expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
+    expect(room).toMatch(/data-do="open-page"\s+data-workflow="solver"\s+data-item="f1"/);
+    expect(room).toMatch(/data-do="ask-aside"\s+data-workflow="solver"\s+data-item="f1"/);
+    expect(room.match(/data-do="ask-aside"/g)).toHaveLength(1);
+    expect(room).toContain("16,077");
+    expect(room).toContain("Your turn: somebody answered");
+    // Two wait for the operator: one on the desk and one that somebody answered.
+    expect(room).toMatch(/<u class="y">2<\/u><em>wait for you<\/em>/);
+    vi.unstubAllGlobals();
+  });
+});

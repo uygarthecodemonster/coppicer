@@ -108,6 +108,18 @@ body.moon :is(.side > header h2, .sheet h1, .teams h1) { font-size: calc(var(--p
 .kept .move input { font: inherit; font-size: 14px; color-scheme: dark; }
 .kept .move output { flex-basis: 100%; font-size: 13px; line-height: 1.4; }
 .kept .foot { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+/* A paper on a desk: a folder instead of a picture, amber while it needs the operator, gold once it is accepted. */
+.kept > li.paper { grid-template-columns: 46px 1fr; }
+.kept .folder { position: relative; display: block; width: 46px; height: 34px; margin-top: 10px; border-radius: 1px 3px 3px; background: #e3c27a; box-shadow: inset 0 -7px 0 #c9a55c; }
+.kept .folder::before { position: absolute; top: -6px; left: 3px; width: 18px; height: 6px; border-radius: 2px 2px 0 0; background: #c9a55c; content: ""; }
+.kept .folder[data-state="done"] { outline: 3px solid #f0b945; outline-offset: 3px; }
+.kept .folder[data-state="away"] { filter: grayscale(1) brightness(0.65); }
+.kept > li.paper:is(.next, .ready, .held) { border-left-color: var(--warm); }
+.kept > li.paper:is(.next, .ready, .held) .state { color: var(--warm); }
+.kept > li.paper.out { border-left-color: var(--live); opacity: 1; }
+.kept > li.paper.done { border-left-color: #f0b945; }
+.kept > li.paper.done .state { color: #f0b945; }
+.kept .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 .shut { position: fixed; z-index: 3; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--text-2); font-size: 20px; }
 .shut[hidden] { display: none; }
 body.moon.silent #moon { opacity: 0.3; }

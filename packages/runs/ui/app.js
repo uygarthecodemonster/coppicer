@@ -388,6 +388,18 @@ const actions = {
     const one = keptOf(workflow)?.find(({ id }) => id === item);
     if (one) openDialog(filmDialog(workflow, one));
   },
+  /** The page of a paper opens in the browser of this computer, from its own file, where it keeps what is written in it. */
+  async "open-page"({ workflow, item }) {
+    const { said } = await call(`workflows/${workflow}/shelf/${item}/open`, {});
+    tell(said);
+  },
+  "ask-aside": ({ workflow, item, title }) => openDialog(sheets.sureDialog({ text: `Take ${title} off your desk?`, label: "Take it off", action: "aside", data: { workflow, item } })),
+  async aside({ workflow, item }) {
+    dialog.close();
+    const { said } = await call(`workflows/${workflow}/shelf/${item}/aside`, {});
+    await readKept(workflow);
+    tell(said);
+  },
   pause: ({ run }) => control(run, "pause"),
   resume: ({ run }) => control(run, "resume"),
   stop({ run }) {

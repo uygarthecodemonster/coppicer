@@ -12,6 +12,8 @@ let now = null;
 export const keptOf = (workflow) => known.get(workflow)?.items ?? null;
 /** How many wait there to go out, if that is known. */
 export const waitingOf = (workflow) => keptOf(workflow)?.filter(({ state }) => state === "ready" || state === "next").length;
+/** How many need the operator: what waits for them, and what is held up until they answer. */
+export const callsOf = (workflow) => keptOf(workflow)?.filter(({ state }) => state === "ready" || state === "next" || state === "held").length;
 /** Calls `listener(workflow)` after a shelf was read. Gives back how to stop that. */
 export function listen(listener) {
   heard.add(listener);

@@ -5,7 +5,7 @@ import { html } from "./html.js";
 import { keptOf } from "./kept.js";
 import { coloursOf, nextOf, stateOf, villagesOf } from "./moon/teams.js";
 import { button, isOpen, running } from "./parts.js";
-import { file, item } from "./shelf.js";
+import { file, item, paper } from "./shelf.js";
 import { ago, clock, count, needPath, runState, short, when } from "./words.js";
 
 /** The decks of the ship and the floors of a dome: the part of the address, the name, and what the deck looks like. */
@@ -155,7 +155,7 @@ function village({ home, colours, look, project }) {
   <section class="screen rows long" data-fur="screen"><h2>Its workflows <span class="m">press one to go inside</span></h2>
     <p class="row caps"><i></i><span>Workflow</span><span>Now</span><span class="ran">Its last runs</span><span class="own">What it is for</span></p>
     ${one.workflows.map((line) => row({ key: line.id, href: `/w/${line.id}/now`, colour: colours.get(line.id), name: line.name, tone: inWords(line)[0], sub: inWords(line)[1], runs: line.history, own: html`<span class="own m">${cut(line.about, 64)}</span>` }))}</section>
-  ${holder && html`<div class="racks one">${rack(holder, colours.get(holder.id), look.rack?.[holder.id] ?? 0)}</div>`}
+  ${holder && html`<div class="racks one">${holder.keeps === "papers" ? desk(holder, colours.get(holder.id)) : rack(holder, colours.get(holder.id), look.rack?.[holder.id] ?? 0)}</div>`}
   ${crowd(one.workflows.slice(0, 5).map(({ id, run }) => [colours.get(id), run && isOpen(run) ? "work" : "stand", 0, 0]), true)}`;
 }
 
@@ -185,6 +185,24 @@ function rack(line, colour, from) {
       <i data-bit data-state="${one.state}" data-picture="${one.picture ? file(line.id, one.id, "picture") : ""}">${one.picture && html`<img src="${file(line.id, one.id, "picture")}" alt="" loading="lazy">`}</i>${caption(one)}</button>`)}
       ${[0, 1, 2].map((n) => html`<span class="film free" data-key="free ${n}"><i data-bit data-state="free"></i><span class="m">a free place</span></span>`)}</div>
     <p class="turn">${at > 0 && plate("rack", "‹ Before", { workflow: line.id, by: -3 })}${sorted.length - at > 4 && plate("rack", "More ›", { workflow: line.id, by: 3 })}<span class="m">${count(items.length, "thing")} on this shelf, ${count(items.filter(({ state }) => state === "ready" || state === "next").length, "waits", "wait")} to go out</span></p></section>`;
+}
+
+/** The desk of a workflow whose work ends as papers: first what waits for the operator, then what was sent, accepted and let go. */
+function desk(line, colour) {
+  const items = keptOf(line.id);
+  const sign = html`<h2 class="sign" data-c="${colour}">Your desk</h2>`;
+  if (!items) return html`<section class="desk" data-key="${line.id}">${sign}<p class="m">Looks at the desk.</p></section>`;
+  const by = (...states) => items.filter(({ state }) => states.includes(state));
+  const [waits, sent, done, away] = [by("next", "ready"), by("held", "out"), by("done"), by("away")];
+  const tiles = [[waits.length + by("held").length, "wait for you", "y"], [sent.length, "sent", "w"], [done.length, "accepted", "g"], [away.length, "let go", "m"]];
+  const part = (key, title, list, empty) => html`<section class="screen papers" data-key="${key}" data-fur="screen"><h2>${title}</h2>
+    ${list.length ? html`<ul class="kept">${list.map((one) => paper(line.id, one))}</ul>` : html`<p class="m">${empty}</p>`}</section>`;
+  return html`<section class="desk" data-key="${line.id}">${sign}
+    <div class="tiles">${tiles.map(([value, name, tone]) => html`<div class="tile" data-key="${name}" data-fur="board"><u class="${value ? tone : "m"}">${value}</u><em>${name}</em></div>`)}</div>
+    ${part("waits", "On your desk", [...by("held"), ...waits], "Nothing waits for you. New ones come at night.")}
+    ${part("sent", "Sent", by("out"), "Nothing is out yet. What you send hangs here until it is accepted.")}
+    ${done.length > 0 && part("done", "Accepted", done, "")}
+    ${away.length > 0 && part("away", "Let go", away, "")}</section>`;
 }
 
 function gate(lines, colours) {
@@ -270,6 +288,7 @@ const runsRoom = ({ line, numbers, colours }) => {
 function shelfRoom({ home, line, colours, look }) {
   const holder = home.workflows.find(({ id }) => id === line.fills);
   if (!holder) return html`<section class="screen" data-fur="screen"><h2>Shelf</h2><p>${line.name} keeps nothing on a shelf.</p></section>${crowd([[colours.get(line.id), "stand", 0, 0]])}`;
+  if (holder.keeps === "papers") return html`<div class="racks one">${desk(holder, colours.get(holder.id))}</div>${crowd([[colours.get(line.id), "look", 0, 0]])}`;
   return html`<div class="racks one">${rack(holder, colours.get(holder.id), look.rack?.[holder.id] ?? 0)}
     ${holder.id !== line.id && html`<p class="plate d">What ${line.name} makes stands on the shelf of ${holder.name}.</p>`}</div>${gate([holder], colours)}${crowd([[colours.get(line.id), "walk", 0, 2]])}`;
 }
@@ -381,7 +400,11 @@ export function projectRoom(project, data) {
 export function domeRoom(id, workflow, data) {
   const colours = coloursOf(data.home.workflows);
   const line = data.home.workflows.find((one) => one.id === workflow);
-  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], ...(line.project ? [[line.project.toUpperCase(), `/p/${encodeURIComponent(line.project)}`]] : []), [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[TITLES[id].toUpperCase()]])], decks: DOME, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow) },
+  // A shelf of papers is a desk.
+  const papers = line.keeps === "papers";
+  const decks = papers ? DOME.map((deck) => (deck[0] === "shelf" ? ["shelf", "Desk", "shelves"] : deck)) : DOME;
+  const title = papers && id === "shelf" ? "Desk" : TITLES[id];
+  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], ...(line.project ? [[line.project.toUpperCase(), `/p/${encodeURIComponent(line.project)}`]] : []), [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[title.toUpperCase()]])], decks, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow) },
     FLOORS[id]({ ...data, line, colours, colour: colours.get(workflow) }));
 }
 

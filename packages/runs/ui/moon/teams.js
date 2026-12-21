@@ -126,7 +126,7 @@ export function teamsOf(home, view, { show = "all", kept = [] } = {}) {
     const last = workflow.run && !isOpen(workflow.run) && workflow.run.state !== "done" ? { failed: "Ended without a result", stopped: "Stopped" }[workflow.run.state] : null;
     return {
       id: workflow.id, name: workflow.name, colour: tint.get(workflow.id), project: workflow.project || null, steps, path, home: path ?? `/w/${workflow.id}`, workflow: workflow.id,
-      run: run ?? workflow.run, awake: awake(run ?? workflow.run), tools: ["console", "telescope", "workshop", ...(workflow.shelf ? ["shelf"] : [])], stores: workflow.fills ?? null, ...lineOf(steps, run ?? workflow.run, last ?? nextLine(workflow, name)),
+      run: run ?? workflow.run, awake: awake(run ?? workflow.run), tools: ["console", "telescope", "workshop", ...(workflow.shelf ? ["shelf"] : [])], keeps: workflow.keeps ?? "films", stores: workflow.fills ?? null, ...lineOf(steps, run ?? workflow.run, last ?? nextLine(workflow, name)),
     };
   });
   if (show === "own") return own;

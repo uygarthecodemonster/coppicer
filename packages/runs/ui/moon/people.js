@@ -95,6 +95,12 @@ const PARTS = {
       .add(tube(0.36, 0.36, 0.16, 14), "own", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] })
       .add(tube(0.3, 0.3, 0.19, 14), "#f5e2b8", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] })
       .add(tube(0.11, 0.11, 0.22, 10), "#3a3d4a", [0, 0.2, 0], { turned: [Math.PI / 2, 0, 0] }),
+  /** A folder with papers in it, with a tab in the colour of the colony that made it. */
+  folder: (kit) =>
+    kit
+      .add(block(0.56, 0.07, 0.42), "#e3c27a", [0, 0.16, 0])
+      .add(block(0.5, 0.02, 0.36), "#fff6e2", [0.01, 0.2, 0.01])
+      .add(block(0.22, 0.07, 0.09), "own", [-0.15, 0.16, -0.24]),
   signal: (kit) => kit.add(block(0.2, 0.5, 0.2), "own", [0, 0.24, 0], { lit: 1.5 }).add(block(0.2, 0.18, 0.2), "own", [0, -0.22, 0], { lit: 1.5 }),
   sleep: (kit) =>
     kit
@@ -178,6 +184,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
   const hands = code ? [0, 0.5, 0.44] : [0, 0.42, 0.62],
     carried = slot("crate", body, hands),
     can = slot("film", body, hands, reel),
+    paper = slot("folder", body, hands, reel),
     sleep = slot("sleep", group),
     signal = slot("signal", group, [0, 2.4, 0], alarm),
     sparks = [0, 1, 2].map(() => slot("spark", group));
@@ -196,7 +203,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
     paint: (tone) => reel.set(tone),
     /**
      * `u` is how far the act is (0 to 1), for the ones that have a beginning and an end. `gait` is how far they walked, so that
-     * the legs move with the ground. `holds` is what is in their hands: "crate", "film" or nothing.
+     * the legs move with the ground. `holds` is what is in their hands: "crate", "film", "folder" or nothing.
      */
     pose(act, t, { x, y, z, face, carries = false, film = false, holds = carries ? (film ? "film" : "crate") : null, takes = holds ?? (film ? "film" : "crate"), lift = 0, pace = 1, gait, u = 0 }, smooth = true) {
       const at = t + seed * 2.3;
@@ -210,6 +217,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
       legs.forEach((leg) => leg.rotation.set(0, 0, 0));
       carried.visible = holds === "crate";
       can.visible = holds === "film";
+      paper.visible = holds === "folder";
       sleep.visible = act === "sleep";
       signal.visible = act === "ask" || act === "wrong";
       for (const one of sparks) one.visible = act === "work";
@@ -303,7 +311,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
         // A film goes up and into its place. A crate goes down in front of whoever gets it.
         const out = soft(u / 0.6),
           back = soft((u - 0.6) / 0.4),
-          to = takes === "film" ? AHEAD : LOW;
+          to = takes === "film" || takes === "folder" ? AHEAD : LOW;
         [hx, hy, hz] = [mix(hx, to[0], out), mix(hy, to[1], out), mix(hz, to[2], out)];
         if (takes === "film") {
           const arm = mix(-2.85, -2.1, out) * (1 - back);
@@ -344,6 +352,7 @@ export function settler({ code, colour, seed, size = 1.22 }) {
           one.scale.setScalar(0.6 + 0.35 * Math.sin(at * 9 + i));
         });
       carried.position.set(hx, hy, hz);
+      paper.position.set(hx, hy, hz);
       can.position.set(hx, hy, hz);
       can.rotation.y = holds === "film" && act === "walk" ? Math.sin(at * 3) * 0.25 : 0;
       if (lift) body.position.y += lift;

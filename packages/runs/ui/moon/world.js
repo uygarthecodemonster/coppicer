@@ -7,6 +7,7 @@ import { ground, heightOf, rocks, sky } from "./land.js";
 import { Crew, settler } from "./people.js";
 import { pixels } from "./pixels.js";
 import { PLACES } from "./places.js";
+import { papers } from "./papers.js";
 import { rack } from "./rack.js";
 import { FEET, GATE, TOP, UNDER, WIDTH, shuttle } from "./ship.js";
 
@@ -113,7 +114,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     // The shelf stays the same one when the camp is built again, with everything that stands on it.
     // Its films have the colour of the colony that makes them.
     const maker = plans.find(({ team }) => team.stores === one.team.id && team.id !== one.team.id) ?? one;
-    const thing = what === "shelf" ? (one.store ??= rack(maker.team.colour)) : PLACES[what].build();
+    const thing = what === "shelf" ? (one.store ??= (one.team.keeps === "papers" ? papers : rack)(maker.team.colour)) : PLACES[what].build();
     const [x, z] = one.at(u * one.r, one.r * (1.12 - u * u * 0.35) + 0.9 + out);
     const a = one.turn + by;
     thing.group.position.set(x, 0, z);
@@ -233,6 +234,7 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
     const part = parts.get(id);
     const store = part?.plan.store;
     if (!store) return;
+    if (store.papers) return file(part, films);
     const { plan: camp } = part;
     const waits = films.filter(({ state }) => state !== "out");
     const known = camp.films;
@@ -266,6 +268,34 @@ export function world(host, { teams, things: wanted, eye: start, calm = false, p
         store.lift(film.id);
         store.launch(t);
       }
+    }
+    for (const gone of store.ids()) if (!camp.films.has(gone)) store.lift(gone);
+  }
+
+  /**
+   * The papers on the desk of a colony, with the states of a shelf. A new one is carried to the desk from the dome where it
+   * was made, and one whose state moves it is taken from where it lies to the board or the bin.
+   */
+  function file({ plan: camp }, list) {
+    const store = camp.store;
+    const known = camp.films;
+    camp.films = new Map(list.map((one) => [one.id, one.state]));
+    fresh = true;
+    if (!known || calm) {
+      store.fill(list);
+      return;
+    }
+    const own = people.filter((one) => one.team.id === camp.team.id);
+    for (const paper of list) {
+      const way = store.put(paper, t);
+      if (!way) continue;
+      const one = freeOf(own);
+      if (!one) store.land(paper.id, t);
+      else
+        living.haul(one, {
+          from: way.from ? camp.beside(way.from) : [...one.camp.door, undefined], to: camp.beside(way.to), kind: "folder", colour: store.colour, after: way.from ? "look" : "cheer",
+          grab: way.from ? () => store.grab(paper.id) : null, drop: () => store.land(paper.id, t),
+        });
     }
     for (const gone of store.ids()) if (!camp.films.has(gone)) store.lift(gone);
   }

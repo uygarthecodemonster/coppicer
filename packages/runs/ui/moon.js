@@ -1,6 +1,6 @@
 // Coppicer as a place: a camp on the Moon for every workflow, with everybody who works there. The page stays the same one as
 // with the flat map. Here it is only shown differently: its panels float in space, and things on the Moon press its buttons.
-import { keptOf, listen, waitingOf, watchKept } from "./kept.js";
+import { callsOf, keptOf, listen, waitingOf, watchKept } from "./kept.js";
 import { inside, planOf } from "./moon/inside.js";
 import { names } from "./moon/names.js";
 import { teamsOf, thingsOf, villagesOf } from "./moon/teams.js";
@@ -64,7 +64,7 @@ export function moon(page, { act, go, tell, flat }) {
   const lineOf = (team) => home.workflows.find(({ id }) => id === team.workflow);
 
   /** Every film on a shelf is a can on the Moon: what waits is in front. */
-  const ORDER = ["next", "ready", "held", "away", "out"];
+  const ORDER = ["next", "ready", "held", "away", "out", "done"];
   const putShelf = (workflow) => {
     const [team, items] = [teams.find((one) => one.workflow === workflow), keptOf(workflow)];
     if (team && items && made) made.shelve(team.id, items.map(({ id, state }) => ({ id, state })).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)));
@@ -158,8 +158,15 @@ export function moon(page, { act, go, tell, flat }) {
 
   // ---- what is written where, for every picture
 
+  /** While papers wait on the desk of a colony that rests, its name says so, in the colour of what needs the operator. */
+  function deskOf(team) {
+    const calls = team.keeps === "papers" && !team.tone ? callsOf(team.workflow) : 0;
+    return calls ? { sub: `${calls} ${calls === 1 ? "waits" : "wait"} on your desk`, tone: "ask" } : { sub: team.sub, tone: team.tone };
+  }
+
   function nameOfTeam(team, x, y, { far, lit, shown, ring }) {
-    const item = { key: team.id, kind: "team", text: far && team.project ? team.project : team.name, sub: team.sub, colour: team.colour, tone: team.tone || (team.awake ? "" : "idle"), live: team.tone === "live", awake: team.awake, thing: { team: team.id }, x, y, lit, ring };
+    const { sub, tone } = deskOf(team);
+    const item = { key: team.id, kind: "team", text: far && team.project ? team.project : team.name, sub, colour: team.colour, tone: tone || (team.awake ? "" : "idle"), live: tone === "live", awake: team.awake, thing: { team: team.id }, x, y, lit, ring };
     if (!far) return team.id === at.camp ? { ...item, pinned: [28, 24] } : lit && shown ? { ...item, pinned: [x + 14, y - 60] } : null;
     return item;
   }
@@ -171,7 +178,8 @@ export function moon(page, { act, go, tell, flat }) {
   }
 
   /** Which tools of a camp can be used now, with the word for it. */
-  function wordFor(tool, { run, path, workflow }) {
+  function wordFor(tool, { run, path, workflow, keeps }) {
+    if (tool === "shelf" && keeps === "papers") return callsOf(workflow) ? `Your desk · ${callsOf(workflow)}` : "Your desk";
     if (tool === "shelf" && waitingOf(workflow) !== undefined) return `Shelf · ${waitingOf(workflow)}`;
     const busy = run && isOpen(run);
     const rests = busy && ["paused", "pausing"].includes(run.state);
@@ -214,7 +222,8 @@ export function moon(page, { act, go, tell, flat }) {
         if (!far && !close && shown && inside && place.team === at.camp) items.push({ key: `${place.team}:hub`, kind: "tool", text: team.workflow ? "Hub" : "Everyone", colour: team.colour, thing, x, y, lit, rank: 1 });
       } else if (place.tool) {
         const word = wordFor(place.tool, team);
-        if (!close && shown && inside && place.team === at.camp && word) items.push({ key: `${place.team}:${place.tool}`, kind: "tool", text: word, colour: "#9fc4ff", thing, x, y, lit, rank: 2 });
+        const calls = place.tool === "shelf" && team.keeps === "papers" && callsOf(team.workflow) > 0;
+        if (!close && shown && inside && place.team === at.camp && word) items.push({ key: `${place.team}:${place.tool}`, kind: "tool", text: word, colour: calls ? "#ffb13d" : "#9fc4ff", thing, x, y, lit, rank: calls ? 1 : 2 });
       } else if (place.step) {
         if (place.held && panel) link = linkTo(team.colour, x, y);
         else if (shown && inside && !close && (lit || (!far && place.team === at.camp))) items.push(nameOfPerson(team, place, lit));
