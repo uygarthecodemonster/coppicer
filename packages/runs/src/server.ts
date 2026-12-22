@@ -58,6 +58,11 @@ const text = (body: Body, key: string): string => {
   if (typeof value !== "string") throw new HttpError(400, `"${key}" is missing.`);
   return value;
 };
+const texts = (body: Body, key: string): string[] => {
+  const value = body[key] ?? [];
+  if (!Array.isArray(value) || value.some((one) => typeof one !== "string")) throw new HttpError(400, `"${key}" is no list of words.`);
+  return value as string[];
+};
 const optional = (body: Body, key: string): string | null => (typeof body[key] === "string" ? body[key] : null);
 
 export function makeListener({ store, engine, door, folder, files, claude = null, quit, show = showFile, now = () => new Date() }: ServerOptions): RequestListener {
@@ -188,7 +193,7 @@ export function makeListener({ store, engine, door, folder, files, claude = null
       else if (action === "skip") engine.skip(id, text(body, "step"));
       else if (action === "redo") engine.redo(id, text(body, "step"), optional(body, "note"));
       else if (action === "message") engine.message(id, text(body, "step"), text(body, "text"));
-      else if (action === "answer") engine.answer(id, text(body, "step"), text(body, "key"), text(body, "choice"));
+      else if (action === "answer") engine.answer(id, text(body, "step"), text(body, "key"), text(body, "choice"), texts(body, "picked"));
       else throw new HttpError(400, "Unknown action.");
       return {};
     }

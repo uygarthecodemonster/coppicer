@@ -147,7 +147,7 @@ function flowOfSwarm(lead: WatchedStep, phases: WatchedStep[][]): WatchedStep[] 
 export const pathOf = (session: string, swarm?: string): string => `/c/${session}${swarm ? `/${swarm}` : ""}`;
 
 function frame(id: string, name: string, startedAt: string, path: string, lastSignAt: string): Omit<WatchedRun, "state" | "steps" | "flow" | "watched" | "session" | "about" | "lastAt" | "agents" | "swarms" | "earlier"> {
-  return { id, workflow: id, name, path, trigger: "hand", choice: null, due: null, source: null, why: null, reason: null, startedAt, endedAt: null, lastSignAt, hold: null, answers: {}, backs: [], rounds: {}, handoffs: 0, saved: [] };
+  return { id, workflow: id, name, path, trigger: "hand", choice: null, due: null, source: null, why: null, reason: null, startedAt, endedAt: null, lastSignAt, hold: null, answers: {}, picked: {}, backs: [], rounds: {}, handoffs: 0, saved: [] };
 }
 
 const brief = (session: SessionFact) => ({ id: session.id, name: session.name, project: session.project, path: pathOf(session.id) });

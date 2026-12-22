@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
-import { ACTS, type Act } from "./events.js";
+import { ACTS, type Act, type List, type Thing, type Trigger } from "./events.js";
 
 /** What one step passes to the next. */
 export interface Input {
@@ -22,6 +22,8 @@ export interface StepStart {
   role: string | null;
   attempt: number;
   choice: string | null;
+  /** What started the run. With "hand" the operator is there now. */
+  trigger: Trigger;
   /** The folder for everything this attempt makes. */
   folder: string;
   instructions: string;
@@ -42,7 +44,7 @@ export interface StepStart {
 export type ToStep =
   | StepStart
   | { type: "message"; text: string }
-  | { type: "answer"; key: string; choice: string }
+  | { type: "answer"; key: string; choice: string; picked?: string[] }
   | { type: "pause" }
   | { type: "resume" };
 
@@ -53,7 +55,7 @@ export type FromStep =
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string }
   | { type: "check"; name: string; result: "pass" | "warn" | "fail"; evidence: string | null }
-  | { type: "ask"; key: string; question: string; options: string[] }
+  | ({ type: "ask"; key: string; question: string; options: string[] } & List)
   | { type: "helper"; who: string; title: string; task: string }
   | { type: "helper-done"; who: string; ok: boolean; report: string | null }
   | { type: "output"; title: string; data: unknown }
@@ -66,6 +68,18 @@ export type FromStep =
 
 const short = (value: unknown, max: number): string => (typeof value === "string" ? value.slice(0, max) : "");
 const number = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/** More than this is no list that somebody reads. */
+const MOST_THINGS = 60;
+/** The things of a list, or null when one of them can't be told apart from the others or has no name. */
+function thingsOf(raw: unknown): Thing[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MOST_THINGS) return null;
+  const things = raw.map((one: Record<string, unknown> | null): Thing => ({
+    id: short(one?.id, 80), title: short(one?.title, 80), about: short(one?.about, 160) || null, how: short(one?.how, 30) || null,
+    bytes: number(one?.bytes), part: short(one?.part, 60) || null, picked: one?.picked === true,
+  }));
+  return things.every(({ id, title }) => id && title) && new Set(things.map(({ id }) => id)).size === things.length ? things : null;
+}
 
 function understand(raw: Record<string, unknown>): FromStep | null {
   const who = short(raw.who, 60);
@@ -86,7 +100,10 @@ function understand(raw: Record<string, unknown>): FromStep | null {
     case "ask": {
       const options = Array.isArray(raw.options) ? raw.options.filter((option): option is string => typeof option === "string" && option !== "") : [];
       if (!short(raw.key, 60) || !short(raw.question, 500) || options.length === 0) return null;
-      return { type: "ask", key: short(raw.key, 60), question: short(raw.question, 500), options: options.slice(0, 5).map((option) => option.slice(0, 60)) };
+      const ask = { type: "ask" as const, key: short(raw.key, 60), question: short(raw.question, 500), options: options.slice(0, 5).map((option) => option.slice(0, 60)) };
+      if (raw.pick === undefined) return ask;
+      const pick = thingsOf(raw.pick);
+      return pick && { ...ask, pick, danger: raw.danger === true };
     }
     case "helper":
       return who ? { type: "helper", who, title: short(raw.title, 60) || who, task: short(raw.task, 500) } : null;

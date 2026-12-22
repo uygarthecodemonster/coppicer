@@ -48,8 +48,8 @@ export type EventBody =
   | { type: "reply"; text: string }
   | { type: "file"; name: string; title: string; kind: FileKind }
   | { type: "check"; name: string; result: "pass" | "warn" | "fail"; evidence: string | null }
-  | { type: "ask"; key: string; question: string; options: string[] }
-  | { type: "answer"; key: string; choice: string }
+  | ({ type: "ask"; key: string; question: string; options: string[] } & List)
+  | { type: "answer"; key: string; choice: string; picked?: string[] }
   | { type: "message"; text: string }
   | { type: "control"; action: ControlAction; note: string | null };
 
@@ -83,7 +83,29 @@ export interface OutputView {
   at: string;
 }
 
-export interface AskView {
+/** One thing of a list that the operator picks from. */
+export interface Thing {
+  id: string;
+  title: string;
+  /** Why it is on the list, in one line. */
+  about: string | null;
+  /** What happens with it, in a word or two. */
+  how: string | null;
+  bytes: number | null;
+  /** The heading that it stands under. */
+  part: string | null;
+  /** Whether it is ticked before the operator touched anything. */
+  picked: boolean;
+}
+
+/** A question with a list. The first answer is about the things that are picked, and every other one leaves them all alone. */
+export interface List {
+  pick?: Thing[];
+  /** The first answer can't be taken back, so its button says so with its colour. */
+  danger?: boolean;
+}
+
+export interface AskView extends List {
   key: string;
   question: string;
   options: string[];
@@ -153,6 +175,8 @@ export interface RunView {
   hold: "pausing" | "paused" | null;
   steps: StepView[];
   answers: Record<string, string>;
+  /** What was picked with an answer, by the ids of the things. */
+  picked: Record<string, string[]>;
   /** Every time work was sent back, also when it was repaired since. */
   backs: BackView[];
   /** How often each pair sent work back since the operator last stepped in, as "from>to". */
@@ -219,7 +243,7 @@ export function apply(run: RunView | null, event: RunEvent): RunView | null {
     return {
       id, workflow, name, trigger, choice, due, source, why,
       state: "working", reason: null, startedAt: at, endedAt: null, lastSignAt: at, hold: null,
-      steps: steps.map(blank), answers: {}, backs: [], rounds: {}, handoffs: 0, saved: [],
+      steps: steps.map(blank), answers: {}, picked: {}, backs: [], rounds: {}, handoffs: 0, saved: [],
     };
   }
   if (!run) return null;
@@ -328,10 +352,11 @@ function applyToStep(run: RunView, step: StepView, event: RunEvent): void {
       step.checks = [...step.checks.filter((check) => check.name !== event.name), { name: event.name, result: event.result, evidence: event.evidence }];
       break;
     case "ask":
-      step.ask = { key: event.key, question: event.question, options: event.options, at: event.at };
+      step.ask = { key: event.key, question: event.question, options: event.options, at: event.at, ...(event.pick ? { pick: event.pick, danger: event.danger ?? false } : {}) };
       break;
     case "answer":
       run.answers[event.key] = event.choice;
+      if (event.picked) run.picked[event.key] = event.picked;
       step.ask = null;
       break;
     case "message":

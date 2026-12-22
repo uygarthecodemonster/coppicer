@@ -20,7 +20,7 @@ export async function connect({ onMessage = () => undefined } = {}) {
         resting = null;
         wake();
       } else if (message.type === "message") onMessage(message.text);
-      else if (message.type === "answer") answers.get(message.key)?.(message.choice);
+      else if (message.type === "answer") answers.get(message.key)?.(message);
     })
     .on("close", () => process.exit(0));
 
@@ -34,8 +34,14 @@ export async function connect({ onMessage = () => undefined } = {}) {
     },
     ask: (key, question, options) =>
       new Promise((resolve) => {
-        answers.set(key, resolve);
+        answers.set(key, ({ choice }) => resolve(choice));
         say({ type: "ask", key, question, options });
+      }),
+    /** Asks with a list to pick from. Gives the answer and the ids of what was picked: { choice, picked }. */
+    askList: (key, question, options, pick, { danger = false } = {}) =>
+      new Promise((resolve) => {
+        answers.set(key, ({ choice, picked = [] }) => resolve({ choice, picked }));
+        say({ type: "ask", key, question, options, pick, danger });
       }),
   };
 }

@@ -267,10 +267,13 @@ It may print:
 | `{"type":"file","name":"a.png","title":"The picture"}` | A file it put in `folder`. Pictures, videos, sounds and texts are shown. |
 | `{"type":"check","name":"Short enough","result":"pass"}` | `pass`, `warn` or `fail`, with `evidence` in plain words. A `fail` fails the step. |
 | `{"type":"ask","key":"size","question":"How big?","options":["Small","Big"]}` | Waits for you. The answer comes as `{"type":"answer","key":"size","choice":"Big"}`. |
+| the same with `"pick":[{"id":"a","title":"Old logs","about":"The chat stays","how":"deleted","bytes":5,"part":"Safe","picked":true}]` | A list to pick from, with at most 60 things that each have their own `id`. Only `id` and `title` are needed. The first option is about the things that you picked, and the answer names them: `"picked":["a"]`. Any other option leaves all of them alone. `"danger":true` makes the button of the first one red. The list is in the room of the workflow, and everywhere else there is only a way to it. |
 | `{"type":"reply","text":"Will do"}` | Its reply to your message. |
 | `{"type":"problem","text":"No connection"}` | Why it failed. Follow it with an exit code other than 0. |
 | `{"type":"paused"}` | It stopped because you pressed Pause. A program that can't do this is paused before the next step. |
 | `{"type":"alive"}` | It's still working and has nothing to say. |
+
+The start message says in `trigger` what started the run: `hand`, `schedule`, `workflow` or `lookout`. With `hand` you are there, so a program may ask what it wouldn't ask at night.
 
 Any other output is kept as it is. The step worked if the program ends with exit code 0 and no check failed. Programs in JavaScript can use [`agents/step.mjs`](agents/step.mjs) for the talking.
 

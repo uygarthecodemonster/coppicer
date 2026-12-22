@@ -147,13 +147,17 @@ export class Engine {
     workers.get(step)?.process?.send({ type: "message", text: text.trim() });
   }
 
-  answer(id: string, step: string, key: string, choice: string): void {
+  /** `picked` are the things of the list that the answer is about. Only the first answer to a question with a list is about any. */
+  answer(id: string, step: string, key: string, choice: string, picked: string[] = []): void {
     const { workers } = this.open(id);
     const { ask } = this.step(id, step);
     if (!ask || ask.key !== key) throw new EngineError("This question is no longer open.");
     if (!ask.options.includes(choice)) throw new EngineError("This isn't one of the answers.");
-    this.store.append(id, step, { type: "answer", key, choice });
-    workers.get(step)?.process?.send({ type: "answer", key, choice });
+    const chosen = ask.pick && { picked: choice === ask.options[0] ? [...new Set(picked)] : [] };
+    if (chosen?.picked.some((thing) => !ask.pick?.some((one) => one.id === thing))) throw new EngineError("The list has changed. Look at it again.");
+    if (chosen && choice === ask.options[0] && chosen.picked.length === 0) throw new EngineError("Pick something first.");
+    this.store.append(id, step, { type: "answer", key, choice, ...chosen });
+    workers.get(step)?.process?.send({ type: "answer", key, choice, ...chosen });
   }
 
   /** Picks up the runs that were open when Coppicer closed. */
@@ -390,8 +394,11 @@ export class Engine {
           this.store.append(id, spec.id, line);
           return;
         case "ask": {
-          const known = this.run(id).answers[line.key];
-          if (known !== undefined) worker.process?.send({ type: "answer", key: line.key, choice: known });
+          const { answers, picked } = this.run(id);
+          const known = answers[line.key];
+          // A list that is asked again may have lost some of what was picked, and what is new on it was never agreed to.
+          const still = line.pick && { picked: (picked[line.key] ?? []).filter((thing) => line.pick?.some((one) => one.id === thing)) };
+          if (known !== undefined) worker.process?.send({ type: "answer", key: line.key, choice: known, ...still });
           else this.store.append(id, spec.id, line);
         }
       }
@@ -427,6 +434,7 @@ export class Engine {
       role: spec.role,
       attempt: how.attempt,
       choice: run.choice,
+      trigger: run.trigger,
       folder,
       instructions: spec.instructions,
       settings: Object.fromEntries(workflow.settings.map(({ id: setting, value }) => [setting, value])),

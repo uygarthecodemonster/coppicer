@@ -153,6 +153,34 @@ describe("the operator", () => {
     expect(() => bench.engine.answer(run, "write", "colour", "Blue")).toThrow("already over");
   });
 
+  const LIST = `const pick = (id, more = {}) => ({ id, title: "Thing " + id, about: "Old", how: "deleted", bytes: 5, part: "Safe", ...more });`;
+  const hears = `const { choice, picked } = await hear(); console.log(choice + " " + JSON.stringify(picked));`;
+  it("picks from a list, and only the first answer is about what was picked", async () => {
+    bench.workflow("daily", [{ id: "write", code: `${LIST} for (const key of ["first", "second"]) { say({ type: "ask", key, question: "Which?", options: ["Delete", "Keep"], danger: true, pick: [pick("a", { picked: true }), pick("b")] }); ${hears} }` }]);
+    const run = begin();
+    await bench.state(run, "asking");
+    const [step] = bench.engine.run(run).steps;
+    expect(step?.ask).toMatchObject({ danger: true, pick: [{ id: "a", title: "Thing a", bytes: 5, part: "Safe", picked: true }, { id: "b", picked: false }] });
+    expect(() => bench.engine.answer(run, "write", "first", "Delete", ["a", "c"])).toThrow("The list has changed");
+    expect(() => bench.engine.answer(run, "write", "first", "Delete")).toThrow("Pick something first");
+    bench.engine.answer(run, "write", "first", "Delete", ["b", "b"]);
+    await vi.waitFor(() => expect(bench.engine.run(run).steps[0]?.ask?.key).toBe("second"));
+    bench.engine.answer(run, "write", "second", "Keep", ["a"]);
+    await bench.state(run, "done");
+    expect(says(run, "write")).toEqual([`Delete ["b"]`, "Keep []"]);
+  });
+
+  it("never says yes to what came on a list after the answer", async () => {
+    bench.workflow("daily", [{ id: "write", code: `${LIST} say({ type: "ask", key: "go", question: "Which?", options: ["Delete"], pick: start.attempt === 1 ? [pick("a"), pick("b")] : [pick("b"), pick("new", { picked: true })] }); ${hears}` }]);
+    const run = begin();
+    await bench.state(run, "asking");
+    bench.engine.answer(run, "write", "go", "Delete", ["a", "b"]);
+    await bench.state(run, "done");
+    bench.engine.redo(run, "write", null);
+    await bench.state(run, "done");
+    expect(says(run, "write")).toEqual([`Delete ["a","b"]`, `Delete ["b"]`]);
+  });
+
   it("sends a message that the agent can reply to", async () => {
     bench.workflow("daily", [{ id: "write", code: `say({ type: "activity", text: "Ready" }); const { text } = await hear(); say({ type: "reply", text: "You said " + text });` }]);
     const run = begin();
