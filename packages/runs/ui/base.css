@@ -287,6 +287,7 @@ body:not(.moon) .inside .hall.pick .plate { border-radius: 8px; padding: 8px 14p
 body:not(.moon) .inside .plate.r { border-color: transparent; background: #c93d2b; color: #fff; }
 @media (max-width: 700px) {
   body:not(.moon) .inside:has(.hall.pick) { grid-template: "strip" auto "decks" auto "hall" auto / minmax(0, 1fr); }
+  body:not(.moon) .inside:has(.hall.pick) .decks { display: flex; flex-wrap: wrap; }
   body:not(.moon) .hall.pick .thing { grid-template: "tick name size" auto "tick why why" auto "tick way way" auto / 20px minmax(0, 1fr) auto; white-space: normal; }
   body:not(.moon) .hall.pick .thing .way { text-align: left; }
   body:not(.moon) .hall.pick .thing .tick { grid-area: tick; align-self: start; }
