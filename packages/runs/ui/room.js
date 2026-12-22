@@ -166,6 +166,7 @@ const everything = (view) => html`<div class="parts"><section class="live"><h3>W
 function attention(run, step, past) {
   if (past) return null;
   if (step.ask && run.watched) return html`<div class="attention asking"><h3>${step.ask.question}</h3><p>Answer it in Claude Code. Coppicer only watches this one.</p></div>`;
+  if (step.ask?.pick) return html`<div class="attention asking"><h3>${step.ask.question}</h3><div class="row">${button("go", "Open the list", { kind: "main", hot: "1", path: `/w/${run.workflow}/now` })}</div></div>`;
   if (step.ask) return html`<div class="attention asking"><h3>${step.ask.question}</h3><div class="row">${step.ask.options.map((option, index) => button("answer", option, { kind: "main", hot: String(index + 1), run: run.id, step: step.id, ask: step.ask.key, choice: option }))}</div></div>`;
   if (step.state === "stuck") return html`<div class="attention stuck"><h3>${step.reason}</h3><p>${step.under && step.repaired ? "Its lead already tried to solve it." : "It waits for you."}</p></div>`;
   if (step.state === "consulting") return html`<div class="attention consulting"><h3>Its lead is deciding what to do</h3><p>${step.reason}</p></div>`;

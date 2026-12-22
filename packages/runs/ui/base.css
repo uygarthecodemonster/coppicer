@@ -197,6 +197,28 @@ body:not(.moon) .inside .kept .acts button.main { border-color: transparent; bac
 .inside .value > div { display: flex; gap: 8px; }
 .inside .value .plate { padding: 2px 10px; box-shadow: none; font-size: 0.62em; }
 
+/* A list to pick from takes the whole room: what it is about, the things, and the buttons that decide. */
+.inside .hall.pick { display: flex; flex-direction: column; gap: 20px; align-items: stretch; padding: 62px 56px 120px; }
+.hall.pick .saying h1 { font-size: 2.3em; }
+.hall.pick .screen { flex: 0 1 auto; gap: 0; padding: 12px 24px; }
+.hall.pick h2 { display: flex; flex: none; justify-content: space-between; padding: 8px 6px 7px; }
+.hall.pick .thing + h2 { margin-top: 12px; }
+.hall.pick .thing { display: grid; flex: none; grid-template-columns: 24px minmax(200px, 1.05fr) minmax(0, 1.6fr) 120px 80px; gap: 0 16px; align-items: center; padding: 9px 6px 8px; border-top: 2px solid #ffffff14; white-space: nowrap; }
+.hall.pick .thing > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hall.pick .thing:hover { background: #ffffff12; }
+.hall.pick .thing b { color: #aebbdb; font-weight: 400; font-size: 1.08em; }
+.hall.pick .thing .why { color: #c2cee8; font-size: 0.86em; }
+.hall.pick .thing .way { color: var(--m); font-size: 0.8em; text-align: right; }
+.hall.pick .thing .size { color: #aebbdb; text-align: right; }
+.hall.pick .thing[aria-checked="true"] :is(b, .size) { color: #fff; }
+.hall.pick .tick { width: 22px; height: 22px; border: 3px solid #5a6a94; background: #060a18; }
+.hall.pick .thing[aria-checked="true"] .tick { border-color: var(--g); background: var(--g); box-shadow: inset 0 0 0 3px #060a18; }
+.hall.pick .deal { display: flex; flex: none; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+.hall.pick .deal p { flex: 1 1 auto; }
+.inside .hall.pick .plate { padding: 10px 18px 9px; border-radius: 0; font-size: 1.05em; }
+.inside .plate.r { border-color: #ff8a6a; background: #d5432f; color: #fff; }
+.inside button.plate:disabled { opacity: 0.45; cursor: default; }
+
 /* ---- on the Moon */
 body.moon.indoors #moon { visibility: hidden; }
 body.moon .inside { position: absolute; inset: 0; overflow: hidden; pointer-events: auto; color: #dbe6ff; font: 400 20px/1.2 var(--pixel); }
@@ -223,6 +245,8 @@ dialog .kept.one { grid-template-columns: 1fr; }
   .inside .row { padding: 7px 6px 6px; }
 }
 @media (max-width: 1340px) {
+  .inside .hall.pick { padding: 58px 36px 110px; }
+  .hall.pick .thing { grid-template-columns: 24px minmax(170px, 1fr) minmax(0, 1.4fr) 96px 72px; gap: 0 12px; }
   .strip > b { font-size: 22px; gap: 9px; }
   .strip .chip:nth-of-type(n + 5) { display: none; }
   .hall.now { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -255,4 +279,20 @@ body:not(.moon) .inside .flaps { height: 44px; border: 1px solid var(--line); bo
 body:not(.moon) .inside .lever { width: auto; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 body:not(.moon) .inside .gate .door { width: auto; height: auto; padding: 0; }
 body:not(.moon) .inside .hall:is(.control, .village) { padding: 0; }
+body:not(.moon) .inside .hall.pick { gap: 14px; padding: 0; }
+body:not(.moon) .hall.pick .thing { grid-template-columns: 20px minmax(170px, 1fr) minmax(0, 1.6fr) 110px 72px; border-color: var(--line); }
+body:not(.moon) .hall.pick .tick { width: 18px; height: 18px; border: 2px solid var(--text-2); border-radius: 5px; background: none; }
+body:not(.moon) .hall.pick .thing[aria-checked="true"] .tick { border-color: var(--g); background: var(--g); box-shadow: inset 0 0 0 2px var(--solid); }
+body:not(.moon) .inside .hall.pick .plate { border-radius: 8px; padding: 8px 14px; font-size: 1em; }
+body:not(.moon) .inside .plate.r { border-color: transparent; background: #c93d2b; color: #fff; }
+@media (max-width: 700px) {
+  body:not(.moon) .inside:has(.hall.pick) { grid-template: "strip" auto "decks" auto "hall" auto / minmax(0, 1fr); }
+  body:not(.moon) .hall.pick .thing { grid-template: "tick name size" auto "tick why why" auto "tick way way" auto / 20px minmax(0, 1fr) auto; white-space: normal; }
+  body:not(.moon) .hall.pick .thing .way { text-align: left; }
+  body:not(.moon) .hall.pick .thing .tick { grid-area: tick; align-self: start; }
+  body:not(.moon) .hall.pick .thing b { grid-area: name; }
+  body:not(.moon) .hall.pick .thing .why { grid-area: why; }
+  body:not(.moon) .hall.pick .thing .way { grid-area: way; }
+  body:not(.moon) .hall.pick .thing .size { grid-area: size; }
+}
 body:not(.moon) .inside :is(.call, .tile) { border: 1px solid var(--line); border-radius: 10px; background: var(--solid); }

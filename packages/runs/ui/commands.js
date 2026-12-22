@@ -12,7 +12,7 @@ export function everywhere(home) {
   const needs = home.needs.filter(needPath).flatMap((need) => {
     const question = need.kind === "question" ? need.ask.question : need.kind === "claude" ? need.question : null;
     const open = { group: "Needs you", label: question ?? `${need.title ?? need.name} is stuck`, hint: need.name, sign: question ? "hand" : "octagon-x", data: go(needPath(need)) };
-    const answers = need.kind === "question" ? need.ask.options.map((option) => ({ group: "Needs you", label: `Answer: ${option}`, hint: need.title, sign: "check", data: { do: "answer", run: need.run, step: need.step, ask: need.ask.key, choice: option } })) : [];
+    const answers = need.kind === "question" && !need.ask.pick ? need.ask.options.map((option) => ({ group: "Needs you", label: `Answer: ${option}`, hint: need.title, sign: "check", data: { do: "answer", run: need.run, step: need.step, ask: need.ask.key, choice: option } })) : [];
     return [open, ...answers];
   });
   const workflows = home.workflows.flatMap((workflow) => {

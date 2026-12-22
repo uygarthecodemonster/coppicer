@@ -4,6 +4,7 @@ import { put } from "./html.js";
 import { keptOf, listen, readKept, watchKept } from "./kept.js";
 import { operations } from "./operations.js";
 import { top } from "./parts.js";
+import { listOf, pickedOf, toggled } from "./pick.js";
 import { fileUrl, neverRan, room } from "./room.js";
 import * as sheets from "./sheets.js";
 import { small } from "./small.js";
@@ -21,7 +22,7 @@ const dialog = document.getElementById("dialog");
 const finder = document.getElementById("bar");
 
 /** How the operator looks at things. It isn't part of the address, because it isn't about what is shown. */
-const look = { world: window.localStorage.getItem("world"), show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null, rack: {} };
+const look = { world: window.localStorage.getItem("world"), show: window.localStorage.getItem("show") ?? "all", lens: null, all: false, everyone: false, tab: null, at: null, playing: null, rack: {}, picks: {} };
 /** The window that stays on top, while it is open. */
 let mini = null;
 /** Coppicer as a place on the Moon, while it is shown that way. */
@@ -413,6 +414,15 @@ const actions = {
   },
   "ask-redo": async (data) => openDialog(sheets.onceDialog(await stepOf(data))),
   answer: ({ run, step, ask, choice }) => control(run, "answer", { step, key: ask, choice }),
+  pick({ run, thing }) {
+    const need = listOf(known, run);
+    if (need) look.picks = toggled(look.picks, need, thing);
+  },
+  "answer-picked"({ run, step, ask, choice }) {
+    const need = listOf(known, run);
+    if (!need) throw new Refused(409, "This question is no longer open.");
+    return control(run, "answer", { step, key: ask, choice, picked: pickedOf(look.picks, need) });
+  },
   "put-away": ({ workflow }) => openDialog(sheets.awayDialog(lineOf(workflow))),
   "ask-delete": ({ workflow }) => openDialog(sheets.deleteDialog(lineOf(workflow))),
   async hide({ workflow, on }) {

@@ -272,7 +272,7 @@ export function moon(page, { act, go, tell, flat }) {
 
   /** The buttons of the one on the screen, which stand beside them as things. */
   function offered() {
-    const answers = [...page.querySelectorAll('.attention button[data-do="answer"]')].map((button, i) => ({ button, what: i === 0 ? "yes" : "no", text: button.querySelector("span")?.textContent || button.dataset.choice }));
+    const answers = [...page.querySelectorAll('.attention button:is([data-do="answer"], [data-do="go"])')].map((button, i) => ({ button, what: i === 0 ? "yes" : "no", text: button.querySelector("span")?.textContent || button.dataset.choice }));
     const others = [...page.querySelectorAll(".commands button:not(:disabled)")].filter(({ dataset }) => dataset.do in OFFERS).map((button) => ({ button, what: OFFERS[button.dataset.do][0], text: OFFERS[button.dataset.do][1] }));
     return [...answers.slice(0, 3), ...others].slice(0, 4);
   }

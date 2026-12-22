@@ -247,7 +247,7 @@ The session loads none of your settings, plugins or connected services, and it c
 A step's program talks to Coppicer with one JSON object per line. The first line on its standard input has everything it needs:
 
 ```json
-{"type":"start","mode":"work","run":"…","workflow":"news","step":"check","title":"Checker","role":null,"attempt":1,"choice":null,"folder":"…","instructions":"…","settings":{},"rules":["…"],"notes":["…"],"answers":{},"inputs":{"pick":{"title":"Three stories","data":{},"files":["…"]}},"about":null,"claude":null}
+{"type":"start","mode":"work","run":"…","workflow":"news","step":"check","title":"Checker","role":null,"attempt":1,"choice":null,"trigger":"schedule","folder":"…","instructions":"…","settings":{},"rules":["…"],"notes":["…"],"answers":{},"inputs":{"pick":{"title":"Three stories","data":{},"files":["…"]}},"about":null,"claude":null}
 ```
 
 `folder` is where it puts its files. `inputs` has the results it needs, by the step that made them. `notes` has words for this step: yours, its lead's, and those of a step that sent the work back. Later lines can be `message`, `answer`, `pause` and `resume`.

@@ -82,7 +82,8 @@ export function nextLine({ on, next, after }, name = (id) => id, now = new Date(
 
 /** The page of a run, or of one agent in it. */
 export const addressOf = (run, step) => `${run.path ?? `/r/${run.id}`}${step ? `/${step}` : ""}`;
-export const needPath = (need) => need.path ?? (need.run ? `/r/${need.run}/${need.step ?? ""}` : null);
+/** A list to pick from is in the room of its workflow. Everything else is answered at the one who asks. */
+export const needPath = (need) => need.path ?? (need.kind === "question" && need.ask?.pick ? `/w/${need.workflow}/now` : null) ?? (need.run ? `/r/${need.run}/${need.step ?? ""}` : null);
 
 /** The headline of the first page. */
 export function headline({ needs, workflows, hold, claude }) {
@@ -144,7 +145,7 @@ export function eventLine(event, name = (id) => id) {
     case "ask":
       return `Asks: ${event.question}`;
     case "answer":
-      return `You answered: ${event.choice}`;
+      return `You answered: ${event.choice}${event.picked?.length ? `, ${count(event.picked.length, "thing")} picked` : ""}`;
     case "message":
       return `You: ${event.text}`;
     case "usage":

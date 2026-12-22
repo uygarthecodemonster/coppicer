@@ -4,7 +4,7 @@ import { icon } from "./icons.js";
 import { atWork, button, isOpen, meter, running, smallMap } from "./parts.js";
 import { day } from "./timeline.js";
 import { LOOKS, token } from "./token.js";
-import { ago, clock, count, eventLine, headline, nextLine, runState, short, unitState } from "./words.js";
+import { ago, clock, count, eventLine, headline, needPath, nextLine, runState, short, unitState } from "./words.js";
 
 const startButton = (workflow) => button(workflow.choices.length > 0 ? "choose" : "start", "Start", { sign: "play", kind: "main", workflow: workflow.id });
 
@@ -19,7 +19,7 @@ function need(item, index) {
     case "question":
       return html`<li class="need asking" data-key="${item.run}-${item.step}"><header>${icon("hand")}<b>Asks you</b>${at}</header>
         <h3>${item.ask.question}</h3><p>${item.name}, ${item.title}</p>
-        <div class="row">${item.ask.options.map((option, place) => button("answer", option, { kind: "main", hot: index === 0 ? String(place + 1) : undefined, run: item.run, step: item.step, ask: item.ask.key, choice: option }))}${open()}</div></li>`;
+        <div class="row">${item.ask.pick ? html`<a class="button main" data-nav href="${needPath(item)}">Open the list</a>` : item.ask.options.map((option, place) => button("answer", option, { kind: "main", hot: index === 0 ? String(place + 1) : undefined, run: item.run, step: item.step, ask: item.ask.key, choice: option }))}${open()}</div></li>`;
     case "stuck":
       return html`<li class="need stuck" data-key="${item.run}-${item.step}"><header>${icon("octagon-x")}<b>Stuck</b>${at}</header>
         <h3>${item.reason}</h3><p>${item.name}, ${item.title}</p>

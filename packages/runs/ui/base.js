@@ -5,6 +5,7 @@ import { html } from "./html.js";
 import { keptOf } from "./kept.js";
 import { coloursOf, nextOf, stateOf, villagesOf } from "./moon/teams.js";
 import { button, isOpen, running } from "./parts.js";
+import { listOf, pickRoom } from "./pick.js";
 import { file, item, paper } from "./shelf.js";
 import { ago, clock, count, needPath, runState, short, when } from "./words.js";
 
@@ -57,7 +58,7 @@ const RUNS = [[({ good }) => good, "g"], [({ runs, good }) => runs - good, "o"]]
 const TOKENS = [[({ tokens }) => tokens, "i"]];
 
 /** The room with its bar, its menu and what is in it. */
-function frame({ home, tone, crumbs, decks, here, root, back, lift = "" }, content) {
+function frame({ home, tone, crumbs, decks, here, root, back, lift = "", look = here }, content) {
   const next = nextOf(home);
   const needs = home.needs.length;
   return html`<div class="inside" data-tone="${tone}">
@@ -66,7 +67,7 @@ function frame({ home, tone, crumbs, decks, here, root, back, lift = "" }, conte
     ${home.hold ? html`<a class="chip" href="/base/workshop">Everything <u>waits</u></a>` : next && html`<a class="chip" href="/w/${next.id}/now">Next start <u>${clock(next.next)}</u> ${next.name}</a>`}
     ${needs > 0 ? html`<button type="button" class="chip alarm" data-do="next-need">Needs you <u>${needs}</u></button>` : html`<span class="chip ok">Needs you <u>nothing</u></span>`}</header>
   <nav class="decks" data-fur="decks" aria-label="Rooms">${decks.map(([id, label, look, href]) => html`<a href="${href ?? `${root}/${id}`}" data-bit data-deck="${look ?? id}" data-on="${id === here ? "yes" : "no"}" data-lift="${lift}" ${id === here && html`aria-current="page"`}>${label}</a>`)}</nav>
-  <main class="hall ${here} ${root.startsWith("/w/") ? "dome" : "ship"}">${content}</main></div>`;
+  <main class="hall ${look} ${root.startsWith("/w/") ? "dome" : "ship"}">${content}</main></div>`;
 }
 
 // ---- the base
@@ -85,7 +86,7 @@ function needCard(need) {
   const card = (title, text, action) => html`<div class="call" data-key="${key}" data-fur="board"><h1>${title}</h1><p>${text}</p>${action}</div>`;
   const open = (label) => needPath(need) && html`<a class="plate y" href="${needPath(need)}">${label}</a>`;
   switch (need.kind) {
-    case "question": return card(`${need.name} asks you`, need.ask?.question ?? `${need.title} has a question.`, open("Answer"));
+    case "question": return card(`${need.name} asks you`, need.ask?.question ?? `${need.title} has a question.`, open(need.ask?.pick ? "Open the list" : "Answer"));
     case "claude": return card(`${need.name} asks you`, need.question ?? "Claude Code waits for your answer.", open("Answer"));
     case "stuck": return card(`${need.name} is stuck`, need.reason ?? `${need.title} can't go on by itself.`, open("Look at it"));
     case "unsaved": return card(`${need.name} couldn't save its work`, `The files are on this computer, but they didn't get into git: ${need.reason}`, open("Look at it"));
@@ -408,8 +409,10 @@ export function domeRoom(id, workflow, data) {
   const papers = line.keeps === "papers";
   const decks = papers ? DOME.map((deck) => (deck[0] === "shelf" ? ["shelf", "Desk", "shelves"] : deck)) : DOME;
   const title = papers && id === "shelf" ? "Desk" : TITLES[id];
-  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], ...(line.project ? [[line.project.toUpperCase(), `/p/${encodeURIComponent(line.project)}`]] : []), [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[title.toUpperCase()]])], decks, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow) },
-    FLOORS[id]({ ...data, line, colours, colour: colours.get(workflow) }));
+  // While its run waits with a list, the list is what goes on now.
+  const list = id === "now" && line.run && listOf(data.home, line.run.id);
+  return frame({ home: data.home, tone: "", crumbs: [["THE BASE", "/base"], ...(line.project ? [[line.project.toUpperCase(), `/p/${encodeURIComponent(line.project)}`]] : []), [line.name.toUpperCase(), id === "now" ? null : `/w/${workflow}/now`], ...(id === "now" ? [] : [[title.toUpperCase()]])], decks, here: id, root: `/w/${workflow}`, back: `/w/${workflow}`, lift: colours.get(workflow), look: list ? "pick" : id },
+    list ? pickRoom(list, data.look.picks) : FLOORS[id]({ ...data, line, colours, colour: colours.get(workflow) }));
 }
 
 /** One thing from a shelf, big, with its film to play. */

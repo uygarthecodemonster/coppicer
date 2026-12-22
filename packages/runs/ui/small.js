@@ -11,7 +11,7 @@ function need(item) {
   if (item.kind === "claude") return html`<li class="need asking" data-key="${item.path}"><h3>${item.question}</h3><p>${item.name}. Answer it in Claude Code.</p><div class="row">${button("show", "Look at it", { kind: "main", path: needPath(item) })}</div></li>`;
   if (item.kind !== "question") return html`<li class="need stuck" data-key="${item.run ?? item.folder}-${item.step}"><h3>${item.reason ?? item.message ?? `${item.name} is late`}</h3><p>${item.name}</p>${item.run && html`<div class="row">${button("show", "Open", { kind: "main", path: `/r/${item.run}/${item.step ?? ""}` })}</div>`}</li>`;
   return html`<li class="need asking" data-key="${item.run}-${item.step}"><h3>${item.ask.question}</h3><p>${item.name}, ${item.title}</p>
-    <div class="row">${item.ask.options.map((option) => button("answer", option, { kind: "main", run: item.run, step: item.step, ask: item.ask.key, choice: option }))}</div></li>`;
+    <div class="row">${item.ask.pick ? button("show", "Open the list", { kind: "main", path: needPath(item) }) : item.ask.options.map((option) => button("answer", option, { kind: "main", run: item.run, step: item.step, ask: item.ask.key, choice: option }))}</div></li>`;
 }
 
 export function small(home) {
