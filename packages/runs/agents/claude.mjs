@@ -120,11 +120,18 @@ function onWindows([command, ...args]) {
   return [command, ...args];
 }
 
+/** Why Claude stopped, in words that say what to do. The message about a payment also names an API key, so it is looked for first. */
+function whyOf(reason) {
+  if (/past due|billing/i.test(reason)) return "Claude can't use your subscription, usually because a payment is past due. Look at claude.ai/settings/billing, then do this step again.";
+  if (/authenticat|log ?in|API key/i.test(reason)) return "Claude Code isn't signed in. Run \"claude auth login\" in a terminal, then do this step again.";
+  return `Claude stopped: ${reason}`;
+}
+
 function finish({ mode, claude }, result) {
   say({ type: "usage", tokens: tokensOf(result), model: claude.model });
   if (result.is_error || result.subtype !== "success") {
     const reason = result.result || (result.errors ?? []).join(" ") || result.subtype;
-    say({ type: "problem", text: /authenticat|log ?in|API key/i.test(reason) ? "Claude Code isn't signed in. Run \"claude auth login\" in a terminal, then do this step again." : `Claude stopped: ${reason}` });
+    say({ type: "problem", text: whyOf(reason) });
     return 1;
   }
   const data = result.structured_output ?? result.result;

@@ -65,6 +65,11 @@ describe("a step that is a Claude Code session", () => {
     expect((await bench.state(begin(), "stuck")).steps[0]?.reason).toBe("Claude stopped: You've hit your limit");
   });
 
+  it("says that a payment is missing, although Claude also names an API key", async () => {
+    bench.workflow("daily", [{ ...session, id: "read", tries: 1, instructions: "unpaid" }]);
+    expect((await bench.state(begin(), "stuck")).steps[0]?.reason).toMatch(/a payment is past due. Look at claude.ai/);
+  });
+
   it("can send work back", async () => {
     bench.workflow("daily", [{ id: "write", code: "" }, { ...session, id: "judge", rounds: 1, instructions: "send it back" }]);
     const view = await bench.state(begin(), "stuck");

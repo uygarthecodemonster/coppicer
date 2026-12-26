@@ -16,6 +16,7 @@ createInterface({ input: process.stdin })
     writeFileSync("arguments.json", JSON.stringify(args));
     write({ type: "system", subtype: "init" });
     if (text.includes("A step of your team failed")) return write({ type: "result", subtype: "success", is_error: false, usage: {}, structured_output: { redo: true, note: "Use the other pen" } });
+    if (text.includes("unpaid")) return write({ type: "result", subtype: "success", is_error: true, usage: {}, result: "Claude Code can't use your Claude subscription, usually because a payment is past due. Pay or renew at https://claude.ai/settings/billing, or use an Anthropic API key instead" });
     if (text.includes("limit")) return write({ type: "result", subtype: "error_max_turns", is_error: true, usage: {}, result: "You've hit your limit" });
     answer([{ type: "text", text: "I ask a reader." }]);
     answer([{ type: "tool_use", id: "t1", name: "Task", input: { subagent_type: "reader", description: "Read page 1" } }]);
