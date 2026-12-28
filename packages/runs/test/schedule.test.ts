@@ -146,6 +146,18 @@ describe("what needs the operator", () => {
     expect(needs(at(16, "09:00"))).toEqual([]);
   });
 
+  it("is quiet when the computer slept through the first start of the day and a later one did the work", async () => {
+    bench.store.addChange({ workflow: "daily", step: null, field: "at", value: "01:00, 02:20" });
+    tick(at(16, "00:30"));
+    expect(needs(at(16, "09:00"))).toEqual(["late"]);
+    tick(at(16, "03:09"));
+    expect(bench.store.runs("daily").map((run) => run.due)).toEqual(["2026-12-16 02:20"]);
+    await bench.state(bench.store.runs("daily")[0]?.id ?? "", "done");
+    expect(needs(at(16, "09:00"))).toEqual([]);
+    // What was done on one day says nothing about the next.
+    expect(needs(at(17, "09:00"))).toEqual(["late"]);
+  });
+
   it("shows a workflow file that can't be read", () => {
     const result = overview(bench.store, { workflows, problems: [{ folder: "film", message: "No steps." }] }, at(16, "05:00"));
     expect(result.needs).toEqual([{ kind: "broken", folder: "film", message: "No steps." }]);

@@ -122,9 +122,10 @@ function lateOf(store: Store, workflow: Workflow, now: Date): Need | null {
   if (!due || workflow.doneBy === null || store.note(HOLD)) return null;
   const doneBy = onDay(now, workflow.doneBy);
   if (doneBy <= due || now < doneBy) return null;
-  const run = store.runs(workflow.id).find((candidate) => candidate.due === dayOf(now));
-  if (run && (isOver(run) || needsOf(run).length > 0)) return null;
-  return { kind: "late", run: run?.id ?? null, workflow: workflow.id, name: workflow.name, doneBy: workflow.doneBy, since: doneBy.toISOString() };
+  // Any of today's starts will do: when the computer slept through the first one, only a later one was made up for.
+  const today = store.runs(workflow.id).filter(({ due: start }) => start?.startsWith(dayOf(now)));
+  if (today.some((run) => isOver(run) || needsOf(run).length > 0)) return null;
+  return { kind: "late", run: today[0]?.id ?? null, workflow: workflow.id, name: workflow.name, doneBy: workflow.doneBy, since: doneBy.toISOString() };
 }
 
 const FEED = ["run.started", "run.ended", "output", "back", "helper.started", "helper.ended", "lead.asked", "lead.decided", "ask", "answer", "step.stuck", "message"];
