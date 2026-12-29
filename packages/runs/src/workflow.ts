@@ -56,6 +56,10 @@ export interface Setting {
   options: Choice[];
 }
 
+/** In the order in which a Date counts them. */
+export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
 export interface Workflow {
   id: string;
   name: string;
@@ -66,6 +70,8 @@ export interface Workflow {
   on: boolean;
   /** Local time of day, "07:30", or several, "09:00, 21:00", the earliest first. Null when it only starts by hand. */
   at: string | null;
+  /** The only day of the week on which it starts by itself: "sunday". Null when it starts every day. */
+  weekday: Weekday | null;
   /** The workflow whose result starts this one and is given to its first steps. */
   after: string | null;
   /** How many steps may work at the same time. */
@@ -271,8 +277,9 @@ function parseSetting(value: unknown, index: number): Setting {
 
 export function parseWorkflow(value: unknown, folder: string): Workflow {
   const raw = object(value, "The workflow");
-  only(raw, ["id", "name", "about", "project", "on", "at", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "keeps", "figures", "move", "aside", "lookout", "settings"], "The workflow");
+  only(raw, ["id", "name", "about", "project", "on", "at", "weekday", "after", "slots", "doneBy", "saves", "steps", "choices", "shelf", "keeps", "figures", "move", "aside", "lookout", "settings"], "The workflow");
   if (raw.keeps !== undefined && !KEEPS.includes(raw.keeps as never)) throw new WorkflowError(`"keeps" must be ${KEEPS.map((one) => `"${one}"`).join(" or ")}.`);
+  if (raw.weekday !== undefined && !WEEKDAYS.includes(raw.weekday as never)) throw new WorkflowError('"weekday" must be a day such as "sunday".');
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) throw new WorkflowError("The workflow needs at least one step.");
   const steps: StepSpec[] = [];
   for (const [index, step] of raw.steps.entries()) steps.push(parseStep(step, index, steps.at(-1)?.id ?? null));
@@ -291,6 +298,7 @@ export function parseWorkflow(value: unknown, folder: string): Workflow {
     folder,
     on: flag(raw, "on", "the workflow", true),
     at: parseTimes(raw.at, '"at"'),
+    weekday: (raw.weekday as Weekday | undefined) ?? null,
     after: raw.after ?? null,
     slots: count(raw, "slots", "the workflow", 4, 16),
     doneBy: parseTime(raw.doneBy, '"doneBy"'),

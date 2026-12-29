@@ -168,4 +168,5 @@ export function repairNote(run, step) {
 }
 
 /** "09:00, 21:00" as people say it. */
-export const daily = (at) => `every day at ${at.replace(/, (?=[^,]*$)/, " and ")}`;
+/** `weekday`: the only day on which it starts, or nothing. */
+export const daily = (at, weekday = null) => `every ${weekday ? weekday[0].toUpperCase() + weekday.slice(1) : "day"} at ${at.replace(/, (?=[^,]*$)/, " and ")}`;

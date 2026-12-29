@@ -52,7 +52,7 @@ export const settings = ({ workflow, hidden, changes }, name) => html`<div class
   ${dials(workflow)}
   <section class="plate pair"><div><h2>${workflow.on ? "It's switched on" : "It's switched off"}</h2>
     ${button("set", workflow.on ? "Switch it off" : "Switch it on", { workflow: workflow.id, field: "on", value: JSON.stringify(!workflow.on) })}</div>
-  <div><h2>${workflow.at ? `It starts ${daily(workflow.at)}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
+  <div><h2>${workflow.at ? `It starts ${daily(workflow.at, workflow.weekday)}` : workflow.after ? `It starts when ${name(workflow.after)} is done` : "It only starts by hand"}</h2>
     <div class="row"><form class="row" data-do="time" data-workflow="${workflow.id}">${times(workflow.at)}<button>Save</button></form>
     ${workflow.at && button("set", "No fixed time", { workflow: workflow.id, field: "at", value: "null" })}</div></div></section>
   <section class="plate each"><h2>The team</h2>${workflow.steps.map(

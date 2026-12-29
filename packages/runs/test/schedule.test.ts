@@ -103,6 +103,26 @@ describe("the schedule", () => {
     for (const wrong of ["", "9:00", "09:00 21:00", "09:00,,21:00", [], [null], 9, {}]) expect(() => parseTimes(wrong, "x"), JSON.stringify(wrong)).toThrow();
   });
 
+  it("starts on one day of the week only, and makes up for it on that day only", async () => {
+    bench.workflow("weekly", [{ id: "look", code: `say({ type: "output", title: "Seen", data: "" });` }], { at: "10:30", weekday: "sunday" });
+    const weekly = () => bench.all.find(({ id }) => id === "weekly") as Workflow;
+    const step = (now: Date) => {
+      startDue(bench.store, bench.engine, [weekly()], now);
+      return bench.store.runs("weekly").length;
+    };
+    // The 16th is a Wednesday, and the 20th the Sunday after it.
+    expect(step(at(16, "09:00"))).toBe(0);
+    expect(step(at(16, "10:30"))).toBe(0);
+    expect(nextStart(bench.store, weekly(), at(16, "10:30"))).toEqual(at(20, "10:30"));
+    expect(step(at(20, "10:29"))).toBe(0);
+    expect(nextStart(bench.store, weekly(), at(20, "10:29"))).toEqual(at(20, "10:30"));
+    expect(step(at(20, "13:00"))).toBe(1);
+    await bench.state(bench.store.runs("weekly")[0]?.id ?? "", "done");
+    expect(nextStart(bench.store, weekly(), at(20, "13:01"))).toEqual(at(27, "10:30"));
+    expect(step(at(21, "10:30"))).toBe(1);
+    expect(step(at(28, "10:30"))).toBe(1);
+  });
+
   it("knows the next start", () => {
     expect(nextStart(bench.store, only(), at(16, "07:00"))).toEqual(at(16, "07:30"));
     expect(tick(at(16, "07:30"))).toBe(1);

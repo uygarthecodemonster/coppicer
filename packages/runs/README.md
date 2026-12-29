@@ -162,6 +162,7 @@ A workflow is a folder in `~/.coppicer/workflows/` with a `workflow.json` and th
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `at` | Local time of the daily start, or several: `["09:00", "21:00"]`. A start that was missed is made up for on the same day, but of several only the newest one. | by hand |
+| `weekday` | The only day of the week on which it starts by itself: `"sunday"`. | every day |
 | `doneBy` | When today's first run isn't finished by then, the page says so. | no alarm |
 | `after` | The workflow whose result starts this one. Its first steps get that result. | |
 | `project` | What it belongs to. Workflows with the same project are one line, one page and one village. See below. | stands alone |

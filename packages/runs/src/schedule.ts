@@ -2,7 +2,7 @@ import { withChanges } from "./changes.js";
 import { EngineError, type Engine } from "./engine.js";
 import type { Source } from "./events.js";
 import type { Store } from "./store.js";
-import { timesOf, type Workflow } from "./workflow.js";
+import { timesOf, WEEKDAYS, type Workflow } from "./workflow.js";
 
 export const HOLD = "hold";
 
@@ -34,7 +34,8 @@ const startsItself = (store: Store, workflow: Workflow) => workflow.on && !isHid
  * in the afternoon would start at once to make up for the morning.
  */
 export function scheduledSince(store: Store, workflow: Workflow, now: Date): Date {
-  const setting = `${workflow.on} ${workflow.at} ${workflow.after}`;
+  // The day of the week is only named when there is one, so that a workflow without one counts on from where it was.
+  const setting = `${workflow.on} ${workflow.at} ${workflow.after}${workflow.weekday ? ` ${workflow.weekday}` : ""}`;
   const known = store.note(sinceKey(workflow.id));
   if (known) {
     const { setting: before, since } = JSON.parse(known) as { setting: string; since: string };
@@ -50,10 +51,14 @@ interface Due {
   key: string;
 }
 
+/** How many days it is until a day on which it starts: 0 on such a day. */
+const daysUntil = ({ weekday }: Workflow, now: Date): number => (weekday === null ? 0 : (WEEKDAYS.indexOf(weekday) - now.getDay() + 7) % 7);
+
 /** Today's starts that count, whether they are still to come or already past, the earliest first. */
 function duesOn(store: Store, workflow: Workflow, now: Date): Due[] {
   if (!startsItself(store, workflow) || workflow.at === null) return [];
   const since = scheduledSince(store, workflow, now);
+  if (daysUntil(workflow, now) > 0) return [];
   return timesOf(workflow.at)
     .map((time, i) => ({ time: onDay(now, time), key: i ? `${dayOf(now)} ${time}` : dayOf(now) }))
     .filter(({ time }) => time >= since);
@@ -71,7 +76,7 @@ function waiting(store: Store, workflow: Workflow, now: Date): Due | null {
 export function nextStart(store: Store, workflow: Workflow, now: Date): Date | null {
   if (!startsItself(store, workflow) || workflow.at === null) return null;
   const next = waiting(store, workflow, now) ?? duesOn(store, workflow, now).find(({ time }) => time > now);
-  return next?.time ?? onDay(now, timesOf(workflow.at)[0] ?? "", 1);
+  return next?.time ?? onDay(now, timesOf(workflow.at)[0] ?? "", daysUntil(workflow, now) || (workflow.weekday ? 7 : 1));
 }
 
 /** The newest result of another workflow that this one should go on with, and hasn't yet. */

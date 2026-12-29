@@ -368,7 +368,7 @@ function dials({ line, detail, colours, look, flat }) {
   const levers = [lever("Starts by itself", workflow.on, "on"), ...switches.map(({ id, title, about, value }) => lever(title, value, `setting:${id}`, about))];
   const pairs = levers.flatMap((_, i) => (i % 2 ? [] : [levers.slice(i, i + 2)]));
   const { boards, page, pages } = pageOf([
-    [true, html`<section class="board wide" data-key="at" data-fur="board"><h1>${workflow.at ? "It starts every day at" : workflow.after ? "It starts after another one" : "It only starts by hand"}</h1><p>${line.on && line.next ? `Next: ${when(line.next)}.` : "Give it a time, and it starts by itself."}</p>${clocks(workflow.id, "at", workflow.at)}</section>`],
+    [true, html`<section class="board wide" data-key="at" data-fur="board"><h1>${workflow.at ? `It starts every ${workflow.weekday ? workflow.weekday[0].toUpperCase() + workflow.weekday.slice(1) : "day"} at` : workflow.after ? "It starts after another one" : "It only starts by hand"}</h1><p>${line.on && line.next ? `Next: ${when(line.next)}.` : "Give it a time, and it starts by itself."}</p>${clocks(workflow.id, "at", workflow.at)}</section>`],
     ...pairs.map((pair, i) => [false, html`<section class="board" data-key="switches ${i}" data-fur="board"><h1>Switches</h1><div class="levers">${pair}</div></section>`]),
     ...workflow.settings.filter(({ kind }) => kind !== "switch").map((one) => [one.kind === "times", dial(workflow.id, one)]),
   ], look.dial ?? 0, flat);

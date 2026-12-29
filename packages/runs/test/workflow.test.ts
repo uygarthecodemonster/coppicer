@@ -21,6 +21,7 @@ describe("parseWorkflow", () => {
     ["an id that could be a path", { ...minimal, id: "../up" }, 'needs an "id"'],
     ["a time that doesn't exist", { ...minimal, at: "25:00" }, "must be a time"],
     ["a misspelled setting", { ...minimal, stpes: [] }, 'unknown setting "stpes"'],
+    ["a day that isn't one", { ...minimal, weekday: "someday" }, '"weekday" must be a day'],
     ["a step without a worker", { ...minimal, steps: [{ ...step, by: "magic" }] }, '"code" or "agent"'],
     ["an empty program", { ...minimal, steps: [{ ...step, program: [] }] }, 'needs a "program"'],
     ["too many tries", { ...minimal, steps: [{ ...step, tries: 50 }] }, "from 1 to 5"],
